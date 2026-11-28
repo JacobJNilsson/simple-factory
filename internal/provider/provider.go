@@ -6,7 +6,7 @@ import "github.com/JacobJNilsson/simple-factory/internal/engine"
 // Provider turns a session spec into the command that runs the agent CLI.
 type Provider interface {
 	// Command prepares the session's files and returns the argv to run in the session's folder.
-	// The argv holds one element for each word, unquoted. The mux runner quotes them.
+	// The argv holds one element for each word, unquoted. The mux package quotes them.
 	Command(spec engine.SessionSpec) ([]string, error)
 	// Resumes reports whether Command would resume the recorded conversation of the session in spec.
 	Resumes(spec engine.SessionSpec) bool

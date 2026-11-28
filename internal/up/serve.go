@@ -100,7 +100,8 @@ func newParts(env func(string) string) (parts, error) {
 	if err := checkHarnesses(cfg, proc, adapters); err != nil {
 		return parts{}, err
 	}
-	l := launcher.WithAdapters(m, adapters, cfg.Provider, logAppender{path: filepath.Join(home, logName)})
+	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
+	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), adapters, cfg.Provider, logAppender{path: filepath.Join(home, logName)})
 	return parts{home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, agent: agent, move: move, launcher: l}, nil
 }
 
