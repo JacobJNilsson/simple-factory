@@ -471,23 +471,7 @@ func waitGone(t *testing.T, m Mux, name string) {
 }
 
 func TestTmuxSet(t *testing.T) {
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux is not on PATH")
-	}
-	// macOS limits a socket path to 104 bytes, so use TMPDIR only when it leaves room for the tmux socket name.
-	base := os.TempDir()
-	if len(base) > 40 {
-		base = "/tmp"
-	}
-	dir, err := os.MkdirTemp(base, "fmx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	t.Setenv("TMUX_TMPDIR", dir)
-	// tmux reads TMUX before TMUX_TMPDIR, so clear it to stay off the operator's server.
-	t.Setenv("TMUX", "")
-	skipIfTmuxCannotStartPane(t)
+	privateTmux(t)
 	set, _ := Builtin("tmux")
 	name := uniqueName()
 	exerciseSet(t, Runner(set), name, func() string {
@@ -509,6 +493,29 @@ func TestHerdrSet(t *testing.T) {
 		out, _ := exec.CommandContext(context.Background(), "hc", "read", name).Output()
 		return string(out)
 	})
+}
+
+// privateTmux points the built-in tmux templates at a tmux server that only this test uses.
+// It skips the test when tmux is missing or cannot start a pane.
+func privateTmux(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not on PATH")
+	}
+	// macOS limits a socket path to 104 bytes, so use TMPDIR only when it leaves room for the tmux socket name.
+	base := os.TempDir()
+	if len(base) > 40 {
+		base = "/tmp"
+	}
+	dir, err := os.MkdirTemp(base, "fmx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Setenv("TMUX_TMPDIR", dir)
+	// tmux reads TMUX before TMUX_TMPDIR, so clear it to stay off the operator's server.
+	t.Setenv("TMUX", "")
+	skipIfTmuxCannotStartPane(t)
 }
 
 // skipIfTmuxCannotStartPane starts a throwaway tmux session and skips the test when tmux cannot fork a pane.
