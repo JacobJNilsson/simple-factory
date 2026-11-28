@@ -480,6 +480,36 @@ func TestTmuxSet(t *testing.T) {
 	})
 }
 
+func TestTmuxSetStartsALongCommandFromAScript(t *testing.T) {
+	privateTmux(t)
+	set, _ := Builtin("tmux")
+	m := Scripted(Runner(set), filepath.Join(t.TempDir(), "it's here", "sessions"))
+	name := uniqueName()
+	prompt := longArgument()
+	out := filepath.Join(t.TempDir(), "out")
+
+	err := m.Start(name, t.TempDir(), []string{"/bin/sh", "-c", `printf %s "$1" > "$2"; exec sleep 600`, "sh", prompt, out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Stop(name) })
+
+	if alive, err := m.Alive(name); err != nil || !alive {
+		t.Fatalf("Alive = %v, %v, want true", alive, err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got, _ := os.ReadFile(out)
+		if string(got) == prompt {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the output has %d bytes, want the %d bytes of the prompt", len(got), len(prompt))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func TestHerdrSet(t *testing.T) {
 	if _, err := exec.LookPath("hc"); err != nil {
 		t.Skip("hc is not on PATH")

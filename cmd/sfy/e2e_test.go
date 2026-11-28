@@ -108,6 +108,7 @@ func newRig(t *testing.T) (home string, sfy runSfy) {
 	// The -f /dev/null option keeps the operator's tmux.conf from loading.
 	tm := "tmux -f /dev/null -S " + sock
 	config := `multiplexer = "tmuxtest"
+pass_env = ["GH_TOKEN"]
 [multiplexers.tmuxtest]
 start = "` + tm + ` new-session -d -s {name} -c {dir} -- {command}"
 send = "` + tm + ` send-keys -t ={name}: -l -- {text} && ` + tm + ` send-keys -t ={name}: Enter"
@@ -129,7 +130,7 @@ stop = "` + tm + ` kill-session -t ={name}"
 		t.Fatal(err)
 	}
 	env := append(withoutSfyVars(os.Environ()),
-		"HOME="+userHome, "SFY_HOME="+home, "TMUX=", "CLAUDE_CONFIG_DIR=",
+		"HOME="+userHome, "SFY_HOME="+home, "TMUX=", "CLAUDE_CONFIG_DIR=", "GH_TOKEN="+fakeGHToken,
 		"PATH="+fakeDir+string(os.PathListSeparator)+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 	)
 	return home, func(agent, stdin string, args ...string) (string, error) {
@@ -145,9 +146,17 @@ stop = "` + tm + ` kill-session -t ={name}"
 	}
 }
 
+// fakeGHToken stands for a secret that pass_env gives to workers and reviewers through the env file.
+const fakeGHToken = "fake-gh-token-7c1e"
+
+// longPrompt is the size of the text that the test adds to each agent's prompt.
+// tmux refuses a command of 16384 bytes or more, so this prompt only fits through a launch script.
+const longPrompt = 25*1024 + 1
+
 func TestOneTaskReachesDoneThroughTheLoop(t *testing.T) {
 	start := time.Now()
 	home, sfy := newRig(t)
+	addLongPrompts(t, home)
 
 	if out, err := sfy("", ""); err != nil {
 		t.Fatalf("start: %v\n%s", err, out)
@@ -179,6 +188,7 @@ func TestOneTaskReachesDoneThroughTheLoop(t *testing.T) {
 				t.Errorf("sfy.log: %v", err)
 			}
 			checkNoTokenInSessions(t, home, "lead", "worker-t1", "review-t1-1")
+			checkGHTokenInSessions(t, home, "worker-t1", "review-t1-1")
 			return
 		}
 		time.Sleep(500 * time.Millisecond)
@@ -188,7 +198,23 @@ func TestOneTaskReachesDoneThroughTheLoop(t *testing.T) {
 	t.Fatalf("task t1 did not finish in 30 seconds.\ntask show:\n%s\nstatus:\n%s\nsfy.log:\n%s", shown, status, log)
 }
 
+// addLongPrompts adds longPrompt bytes to the prompts of the lead, the worker, and the reviewer.
+func addLongPrompts(t *testing.T, home string) {
+	t.Helper()
+	addition := strings.Repeat("x", longPrompt) + "\n"
+	for _, kind := range []string{"lead", "worker", "reviewer"} {
+		dir := filepath.Join(home, "prompts", kind+".d")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "long.md"), []byte(addition), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // checkNoTokenInSessions fails the test when the environment that a fake agent saw holds SFY_TOKEN or its session's token.
+// It also fails when a session's launch script is short, readable by others, or holds the session token or GH_TOKEN's value.
 func checkNoTokenInSessions(t *testing.T, home string, names ...string) {
 	t.Helper()
 	for _, name := range names {
@@ -204,6 +230,43 @@ func checkNoTokenInSessions(t *testing.T, home string, names ...string) {
 		if strings.Contains(string(seen), "SFY_TOKEN=") || (token != "" && strings.Contains(string(seen), token)) {
 			t.Errorf("the environment of %s holds a session token", name)
 		}
+		checkLaunchScript(t, filepath.Join(home, "sessions", name, "launch.sh"), token)
+	}
+}
+
+// checkGHTokenInSessions fails the test when the environment that a fake agent saw lacks the pass_env value of GH_TOKEN.
+// The env file delivers that value, and the launch script must not hold it.
+func checkGHTokenInSessions(t *testing.T, home string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		seen, _ := os.ReadFile(filepath.Join(home, "sessions", name, "seen-env"))
+		if !strings.Contains(string(seen), "GH_TOKEN="+fakeGHToken+"\n") {
+			t.Errorf("the environment of %s lacks GH_TOKEN", name)
+		}
+	}
+}
+
+func checkLaunchScript(t *testing.T, path, token string) {
+	t.Helper()
+	script, err := os.ReadFile(path)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	if len(script) <= longPrompt {
+		t.Errorf("%s has %d bytes, want more than %d", path, len(script), longPrompt)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Error(err)
+	} else if info.Mode().Perm() != 0o700 {
+		t.Errorf("%s has mode %v, want 0700", path, info.Mode().Perm())
+	}
+	if token != "" && strings.Contains(string(script), token) {
+		t.Errorf("%s holds the session token", path)
+	}
+	if strings.Contains(string(script), fakeGHToken) {
+		t.Errorf("%s holds the value of GH_TOKEN", path)
 	}
 }
 

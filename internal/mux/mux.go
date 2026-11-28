@@ -117,11 +117,7 @@ type runner struct {
 }
 
 func (r runner) Start(name, dir string, command []string) error {
-	quoted := make([]string, len(command))
-	for i, arg := range command {
-		quoted[i] = shellQuote(arg)
-	}
-	_, err := r.run(r.t.Start, "start", name, dir, strings.Join(quoted, " "), "")
+	_, err := r.run(r.t.Start, "start", name, dir, quoteWords(command), "")
 	return err
 }
 
@@ -385,4 +381,13 @@ func (p prefixed) Whoami() (string, error) {
 // shellQuote wraps s in single quotes and escapes each single quote inside it.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// quoteWords returns a shell command line that passes each word unchanged.
+func quoteWords(words []string) string {
+	quoted := make([]string, len(words))
+	for i, word := range words {
+		quoted[i] = shellQuote(word)
+	}
+	return strings.Join(quoted, " ")
 }
