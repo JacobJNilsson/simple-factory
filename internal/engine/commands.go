@@ -675,17 +675,17 @@ func (e *Engine) reportBlocked(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	note := fmt.Sprintf("Task %s is blocked: %s", t.ID, text(req, req.Args))
-	if err := e.message("lead", req.Caller.Agent, note); err != nil {
+	question := text(req, req.Args)
+	// A repeat by the same agent keeps the time, so the wait counts from the first report.
+	if t.Blocked.Agent != req.Caller.Agent {
+		t.Blocked.Since = e.c.Now()
+	}
+	t.Blocked.Agent, t.Blocked.Text = req.Caller.Agent, question
+	// The block is saved before the message, so an agent whose message failed sees the error and reports again.
+	if err := e.saveUnstamped(t); err != nil {
 		return "", err
 	}
-	// The slot note names blocked workers only, because a reviewer holds no slot of its own.
-	if k, _ := e.kindOf(req.Caller.Agent); k == worker {
-		if s := e.sess.agent(req.Caller.Agent); s.blockedAt.IsZero() {
-			s.blockedAt = e.c.Now()
-		}
-	}
-	return "", nil
+	return "", e.message("lead", req.Caller.Agent, fmt.Sprintf("Task %s is blocked: %s", t.ID, question))
 }
 
 func (e *Engine) reportProgress(req protocol.Request) (string, error) {
@@ -954,7 +954,7 @@ func (e *Engine) escalate(req protocol.Request) (string, error) {
 // escalateTask moves a task to escalated and draws the operator's attention.
 // It also tells the lead, unless the lead escalated the task itself and already knows.
 func (e *Engine) escalateTask(t task.Task, why string, tellLead bool) error {
-	t.Escalate()
+	t.Escalate(why)
 	if err := e.save(t); err != nil {
 		return err
 	}

@@ -10,6 +10,8 @@ import "fmt"
 //  3. No transition clears Reopened.
 //  4. A transition that starts or resumes a worker empties Pending. Every other transition keeps or extends it.
 //  5. Round grows only in StartReview, FailCheck and CountRound.
+//  6. Reason is not empty only in escalated.
+//  7. Blocked is zero in escalated and cancelled.
 //
 // The methods do no I/O and do not check the source state. The engine guards each command before it calls one.
 func (s State) Active() bool {
@@ -78,14 +80,15 @@ func (t *Task) Complete() { t.State = Done }
 // Cancel moves any task that is not done or cancelled to cancelled.
 func (t *Task) Cancel() {
 	t.State, t.Before, t.Pushing, t.Released = Cancelled, "", false, false
+	t.Reason, t.Blocked = "", Block{}
 }
 
 // Archive hides a done or cancelled task from the default views.
 func (t *Task) Archive() { t.Archived = true }
 
-// Escalate moves a task to escalated and records the state that it left.
-func (t *Task) Escalate() {
-	t.Before, t.State = t.State, Escalated
+// Escalate moves a task to escalated and records the state that it left and why. The operator answers now, so no agent waits for the lead.
+func (t *Task) Escalate(why string) {
+	t.Before, t.State, t.Reason, t.Blocked = t.State, Escalated, why, Block{}
 }
 
 // Resume returns an escalated task to the state it had before.
@@ -95,7 +98,7 @@ func (t *Task) Resume() ([]string, error) {
 	if t.Before == "" {
 		return nil, fmt.Errorf("task %s has no recorded state to return to", t.ID)
 	}
-	t.State, t.Before = t.Before, ""
+	t.State, t.Before, t.Reason = t.Before, "", ""
 	if !t.State.Active() {
 		return nil, nil
 	}

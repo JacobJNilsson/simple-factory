@@ -85,6 +85,9 @@ type stateFile struct {
 	Source   string     `json:"source"`
 	SourceID string     `json:"source_id,omitempty"`
 	Progress string     `json:"progress,omitempty"`
+	// Blocked is nil when the task's Blocked field is zero, so the file leaves it out.
+	Blocked  *blockFile `json:"blocked,omitempty"`
+	Reason   string     `json:"reason,omitempty"`
 	Dir      string     `json:"dir,omitempty"`
 	Pending  []string   `json:"pending,omitempty"`
 	Reopened bool       `json:"reopened,omitempty"`
@@ -100,6 +103,21 @@ type stateFile struct {
 	// List and Agent hold a position that the state fields cannot give. They stay empty for each position of the default process.
 	List  string `json:"list,omitempty"`
 	Agent string `json:"agent,omitempty"`
+}
+
+// blockFile is a task.Block in state.json.
+type blockFile struct {
+	Agent string    `json:"agent"`
+	Text  string    `json:"text"`
+	Since time.Time `json:"since"`
+}
+
+// blockOf returns the block that state.json holds for a task, or nil when no agent waits.
+func blockOf(t task.Task) *blockFile {
+	if t.Blocked == (task.Block{}) {
+		return nil
+	}
+	return &blockFile{Agent: t.Blocked.Agent, Text: t.Blocked.Text, Since: t.Blocked.Since}
 }
 
 // ownPosition returns the position that state.json must hold beside the state fields, or the zero position when the state fields give it.
@@ -290,6 +308,7 @@ func writeTask(dir string, t task.Task) error {
 	at := ownPosition(t)
 	b, err := json.MarshalIndent(stateFile{
 		State: t.State, Before: t.Before, Round: t.Round, Archived: t.Archived, Source: t.Source, SourceID: t.SourceID, Progress: t.Progress,
+		Blocked: blockOf(t), Reason: t.Reason,
 		Dir: t.Dir, Pending: t.Pending, Reopened: t.Reopened, Pushing: t.Pushing, Released: t.Released, Branch: t.Branch, Lease: t.Lease, Updated: t.Updated,
 		List: at.List, Agent: at.Agent,
 	}, "", "  ")
@@ -323,7 +342,10 @@ func (f files) Task(id string) (task.Task, error) {
 	t.ID = id
 	// A task that the lead created before the rename has the old name as its source.
 	t.State, t.Before, t.Round, t.Archived, t.Source = st.State, st.Before, st.Round, st.Archived, protocol.AgentName(st.Source)
-	t.SourceID = st.SourceID
+	t.SourceID, t.Reason = st.SourceID, st.Reason
+	if st.Blocked != nil {
+		t.Blocked = task.Block{Agent: st.Blocked.Agent, Text: st.Blocked.Text, Since: st.Blocked.Since}
+	}
 	t.Progress, t.Dir, t.Pending, t.Reopened, t.Pushing, t.Released, t.Branch, t.Lease, t.Updated = st.Progress, st.Dir, st.Pending, st.Reopened, st.Pushing, st.Released, st.Branch, st.Lease, st.Updated
 	if st.List != "" && st.Agent != "" {
 		t.At = process.Position{List: st.List, Agent: st.Agent}

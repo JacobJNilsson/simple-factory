@@ -69,6 +69,56 @@ func TestTheBranchAndTheTypeSurviveASaveAndLoad(t *testing.T) {
 	}
 }
 
+func TestABlockAndAReasonSurviveASaveAndLoad(t *testing.T) {
+	blocked := sample("t1", task.Review)
+	blocked.Blocked = task.Block{Agent: "review-t1-1", Text: "Which branch?", Since: noon}
+	escalated := sample("t2", task.Escalated)
+	escalated.Before, escalated.Reason = task.Working, "The review failed three times."
+	s := store.Files(t.TempDir())
+
+	for _, in := range []task.Task{blocked, escalated} {
+		if err := s.Create(in); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Task(in.ID)
+
+		if err != nil || !reflect.DeepEqual(got, in) {
+			t.Fatalf("got %+v, %v, want %+v", got, err, in)
+		}
+	}
+}
+
+func TestAStateFileWithoutABlockOrAReasonLoads(t *testing.T) {
+	home := t.TempDir()
+	s := store.Files(home)
+	if err := s.Create(sample("t1", task.Working)); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"state": "working", "round": 1, "source": "lead", "updated": "2026-11-15T12:00:00Z"}`
+	if err := os.WriteFile(filepath.Join(home, "tasks", "t1", "state.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.Task("t1")
+
+	if err != nil || got.State != task.Working || got.Blocked != (task.Block{}) || got.Reason != "" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+func TestAStateFileOmitsAnEmptyBlockAndReason(t *testing.T) {
+	home := t.TempDir()
+	if err := store.Files(home).Create(sample("t1", task.Working)); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(home, "tasks", "t1", "state.json"))
+
+	if err != nil || strings.Contains(string(raw), `"blocked"`) || strings.Contains(string(raw), `"reason"`) {
+		t.Fatalf("state.json %s, %v", raw, err)
+	}
+}
+
 func TestTaskReturnsErrNotFoundForAnUnknownID(t *testing.T) {
 	s := store.Files(t.TempDir())
 

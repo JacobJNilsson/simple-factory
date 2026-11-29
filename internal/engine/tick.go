@@ -139,8 +139,9 @@ func (e *Engine) waitingTasks(tasks []task.Task) []slotHolder {
 			out = append(out, slotHolder{id: t.ID, pushing: true, since: t.Updated})
 			continue
 		}
-		if s := e.sess.agents[e.workerOf(t)]; s != nil && !s.blockedAt.IsZero() {
-			out = append(out, slotHolder{id: t.ID, since: s.blockedAt})
+		// Only a blocked worker counts, because a reviewer holds no slot of its own.
+		if t.Blocked.Agent != "" && t.Blocked.Agent == e.workerOf(t) {
+			out = append(out, slotHolder{id: t.ID, since: t.Blocked.Since})
 		}
 	}
 	return out
