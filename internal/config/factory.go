@@ -24,7 +24,7 @@ const LabelFile = "label"
 
 // StateNames are the names that sfy owns in a factory folder. A factory repo's install must not write them.
 var StateNames = []string{
-	namePrefixFile, LabelFile, "tasks", "work", "repos", "sessions", "inbox", "next-id", "status.md", "lead-prompt.md", "main-prompt.md", "definition.toml",
+	namePrefixFile, LabelFile, "tasks", "work", "repos", "sessions", "inbox", "next-id", "status.md", "status.json", "lead-prompt.md", "main-prompt.md", "definition.toml",
 	"sfy.log", "sfy.sock", "sfy.lock", "sfy.pid", "drop", "workers.lock",
 }
 

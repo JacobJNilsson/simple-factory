@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/JacobJNilsson/simple-factory/internal/store"
@@ -22,12 +23,18 @@ func (e *Engine) saveUnstamped(t task.Task) error {
 	return e.refreshStatus()
 }
 
+// refreshStatus rewrites status.json and then status.md. A reader detects an older sfy when status.md is newer than status.json.
+// It tries both writes and returns both errors.
 func (e *Engine) refreshStatus() error {
 	tasks, err := e.shownTasks()
 	if err != nil {
 		return err
 	}
-	return e.st.WriteStatus(e.renderStatus(tasks))
+	data, jsonErr := store.RenderStatusJSON(e.statusTasks(tasks))
+	if jsonErr == nil {
+		jsonErr = e.st.WriteStatusJSON(data)
+	}
+	return errors.Join(jsonErr, e.st.WriteStatus(e.renderStatus(tasks)))
 }
 
 // storeMessage stores a message without a note. Its id sorts in send order and never repeats, because the counter breaks ties within one clock tick.
