@@ -6,7 +6,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,7 +26,12 @@ const gitTimeout = 5 * time.Minute
 type Workspaces struct {
 	home   string
 	prefix string
+	// log receives warnings, such as a local repo whose tasks start from HEAD. It is nil until SetLog, and sfy then logs nothing.
+	log io.Writer
 }
+
+// SetLog sends warnings to w. Call it before the first Prepare.
+func (w *Workspaces) SetLog(log io.Writer) { w.log = log }
 
 // New returns Workspaces that keep task folders in home/work and clones in home/repos.
 func New(home string) *Workspaces {
@@ -105,7 +112,7 @@ func (w *Workspaces) create(t task.Task, restore bool) (dir string, err error) {
 		}
 		return dir, nil
 	}
-	repo, base, err := w.source(t.Repo)
+	add, err := w.worktreeAdder(t, dir, restore)
 	if err != nil {
 		return "", err
 	}
@@ -114,10 +121,6 @@ func (w *Workspaces) create(t task.Task, restore bool) (dir string, err error) {
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
 		return "", fmt.Errorf("create folder %s: %w", dir, err)
-	}
-	add := func() error { return addWorktree(repo, dir, t.Branch, base, restore) }
-	if t.Existing != "" {
-		add = func() error { return addExistingWorktree(repo, dir, t.Existing, restore) }
 	}
 	if err := add(); err != nil {
 		if rmErr := os.Remove(dir); rmErr != nil && !os.IsNotExist(rmErr) {
@@ -128,6 +131,23 @@ func (w *Workspaces) create(t task.Task, restore bool) (dir string, err error) {
 	return dir, nil
 }
 
+// worktreeAdder finds the task's repository and returns the call that checks out the task's branch in dir.
+// A Branch section's branch comes from origin, so only a new branch needs the base that source picks.
+func (w *Workspaces) worktreeAdder(t task.Task, dir string, restore bool) (func() error, error) {
+	if t.Existing != "" {
+		repo, err := w.repository(t.Repo)
+		if err != nil {
+			return nil, err
+		}
+		return func() error { return addExistingWorktree(repo, dir, t.Existing, restore) }, nil
+	}
+	repo, base, err := w.source(t.Repo)
+	if err != nil {
+		return nil, err
+	}
+	return func() error { return addWorktree(repo, dir, t.Branch, base, restore) }, nil
+}
+
 // legacyBranch returns the branch name from before tasks carried their own: sfy/<prefix><id>.
 func (w *Workspaces) legacyBranch(id string) string { return "sfy/" + w.prefix + id }
 
@@ -135,7 +155,7 @@ func (w *Workspaces) legacyBranch(id string) string { return "sfy/" + w.prefix +
 // A name is taken when the repo has a local branch of that name or any remote has one.
 // It fetches no branch and creates none.
 func (w *Workspaces) newBranch(t task.Task) (string, error) {
-	repo, _, err := w.source(t.Repo)
+	repo, err := w.repository(t.Repo)
 	if err != nil {
 		return "", err
 	}
@@ -275,7 +295,7 @@ func (e *BranchError) Error() string {
 // It refuses a repo with no origin, a branch that origin lacks, and the default branch.
 // The default branch is the one that origin's HEAD names, or the branch that a local repo folder has checked out.
 func (w *Workspaces) RemoteBranch(t task.Task) (string, error) {
-	repo, _, err := w.source(t.Repo)
+	repo, err := w.repository(t.Repo)
 	if err != nil {
 		return "", err
 	}
@@ -389,27 +409,77 @@ func requireEmpty(dir string) error {
 }
 
 // source returns the repository to add a worktree to and the base to start from.
-// A local repo's base is its current HEAD. A clone's base is the default branch after a fetch.
+// The base is origin's default branch after a fetch, so commits that only a local repo holds do not reach the task.
+// A local repo without origin, or whose fetch fails, starts from its current HEAD, and the log gets a warning.
 func (w *Workspaces) source(repo string) (dir, base string, err error) {
+	dir, err = w.repository(repo)
+	if err != nil {
+		return "", "", err
+	}
+	if _, ok := localRepo(repo); !ok {
+		return dir, "origin/HEAD", nil
+	}
+	base, err = remoteDefault(dir)
+	if err != nil {
+		w.logf("warning: tasks of %s start from HEAD: %q", dir, err.Error())
+		return dir, "HEAD", nil
+	}
+	return dir, base, nil
+}
+
+// repository returns the folder of a Repo section: a local repo as it is, or the clone of a URL after a fetch.
+func (w *Workspaces) repository(repo string) (string, error) {
 	if local, ok := localRepo(repo); ok {
-		return local, "HEAD", nil
+		return local, nil
 	}
 	clone := filepath.Join(w.home, "repos", cloneName(repo))
 	if isClone(clone) {
 		if _, err := git(clone, "fetch", "origin"); err != nil {
-			return "", "", err
+			return "", err
 		}
-		return clone, "origin/HEAD", nil
+		return clone, nil
 	}
 	if _, err := os.Lstat(clone); err == nil {
 		if w.usesClone(clone) {
-			return "", "", &CloneInUseError{Clone: clone}
+			return "", &CloneInUseError{Clone: clone}
 		}
 	}
 	if err := os.RemoveAll(clone); err != nil {
-		return "", "", fmt.Errorf("remove broken clone %s: %w", clone, err)
+		return "", fmt.Errorf("remove broken clone %s: %w", clone, err)
 	}
-	return clone, "origin/HEAD", cloneInto(repo, clone)
+	return clone, cloneInto(repo, clone)
+}
+
+// remoteDefault fetches origin in a local repo and returns origin's default branch as a ref, such as origin/main.
+// A repo made with git init and git remote add has no origin/HEAD, so it asks origin which branch its HEAD names.
+func remoteDefault(repo string) (string, error) {
+	remotes, err := git(repo, "remote")
+	if err != nil {
+		return "", err
+	}
+	if !slices.Contains(strings.Fields(remotes), "origin") {
+		return "", errors.New("the repo has no remote named origin")
+	}
+	if _, err := git(repo, "fetch", "origin"); err != nil {
+		return "", err
+	}
+	if _, err := git(repo, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
+		return "origin/HEAD", nil
+	}
+	out, err := git(repo, "ls-remote", "--symref", "origin", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if _, def := parseLsRemote(out, ""); def != "" {
+		return "origin/" + def, nil
+	}
+	return "", errors.New("origin names no default branch")
+}
+
+func (w *Workspaces) logf(format string, args ...any) {
+	if w.log != nil {
+		_, _ = fmt.Fprintf(w.log, "%s %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
+	}
 }
 
 // isClone reports whether dir is the top folder of a git repository of its own.
