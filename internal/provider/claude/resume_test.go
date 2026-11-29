@@ -11,6 +11,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 )
 
@@ -21,9 +22,20 @@ func resumeSpec() engine.SessionSpec {
 	return spec
 }
 
+// startWorker starts the worker for the first time and writes the transcript of its conversation in a temp CLAUDE_CONFIG_DIR.
+// It returns the argv of that start.
+func startWorker(t *testing.T, p provider.Provider) []string {
+	t.Helper()
+	configDir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+	argv := command(t, p, worker())
+	writeTranscript(t, configDir, "-work-t1", flagValue(t, argv, "--session-id"))
+	return argv
+}
+
 func TestWorkerResumeContinuesTheRecordedConversation(t *testing.T) {
 	p, home := setup(t, bin)
-	first := command(t, p, worker())
+	first := startWorker(t, p)
 	id := flagValue(t, first, "--session-id")
 
 	if !p.Resumes(resumeSpec()) {
@@ -48,7 +60,7 @@ func TestWorkerResumeContinuesTheRecordedConversation(t *testing.T) {
 
 func TestWorkerResumeWritesTheSameSettingsAsTheFirstStart(t *testing.T) {
 	p, home := setupSandbox(t)
-	first := command(t, p, worker())
+	first := startWorker(t, p)
 	before, err := os.ReadFile(settingsPath(home, "worker-t1"))
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +89,7 @@ func TestWorkerResumeWritesTheSameSettingsAsTheFirstStart(t *testing.T) {
 
 func TestWorkerResumeIssuesANewToken(t *testing.T) {
 	p, home := setup(t, bin)
-	command(t, p, worker())
+	startWorker(t, p)
 	f := identity.Folder{Home: home}
 	old := f.Token("worker-t1")
 
