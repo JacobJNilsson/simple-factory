@@ -268,8 +268,12 @@ func (e *Engine) checkAfter(t task.Task) error {
 	return nil
 }
 
-// noteWorker tells a worker to read its changed task file. A pane that no longer takes the note is no failure, because the message waits in the inbox.
+// noteWorker tells a worker to read its changed task file, and a closed pane is no failure, because the message waits in the inbox.
+// A queued task gets no message, because the prompt of its next worker session holds the task file.
 func (e *Engine) noteWorker(t task.Task) error {
+	if t.State == task.Queued {
+		return nil
+	}
 	return e.noteTaskFile(t, e.workerOf(t))
 }
 
