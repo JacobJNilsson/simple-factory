@@ -347,6 +347,20 @@ A task in `working`, `review` or `feedback` holds its worker slot, also while it
 queue_wait_note = "30m"
 ```
 
+## Cap the active tasks of the machine
+
+`max_workers` caps the active tasks of one factory. `max_workers_machine` caps the active tasks of all factories on the machine together. sfy starts a queued task only while both caps leave room. The default is 6, and the value must be 1 or more. It is a global setting, so a per-repo `.sfy.toml` file refuses it.
+
+```toml
+max_workers_machine = 4
+```
+
+The cap applies only to the start of a queued task. Resumes, feedback and reviewer starts do not wait for it. A lower cap stops no running task.
+
+sfy counts the active tasks of the default factory and of each factory in `~/.sfy/factories`. A running factory counts all its active tasks. A stopped factory counts a task only while one of the task's agents still runs. After `sfy down` or a reboot, its tasks no longer count. When sfy cannot count the tasks, it starts no worker and tells the lead once.
+
+Every sfy process on the machine must be new enough to apply the cap. An older one starts its workers without counting the others.
+
 ## Run agents behind a prefix
 
 `agent_prefix` in `~/.sfy/config.toml` puts a list of words in front of each worker's and reviewer's command, and in front of each task check. The lead and the sfy process never run behind it. Use it to start agents in a resource group or at a lower priority. This example starts each agent in the systemd user slice `agents.slice`:

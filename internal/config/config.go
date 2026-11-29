@@ -33,6 +33,8 @@ type Config struct {
 	ReviewRounds  int `toml:"review_rounds"`
 	MaxWorkers    int `toml:"max_workers"`
 	ResendMinutes int `toml:"resend_minutes"`
+	// MaxWorkersMachine caps the active tasks of all factories on this machine together. sfy starts a queued task only below it.
+	MaxWorkersMachine int `toml:"max_workers_machine"`
 	// NoteFallbackAfter is how long a queued note may stay unread before sfy types it into an idle pane.
 	NoteFallbackAfter time.Duration `toml:"note_fallback_after"`
 	// CheckTimeout is how long a task's check command may run before sfy stops it and counts it as failed.
@@ -188,6 +190,7 @@ func defaults(userTempDir func() (string, error)) Config {
 	return Config{
 		ReviewRounds:      3,
 		MaxWorkers:        2,
+		MaxWorkersMachine: 6,
 		ResendMinutes:     5,
 		NoteFallbackAfter: DefaultNoteFallbackAfter,
 		CheckTimeout:      DefaultCheckTimeout,
@@ -417,6 +420,8 @@ func checkNumbers(c Config) error {
 		return &SettingError{Setting: "review_rounds"}
 	case c.MaxWorkers < 1:
 		return &SettingError{Setting: "max_workers"}
+	case c.MaxWorkersMachine < 1:
+		return &SettingError{Setting: "max_workers_machine"}
 	case c.ResendMinutes < 1:
 		return &SettingError{Setting: "resend_minutes"}
 	case c.NoteFallbackAfter <= 0:

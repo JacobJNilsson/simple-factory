@@ -23,26 +23,24 @@ func (e *Engine) Tick() error {
 	return errors.Join(errs...)
 }
 
-// startQueued starts workers for the oldest queued tasks while a slot is free.
+// startQueued starts workers for the oldest ready queued tasks while a slot is free under max_workers and max_workers_machine.
+// It counts the machine only when a ready task could start. When it cannot count, it starts nothing and keeps the slot waits as they are.
 func (e *Engine) startQueued() error {
 	tasks, err := e.st.Tasks()
 	if err != nil {
 		return err
 	}
-	running := 0
-	for _, t := range tasks {
-		if t.State.Active() {
-			running++
-		}
-	}
+	running, ready := activeAndReady(tasks)
 	errs := []error{e.noteCancelledDeps(tasks)}
+	free, release, ok, err := e.machineFree(running, len(ready) > 0 && running < e.cfg.MaxWorkers)
+	if !ok {
+		return errors.Join(append(errs, err)...)
+	}
+	defer release()
 	started := map[string]bool{}
-	for _, t := range tasks {
-		if running >= e.cfg.MaxWorkers {
+	for _, t := range ready {
+		if running >= e.cfg.MaxWorkers || free <= 0 {
 			break
-		}
-		if t.State != task.Queued || len(t.WaitingOn(tasks)) > 0 {
-			continue
 		}
 		if err := e.startWorker(t); err != nil {
 			errs = append(errs, err)
@@ -50,9 +48,23 @@ func (e *Engine) startQueued() error {
 		}
 		started[t.ID] = true
 		running++
+		free--
 	}
-	errs = append(errs, e.noteSlotWaits(tasks, started, running >= e.cfg.MaxWorkers))
+	errs = append(errs, e.noteSlotWaits(tasks, started, running >= e.cfg.MaxWorkers || free <= 0))
 	return errors.Join(errs...)
+}
+
+// activeAndReady returns the number of active tasks and the queued tasks that wait for no other task, oldest first.
+func activeAndReady(tasks []task.Task) (active int, ready []task.Task) {
+	for _, t := range tasks {
+		if t.State.Active() {
+			active++
+		}
+		if t.State == task.Queued && len(t.WaitingOn(tasks)) == 0 {
+			ready = append(ready, t)
+		}
+	}
+	return active, ready
 }
 
 // noteSlotWaits tells the lead once when a ready queued task has waited queue_wait_note for a slot while an active task waits.
