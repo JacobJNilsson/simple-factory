@@ -37,6 +37,7 @@ sfy enforces the rule for workers and reviewers:
 - Their settings deny the provider's tool for questions to the user.
 - A hook reports a permission prompt to sfy, and the task's worker counts as blocked.
 - When a turn ends without a `sfy report`, sfy sends the agent a note: "Your turn ended without a report. If you need an answer, run sfy report blocked <question>." After two such turns in a row, sfy stops the note and tells the lead instead.
+- A worker whose task is in review cannot report, unless it waits to push. When its turn ends, sfy sends this note instead of the reminder: "The task is in review. Wait for the verdict. Do not run sfy report." The worker gets it at most once per review round. Such a turn counts toward no reminder, and the lead never hears of it.
 
 sfy ships a default prompt for each kind of agent: lead, worker and reviewer. The prompt tells the agent which `sfy` commands it uses. The worker and reviewer prompts also name the shell command forms that the Claude Code sandbox runs without a question: a quoted variable or a literal path, `cd` and `rm` in separate calls, and no loop.
 

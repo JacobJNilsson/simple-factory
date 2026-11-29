@@ -1015,13 +1015,40 @@ func (e *Engine) hookTurnEnded(req protocol.Request) (string, error) {
 	if e.runs(name) {
 		s := e.sess.agent(name)
 		if k, _ := e.kindOf(name); (k == worker || k == reviewer) && !s.reported {
-			var err error
-			reminder, err = e.reminder(name, s)
+			waits, err := e.waitsForReview(name, k)
 			errs = append(errs, err)
+			if waits {
+				reminder = waitNoteOnce(s)
+			} else {
+				reminder, err = e.reminder(name, s)
+				errs = append(errs, err)
+			}
 		}
 		s.reported = false
 	}
 	return "", errors.Join(append(errs, e.notes.TurnEnded(name, reminder))...)
+}
+
+// waitsForReview reports whether a worker's task is in review and the worker does not wait to push. Such a worker may run no report.
+func (e *Engine) waitsForReview(name string, k kind) (bool, error) {
+	if k != worker {
+		return false, nil
+	}
+	session, _ := e.sess.parse(name)
+	t, err := e.st.Task(session.task)
+	if err != nil {
+		return false, err
+	}
+	return t.State == task.Review && !t.Pushing, nil
+}
+
+// waitNoteOnce returns the wait note the first time after a report and no text after that, so the note cannot wake the worker in a loop.
+func waitNoteOnce(s *agentState) string {
+	if s.waitNoted {
+		return ""
+	}
+	s.waitNoted = true
+	return reviewWaitNote
 }
 
 // hookIdle runs when the provider reports that a session waits for input.
