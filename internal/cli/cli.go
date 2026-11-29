@@ -67,6 +67,9 @@ const usage = `usage:
                        or hold it until then (operator only). --cancel drops the held commands.
                        sfy refuses /clear, /reset, /new, /exit, /quit and /logout.
   sfy lead interrupt   press Escape once in the lead while it runs a turn (operator only)
+  sfy lead status [--ready]
+                       print running or not running (operator and lead). --ready prints ready when the lead
+                       runs and proved its start, and not ready otherwise.
   sfy status
   sfy down             stop the sfy process, the workers and the reviewers, and keep the lead running (operator only)
   sfy restart [--update] [--headless]

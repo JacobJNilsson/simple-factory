@@ -27,6 +27,7 @@ func main() {
 	a.start = func(mode up.Mode) error {
 		return up.Command(os.Environ(), os.Getenv, os.Stdout, os.Stderr, mode)
 	}
+	a.leadStatus = func(ready bool) error { return up.LeadStatus(os.Getenv, os.Stdout, ready) }
 	os.Exit(a.run(os.Args[1:]))
 }
 
@@ -37,6 +38,8 @@ type app struct {
 	stdout, stderr io.Writer
 	// start starts the sfy process, and the lead unless the mode says headless.
 	start func(mode up.Mode) error
+	// leadStatus prints whether the lead runs, or with ready whether it runs and proved its start.
+	leadStatus func(ready bool) error
 }
 
 // handFlag is a flag that run parses by hand, outside the forms of package cli.
@@ -52,6 +55,7 @@ var handFlags = []handFlag{
 	{command: "up", flag: "--new-factory"},
 	{command: "restart", flag: "--update"},
 	{command: "restart", flag: "--headless"},
+	{command: "lead status", flag: "--ready"},
 	{command: "factory-folder", flag: "--create", unlisted: true},
 	{command: "factory-folder", flag: "--check", unlisted: true},
 	{command: "factory-folder", flag: "--exact", unlisted: true},
@@ -103,6 +107,10 @@ func (a app) run(args []string) int {
 		if _, err := config.Lookup(a.getenv); err != nil {
 			return a.report(err)
 		}
+	}
+	// sfy lead status runs in the CLI, so it answers with the new binary while an older sfy process runs.
+	if len(args) >= 2 && args[0] == "lead" && args[1] == "status" {
+		return a.runLeadStatus(args[2:])
 	}
 	switch args[0] {
 	case "--version", "help", "--help", "serve", "config", "factories":
@@ -176,6 +184,18 @@ func (a app) run(args []string) int {
 		return a.report(up.Restart(os.Environ(), cli.WithIdentity(a.getenv), a.stdout, a.stderr, version, set["--update"], set["--headless"]))
 	}
 	return cli.Run(args, a.getenv, a.stdin, a.stdout, a.stderr)
+}
+
+// runLeadStatus runs sfy lead status for the operator and the lead. flags may hold only --ready.
+func (a app) runLeadStatus(flags []string) int {
+	if cli.Restricted(a.getenv) {
+		return a.report(cli.ErrRestricted)
+	}
+	set, ok := flagSet(flags, "--ready")
+	if !ok {
+		return cli.Misuse(a.stderr, "usage: sfy lead status [--ready]")
+	}
+	return a.report(a.leadStatus(set["--ready"]))
 }
 
 // flagSet reads args as flags from names, in any order. It reports false for any other word and for a repeated flag.
