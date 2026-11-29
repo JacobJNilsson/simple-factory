@@ -1021,6 +1021,69 @@ func TestTheReminderStopsAfterTwoAndLeadGetsOneMessage(t *testing.T) {
 	}
 }
 
+const waitNote = "The task is in review. Wait for the verdict. Do not run sfy report."
+
+// noReminderTold fails when sfy sent the worker a reminder or told the lead about turns without a report.
+func (v env) noReminderTold(t *testing.T) {
+	t.Helper()
+	if slices.Contains(v.l.sent, "worker-t1: "+reminder) {
+		t.Errorf("sent %v", v.l.sent)
+	}
+	for _, m := range v.inbox(t, "lead") {
+		if strings.Contains(m.Body, "without a report") {
+			t.Errorf("lead got %q", m.Body)
+		}
+	}
+}
+
+func TestAWorkerWokenInReviewGetsOneWaitNoteAndNoReminder(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Feedback, 1)
+	mustOK(t, v.run("worker-t1", "t1", "report done", "", "fixed"))
+	mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
+
+	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hi"))
+	for range 3 {
+		mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
+	}
+
+	if !slices.Equal(v.l.sent, []string{"worker-t1: " + note, "worker-t1: " + waitNote}) {
+		t.Fatalf("sent %v", v.l.sent)
+	}
+	v.noReminderTold(t)
+}
+
+func TestAWorkerInAReviewThatCountsNoRoundGetsOneWaitNote(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Review, 0)
+
+	for range 3 {
+		mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
+	}
+
+	if !slices.Equal(v.l.sent, []string{"worker-t1: " + waitNote}) {
+		t.Fatalf("sent %v", v.l.sent)
+	}
+	v.noReminderTold(t)
+}
+
+func TestAWorkerOfAReopenedTaskInReviewGetsNoReminder(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Approved, 1)
+	v.feedback(t, fix)
+	editGoal(v, t)
+	v.tick(t)
+	mustOK(t, v.run("worker-t1", "t1", "report done", "", "fixed"))
+	mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
+
+	for range 3 {
+		mustFail(t, v.run("worker-t1", "t1", "report done", "", "fixed"), "needs working or feedback")
+		mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
+	}
+
+	v.noReminderTold(t)
+}
+
 func TestAReportResetsTheCountOfReminders(t *testing.T) {
 	v := newEnv(t)
 	v.seed(t, task.Working, 0)

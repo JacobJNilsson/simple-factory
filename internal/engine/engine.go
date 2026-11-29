@@ -496,7 +496,7 @@ func allowedBy(k kind) string {
 func (e *Engine) noteCommand(req protocol.Request) {
 	if strings.HasPrefix(req.Command, "report ") {
 		s := e.sess.agent(req.Caller.Agent)
-		s.reported, s.reminders = true, 0
+		s.reported, s.reminders, s.waitNoted = true, 0, false
 	}
 	id, agent := e.answered(req)
 	if err := e.clearBlock(id, agent); err != nil {

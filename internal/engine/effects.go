@@ -62,6 +62,9 @@ func (e *Engine) message(to, from, body string) error {
 // noReportNote is the reminder for a turn that ended without a report.
 const noReportNote = "Your turn ended without a report. If you need an answer, run sfy report blocked <question>."
 
+// reviewWaitNote replaces the reminder for a worker whose task is in review, because sfy refuses every report it may run then.
+const reviewWaitNote = "The task is in review. Wait for the verdict. Do not run sfy report."
+
 // endSessions stops every task session and every round session of a task, and forgets their state.
 // The shell agent of the task stops after the first task session, so a check result cannot outlive the worker.
 func (e *Engine) endSessions(t task.Task) error {

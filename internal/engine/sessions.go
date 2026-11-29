@@ -45,6 +45,8 @@ type agentState struct {
 	reported bool
 	// reminders counts the turns in a row that ended without a report.
 	reminders int
+	// waitNoted is true when the worker got the wait note since its last report, so the review it waits for gives no second one.
+	waitNoted bool
 	// probe holds what the counted alive checks know.
 	probe probeState
 }
