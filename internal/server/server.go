@@ -348,6 +348,20 @@ func Ping(socket string, timeout time.Duration) error {
 	return nil
 }
 
+// Listens reports whether a server accepts connections on socket. It sends nothing, so a busy engine does not delay it.
+// It is false only for a missing socket or a refused connection, so any other failure counts the server as running.
+func Listens(socket string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "unix", socket)
+	if err == nil {
+		_ = conn.Close()
+		return true
+	}
+	return !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED)
+}
+
 func call(socket string, req protocol.Request, timeout time.Duration) (protocol.Answer, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
