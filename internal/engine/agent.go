@@ -196,7 +196,8 @@ func (e *Engine) failAt(t task.Task, at process.Position, f failure) error {
 }
 
 // failTo moves a task to the fail target of the list at at. A fail at max_rounds escalates.
-// A target list that starts with a claude agent that ends at done sends the failure to that agent. Any other list starts at its first agent.
+// A target list that starts with a claude agent that ends at done sends the failure to that agent, or starts its session in a new round.
+// Any other list starts at its first agent.
 // A failed save keeps the session of the agent that failed, so the agent can try again.
 func (e *Engine) failTo(t task.Task, at process.Position, target process.Target, f failure) error {
 	if target.List == process.Escalated {
@@ -214,8 +215,7 @@ func (e *Engine) failTo(t task.Task, at process.Position, target process.Target,
 	if !e.isWorker(first.Agent) {
 		return e.restartAt(t, at, first, target, f)
 	}
-	// Sessions end at an operator or a lead agent, so a task that failed after one needs a new worker.
-	ended := t.State == task.Held || t.State == task.Approved
+	fresh := e.needsNewWorker(t, first, target)
 	// The worker has to fix the result, so an escalated task resumes in feedback and not in a step that no longer runs.
 	if target.Round {
 		t.FailCheck()
@@ -231,10 +231,21 @@ func (e *Engine) failTo(t task.Task, at process.Position, target process.Target,
 	if err := e.save(t); err != nil {
 		return err
 	}
-	if ended {
+	if fresh {
 		return errors.Join(e.sess.start(t, first.Agent, f.note(t)), f.stop())
 	}
 	return errors.Join(e.message(worker, f.from, f.note(t)), f.stop())
+}
+
+// needsNewWorker reports whether a fail must start the session of first, the worker at the start of the target list, because no session runs to get the failure.
+// It reads the task before the fail changes its state and round.
+func (e *Engine) needsNewWorker(t task.Task, first process.Position, target process.Target) bool {
+	// Sessions end at an operator or a lead agent, so a task that failed after one needs a new worker.
+	if t.State == task.Held || t.State == task.Approved {
+		return true
+	}
+	// The round session of a new round never ran.
+	return target.Round && e.proc.Owner(first.Agent).Session == process.SessionRound
 }
 
 // restartAt moves a task that failed at at to the first agent of a list that does not start with a worker.
