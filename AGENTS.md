@@ -27,6 +27,8 @@ The core holds the generic task lifecycle, sessions, review and integration hook
 6. The anti-slop-go analyzers.
 7. `go test -race ./...`.
 
+`make test-tmux` runs the real tmux tests outside the gate. Run it where tmux can start a pane, because a skip fails it.
+
 The anti-slop-go analyzers need Go 1.26 or newer. With the default `GOTOOLCHAIN=auto`, the go command downloads a newer toolchain.
 
 sfy is a general tool. Describe the general need in code, docs, and commits. Never name a private project.
