@@ -232,6 +232,22 @@ func TestANewStartMustProveItsHooksAgain(t *testing.T) {
 	}
 }
 
+func TestReadyReportsOnlyAHookOfTheCurrentStart(t *testing.T) {
+	p, home := setup(t, bin)
+	command(t, p, worker())
+	hooksRan(t, home)
+
+	command(t, p, worker())
+
+	if p.Ready("worker-t1") {
+		t.Fatal("Ready is true before the hook of the new start ran")
+	}
+	hooksRan(t, home)
+	if !p.Ready("worker-t1") {
+		t.Fatal("Ready is false after the hook ran")
+	}
+}
+
 func TestAMessageEntryKeepsItsIDAndStaysApartFromAPlainNote(t *testing.T) {
 	path := notePath(t)
 	for _, e := range []claude.Entry{{ID: "m1", Text: "From main:\none"}, {Text: "plain"}} {

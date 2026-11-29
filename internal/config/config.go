@@ -37,6 +37,8 @@ type Config struct {
 	NoteFallbackAfter time.Duration `toml:"note_fallback_after"`
 	// CheckTimeout is how long a task's check command may run before sfy stops it and counts it as failed.
 	CheckTimeout time.Duration `toml:"check_timeout"`
+	// LeadStartTimeout is how long sfy waits for a started lead to run its SessionStart hook before it counts the start as failed.
+	LeadStartTimeout time.Duration `toml:"lead_start_timeout"`
 	// QueueWaitNote is how long a queued task may wait for a slot before sfy tells the lead. 0 turns the note off.
 	QueueWaitNote time.Duration `toml:"queue_wait_note"`
 	Provider      string        `toml:"provider"`
@@ -159,6 +161,9 @@ const DefaultNoteFallbackAfter = 5 * time.Minute
 // DefaultCheckTimeout is the default of check_timeout.
 const DefaultCheckTimeout = 20 * time.Minute
 
+// DefaultLeadStartTimeout is the default of lead_start_timeout.
+const DefaultLeadStartTimeout = 90 * time.Second
+
 func (e *SettingError) Error() string {
 	if e.Unknown {
 		return fmt.Sprintf("config: unknown setting %s", e.Setting)
@@ -179,6 +184,7 @@ func defaults(userTempDir func() (string, error)) Config {
 		ResendMinutes:     5,
 		NoteFallbackAfter: DefaultNoteFallbackAfter,
 		CheckTimeout:      DefaultCheckTimeout,
+		LeadStartTimeout:  DefaultLeadStartTimeout,
 		QueueWaitNote:     DefaultQueueWaitNote,
 		Provider:          "claude",
 		Multiplexer:       "tmux",
@@ -402,6 +408,8 @@ func checkValues(c Config) error {
 		return &SettingError{Setting: "note_fallback_after", Duration: true}
 	case c.CheckTimeout <= 0:
 		return &SettingError{Setting: "check_timeout", Duration: true}
+	case c.LeadStartTimeout <= 0:
+		return &SettingError{Setting: "lead_start_timeout", Duration: true}
 	case c.QueueWaitNote < 0:
 		return &SettingError{Setting: "queue_wait_note", NonNegative: true}
 	case c.Wake.MaxPerHour < 1:

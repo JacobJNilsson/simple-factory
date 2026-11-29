@@ -21,6 +21,8 @@ When nothing changed, it prints "The definition did not change since the last st
 
 `sfy restart --update` first upgrades sfy and restarts only when that succeeds. When Homebrew installed the running binary, it updates the tap and runs `brew upgrade sfy`. Otherwise it downloads the newest release from GitHub, checks the SHA-256 sum, writes the binary next to the running one and renames it over the running one. It never calls sudo. If the folder is not writable, such as a root-owned `/usr/local/bin`, it prints a `sudo install` command with the path of the downloaded file and exits with an error. A user-writable location such as `~/.local/bin/sfy` avoids this.
 
+When the lead does not run, `sfy restart` starts it through the `start` template. That start must prove itself as the section Stop and start describes. Without the proof, `sfy restart` exits 1 and the new sfy process keeps running.
+
 The new sfy process gets the environment of the shell that ran `sfy restart`, including its `PATH`. A restart from a login shell therefore gives the workers the same `PATH`, so they find `claude`.
 
 ## Stop and start
@@ -30,6 +32,15 @@ Run `sfy down` from a terminal outside the agent sessions. It stops the workers 
 Run `sfy` or `sfy up` from any terminal. Both do the same, and `sfy up` pairs with `sfy down`. A later `sfy` starts the sfy process. When the lead still runs, the lead gets the note "sfy restarted." When the lead's session ended, `sfy` starts it again. The new sfy process tells the lead about each task whose worker or reviewer is gone.
 
 If the lead's session ended, sfy resumes the lead's last Claude conversation. It records the conversation id in `sessions/lead/conversation-id` in the factory folder. The resumed agent gets a short note to follow the start rules of its memory section, and keeps its settings and system prompt. If the conversation cannot resume, sfy starts a new one, and the output says which happened. If the lead's session still runs, `sfy` runs the `show_lead` template again, so the lead appears in your terminal. Every worker and reviewer start records a new conversation. sfy resumes it only to wake a closed session, as the section Wake a closed session describes.
+
+A lead that sfy starts through the `start` template must prove that it runs. sfy waits until the lead's `SessionStart` hook runs while its session is alive. The wait lasts up to `lead_start_timeout`, which is `90s` by default. When a resume gives no proof, sfy starts a new conversation once. When the lead still gives no proof, `sfy` prints "the lead did not start" with the reason and exits 1. The sfy process keeps running, so a later `sfy` starts only the lead. A dialog of the agent CLI, such as the trust dialog, stops the hook, so answer it within the timeout. A lead that starts in your own terminal gets no such wait, because it replaces the `sfy` command.
+
+```toml
+# ~/.sfy/config.toml
+lead_start_timeout = "3m"
+```
+
+`lead_start_timeout` is a global setting, so a per-repo file refuses it.
 
 ## Old names of the lead
 

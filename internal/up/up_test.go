@@ -13,6 +13,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
+	"github.com/JacobJNilsson/simple-factory/internal/launcher"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
 )
@@ -401,14 +402,24 @@ func TestUpFailsAtOnceWhenServeExits(t *testing.T) {
 	}
 }
 
-func TestUpNamesTheStartedServeWhenLeadFails(t *testing.T) {
-	r := newRig(t)
-	cause := errors.New("no pane")
-	r.l.err = cause
-	err := run(r.o)
-	var mf *leadFailedError
-	if !errors.As(err, &mf) || !errors.Is(err, cause) {
-		t.Fatalf("err = %v", err)
+func TestUpAndRestartKeepTheSfyProcessWhenTheLeadDoesNotStart(t *testing.T) {
+	for name, command := range map[string]func(options) error{"up": run, "restart": restart} {
+		r := newRig(t)
+		cause := &launcher.LeadStartError{Why: "its session ended before its SessionStart hook ran"}
+		r.l.err = cause
+
+		err := command(r.o)
+
+		var mf *leadFailedError
+		if !errors.As(err, &mf) || !errors.Is(err, cause) {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+		if !r.m.alive["sfy"] || len(r.m.stops) != 0 {
+			t.Errorf("%s: sfy process alive %v, stops %v", name, r.m.alive["sfy"], r.m.stops)
+		}
+		if strings.Contains(r.out.String(), "lead") {
+			t.Errorf("%s: output %q reports the lead", name, r.out.String())
+		}
 	}
 }
 

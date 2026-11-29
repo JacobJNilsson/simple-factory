@@ -33,6 +33,9 @@ func Ready(home, name string) bool {
 	return err == nil
 }
 
+// Ready reports whether the SessionStart hook of the latest start of name ran.
+func (a adapter) Ready(name string) bool { return Ready(a.home, name) }
+
 // Deliver appends text to the note file of the session. The session's FileChanged hook should then take it.
 // The text counts as delivered only when the hook takes it, so the caller must check that.
 // A non-empty id names the stored message that the text carries, and the drain delivers the text only while that message is unread.
