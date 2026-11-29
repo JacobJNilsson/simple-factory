@@ -458,6 +458,18 @@ func TestTaskEditOfAQueuedTaskMessagesNobody(t *testing.T) {
 	}
 }
 
+func TestTaskEditOfAReopenedQueuedTaskMessagesNobody(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Approved, 1)
+	v.feedback(t, fix)
+
+	editGoal(v, t)
+
+	if m := v.inbox(t, "worker-t1"); len(m) != 0 {
+		t.Fatalf("worker inbox: %+v", m)
+	}
+}
+
 func TestTaskEditOfAnEscalatedTaskWithAWorkspaceMessagesTheWorker(t *testing.T) {
 	v := newEnv(t)
 	v.seed(t, task.Escalated, 0)
@@ -1081,6 +1093,9 @@ func TestAWorkerOfAReopenedTaskInReviewGetsNoReminder(t *testing.T) {
 		mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
 	}
 
+	if !slices.Equal(v.l.sent, []string{"worker-t1: " + waitNote}) {
+		t.Fatalf("sent %v", v.l.sent)
+	}
 	v.noReminderTold(t)
 }
 
