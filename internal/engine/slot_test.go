@@ -1,6 +1,8 @@
 package engine_test
 
 import (
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +44,15 @@ func (v env) blockedFirst(t *testing.T) {
 	mustOK(t, v.run("lead", "", "task new", taskFile))
 	v.tick(t)
 	mustOK(t, v.run("worker-t1", "t1", "report blocked", "Which branch?"))
+	v.tick(t)
+}
+
+// twoWorkingThenQueued adds the working tasks t1 and t2, then queued tasks from t3 on, and ticks once.
+// The tests of max_workers_machine use it to fill the machine with running work.
+func (v env) twoWorkingThenQueued(t *testing.T, queued int) {
+	t.Helper()
+	v.create(t, 1, 2, task.Working)
+	v.create(t, 3, queued, task.Queued)
 	v.tick(t)
 }
 
@@ -149,6 +160,87 @@ func TestAQueueWaitNoteOfZeroSendsNoNote(t *testing.T) {
 
 	if got := v.slotNotes(t); len(got) != 0 {
 		t.Fatalf("the lead got %q", got)
+	}
+}
+
+func TestALeadHearsOnceWhenAQueuedTaskWaitsForAMachineSlot(t *testing.T) {
+	v := newEnv(t)
+	v.withMachine(3, 6, &fakeMachineSlots{others: map[string]int{"web": 3, "idle": 0, "api": 1}})
+	v.twoWorkingThenQueued(t, 1)
+
+	v.after(t, 10*time.Minute)
+	v.after(t, 10*time.Minute)
+
+	want := []string{"Task t3 has waited 10 minutes for a worker slot. This machine has 6 active tasks and max_workers_machine is 6. This factory has 2, api has 1, and web has 3."}
+	if got := v.slotNotes(t); !slices.Equal(got, want) {
+		t.Errorf("the lead got %q, want %q", got, want)
+	}
+}
+
+func TestAMachineSlotNoteNamesABlockedLocalWorker(t *testing.T) {
+	v := newEnv(t)
+	v.withMachine(3, 2, &fakeMachineSlots{others: map[string]int{"web": 1}})
+	v.blockedFirst(t)
+
+	v.after(t, 10*time.Minute)
+
+	want := []string{"Task t2 has waited 10 minutes for a worker slot. This machine has 2 active tasks and max_workers_machine is 2. This factory has 1, and web has 1. Task t1 holds a slot and has waited 10 minutes since its worker reported blocked. Answer, escalate or cancel one of these tasks to free a slot."}
+	if got := v.slotNotes(t); !slices.Equal(got, want) {
+		t.Errorf("the lead got %q, want %q", got, want)
+	}
+}
+
+func TestAQueueWaitNoteOfZeroSendsNoMachineSlotNote(t *testing.T) {
+	v := newEnv(t)
+	v.withMachineWait(0, 3, 6, &fakeMachineSlots{others: map[string]int{"web": 4}})
+	v.twoWorkingThenQueued(t, 1)
+
+	v.after(t, time.Hour)
+
+	if got := v.slotNotes(t); len(got) != 0 {
+		t.Errorf("the lead got %q", got)
+	}
+}
+
+func TestAFreeMachineSlotEndsTheWait(t *testing.T) {
+	v := newEnv(t)
+	m := &fakeMachineSlots{others: map[string]int{"web": 4}}
+	v.withMachine(3, 6, m)
+	v.twoWorkingThenQueued(t, 1)
+	v.after(t, 5*time.Minute)
+
+	// A slot frees for one tick, and the start in that tick fails.
+	m.others["web"] = 3
+	v.l.startErr = errors.New("no pane")
+	_ = v.e.Tick()
+	m.others["web"] = 4
+	v.l.startErr = nil
+	v.tick(t)
+
+	v.after(t, 9*time.Minute)
+	if got := v.slotNotes(t); len(got) != 0 {
+		t.Fatalf("the lead got %q after a new wait of 9 minutes", got)
+	}
+	v.after(t, time.Minute)
+	if got := v.slotNotes(t); len(got) != 1 || !strings.HasPrefix(got[0], "Task t3 has waited 10 minutes") {
+		t.Errorf("the lead got %q, want one note that t3 waited 10 minutes", got)
+	}
+}
+
+func TestAStartedTaskGetsNoMachineSlotNote(t *testing.T) {
+	v := newEnv(t)
+	m := &fakeMachineSlots{others: map[string]int{"web": 4}}
+	v.withMachine(4, 6, m)
+	v.twoWorkingThenQueued(t, 2)
+	v.after(t, 5*time.Minute)
+
+	// t3 takes the slot that web frees, so the machine stays full for t4.
+	m.others["web"] = 3
+	v.after(t, 5*time.Minute)
+
+	want := []string{"Task t4 has waited 10 minutes for a worker slot. This machine has 6 active tasks and max_workers_machine is 6. This factory has 3, and web has 3."}
+	if got := v.slotNotes(t); !slices.Equal(got, want) {
+		t.Errorf("the lead got %q, want %q", got, want)
 	}
 }
 

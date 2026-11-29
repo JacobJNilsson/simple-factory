@@ -341,6 +341,14 @@ Set `worker` or `reviewer` to `false` to turn waking off for that kind. Then a `
 
 A task in `working`, `review` or `feedback` holds its worker slot, also while its worker waits for an answer or for a push. When a queued task has waited `queue_wait_note` for a slot, sfy tells the lead once. The note names each active task whose worker reported blocked or that waits for a push, with how long it has waited. sfy sends no note while every slot holds running work.
 
+When `max_workers_machine` holds the task back and `max_workers` does not, the note also counts the active tasks on the machine. sfy then sends the note even when no task in this factory waits. The lead still gets one note per wait.
+
+```text
+Task t2 has waited 10 minutes for a worker slot. This machine has 6 active tasks and max_workers_machine is 6. This factory has 2, and web has 4.
+```
+
+The note names the other factories in name order and leaves out a factory with no active task. The sentences about waiting tasks in this factory follow.
+
 `queue_wait_note` in `~/.sfy/config.toml` sets the wait. The value is a Go duration. The default is `10m`, and `0` turns the note off. A per-repo `.sfy.toml` file refuses the key.
 
 ```toml

@@ -3,7 +3,9 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"math"
+	"maps"
+	"slices"
+	"strings"
 )
 
 // MachineSlots counts the active tasks of the other factories on this machine, for the cap of max_workers_machine.
@@ -28,26 +30,69 @@ func (e *Engine) SetMachineSlots(m MachineSlots) {
 	e.machine = m
 }
 
-// machineFree returns how many more tasks may start under max_workers_machine, given the local active tasks.
+// claimMachine returns the claim that counts the other factories, or a nil claim when the machine has no cap for this tick.
 // It returns ok false when the tick must start nothing, because another factory holds the lock or the count failed.
 // It counts only when canStart is true, because the count takes the machine's lock. Without MachineSlots, the machine has no cap.
-func (e *Engine) machineFree(local int, canStart bool) (free int, release func(), ok bool, err error) {
+func (e *Engine) claimMachine(canStart bool) (claim *MachineClaim, ok bool, err error) {
 	if e.machine == nil || !canStart {
-		return math.MaxInt, func() {}, true, nil
+		return nil, true, nil
 	}
-	claim, err := e.machine.Claim()
+	claim, err = e.machine.Claim()
 	if err != nil {
-		return 0, nil, false, errors.Join(err, e.tellCountFailed(err))
+		return nil, false, errors.Join(err, e.tellCountFailed(err))
 	}
 	if claim == nil {
-		return 0, nil, false, nil
+		return nil, false, nil
 	}
 	e.countTold = false
-	free = e.cfg.MaxWorkersMachine - local
-	for _, n := range claim.Others {
-		free -= n
+	return claim, true, nil
+}
+
+// machineLoad is the count of active tasks on the machine when max_workers_machine holds back a queued task.
+type machineLoad struct {
+	local int
+	// others maps each other factory's name to its active tasks.
+	others map[string]int
+}
+
+// machineFull returns the machine's load when the local tasks and the claim's tasks reach max_workers_machine.
+// It returns nil for a nil claim, or while the machine has a free slot.
+func (e *Engine) machineFull(claim *MachineClaim, local int) *machineLoad {
+	if claim == nil {
+		return nil
 	}
-	return free, claim.Release, true, nil
+	load := &machineLoad{local: local, others: claim.Others}
+	if load.total() < e.cfg.MaxWorkersMachine {
+		return nil
+	}
+	return load
+}
+
+func (l machineLoad) total() int {
+	n := l.local
+	for _, count := range l.others {
+		n += count
+	}
+	return n
+}
+
+// sentences says how many tasks are active on the machine and in each factory that has any, with other factories in name order.
+func (l machineLoad) sentences(machineCap int) string {
+	tasks := "tasks"
+	if l.total() == 1 {
+		tasks = "task"
+	}
+	counts := []string{fmt.Sprintf("This factory has %d", l.local)}
+	for _, name := range slices.Sorted(maps.Keys(l.others)) {
+		if l.others[name] > 0 {
+			counts = append(counts, fmt.Sprintf("%s has %d", name, l.others[name]))
+		}
+	}
+	list := counts[0]
+	if len(counts) > 1 {
+		list = strings.Join(counts[:len(counts)-1], ", ") + ", and " + counts[len(counts)-1]
+	}
+	return fmt.Sprintf("This machine has %d active %s and max_workers_machine is %d. %s.", l.total(), tasks, machineCap, list)
 }
 
 // tellCountFailed tells the lead once that sfy cannot count the machine's active tasks. A count that works allows the next message.
