@@ -13,10 +13,27 @@ import (
 
 var leadWake = engine.SessionSpec{Name: "lead", Kind: "lead", Dir: "/work", Model: "opus", Prompt: "Start.", ResumePrompt: "sfy woke you."}
 
+// leadEnv is an env whose engine holds back each launcher call that it would run outside its lock.
+// A test runs the held calls with startLead, so it sees the engine both before and after the lead starts.
+type leadEnv struct {
+	env
+	held *[]func()
+}
+
+// startLead runs the launcher calls that the engine held back, in order, and forgets them.
+func (v leadEnv) startLead() {
+	calls := *v.held
+	*v.held = nil
+	for _, call := range calls {
+		call()
+	}
+}
+
 // goneLead returns an env whose lead session is gone, with lead waking set to on and a lead spec when spec is true.
-func goneLead(t *testing.T, on, spec bool) env {
+func goneLead(t *testing.T, on, spec bool) leadEnv {
 	t.Helper()
-	v := newWakeEnv(t, config.Wake{Lead: on, MaxPerHour: 3})
+	v := leadEnv{newWakeEnv(t, config.Wake{Lead: on, MaxPerHour: 3}), new([]func())}
+	v.e.SetBackground(func(call func()) { *v.held = append(*v.held, call) })
 	if spec {
 		v.e.SetLeadSpec(func() (engine.SessionSpec, error) { return leadWake, nil })
 	}
@@ -29,12 +46,39 @@ func TestAMessageWakesTheGoneLead(t *testing.T) {
 
 	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
 	v.tick(t)
+	v.startLead()
 
 	if !reflect.DeepEqual(v.l.started, []engine.SessionSpec{leadWake}) {
 		t.Fatalf("started %+v", v.l.started)
 	}
 	if want := []string{"lead: sfy woke the lead, because a message arrived for it."}; !reflect.DeepEqual(v.l.notified, want) {
 		t.Errorf("notified %q", v.l.notified)
+	}
+}
+
+func TestTheEngineAnswersAStatusRequestWhileTheLeadStarts(t *testing.T) {
+	v := goneLead(t, true, true)
+
+	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
+	v.tick(t)
+
+	mustOK(t, v.run("", "", "status", ""))
+	if len(v.l.started) != 0 {
+		t.Fatalf("the tick started %+v itself", v.l.started)
+	}
+}
+
+func TestASecondMessageWhileTheLeadStartsStartsNoSecondLead(t *testing.T) {
+	v := goneLead(t, true, true)
+
+	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
+	v.tick(t)
+	mustOK(t, v.run("", "", "send", "", "lead", "again"))
+	v.tick(t)
+	v.startLead()
+
+	if len(v.l.started) != 1 {
+		t.Fatalf("started %+v, want one lead", v.l.started)
 	}
 }
 
@@ -48,6 +92,7 @@ func TestTheLeadDoesNotWakeWithoutItsSettingOrItsSpec(t *testing.T) {
 
 			mustOK(t, v.run("", "", "send", "", "lead", "hello"))
 			v.tick(t)
+			v.startLead()
 
 			if len(v.l.started) != 0 || len(v.l.notified) != 0 {
 				t.Fatalf("started %+v, notified %q", v.l.started, v.l.notified)
@@ -62,6 +107,7 @@ func TestARegisteredLeadGetsNoWake(t *testing.T) {
 
 	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
 	v.tick(t)
+	v.startLead()
 
 	if len(v.l.started) != 0 {
 		t.Fatalf("started %+v", v.l.started)
@@ -74,12 +120,30 @@ func TestAFailedLeadWakeNotifiesAndStoresNoMessage(t *testing.T) {
 
 	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
 	v.tick(t)
+	v.startLead()
 
 	if want := []string{"lead: sfy could not wake the lead: no pane"}; !reflect.DeepEqual(v.l.notified, want) {
 		t.Errorf("notified %q", v.l.notified)
 	}
 	if msgs := v.inbox(t, "lead"); len(msgs) != 1 || msgs[0].Body != "hello" {
 		t.Errorf("lead inbox %+v, want only the message", msgs)
+	}
+}
+
+func TestANewMessageWakesTheLeadAfterAFailedStart(t *testing.T) {
+	v := goneLead(t, true, true)
+	v.l.startErr = errors.New("no pane")
+	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
+	v.tick(t)
+	v.startLead()
+	v.l.startErr = nil
+
+	mustOK(t, v.run("", "", "send", "", "lead", "again"))
+	v.tick(t)
+	v.startLead()
+
+	if !reflect.DeepEqual(v.l.started, []engine.SessionSpec{leadWake}) {
+		t.Fatalf("started %+v", v.l.started)
 	}
 }
 
@@ -91,6 +155,7 @@ func TestAFailedNotifyAfterALeadWakeOnlyWritesTheLog(t *testing.T) {
 
 	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
 	v.tick(t)
+	v.startLead()
 
 	if got := strings.Count(log.String(), "notify of lead failed: no notify"); got != 1 {
 		t.Errorf("log %q", log.String())
@@ -105,6 +170,7 @@ func TestTheCapOfTheLeadOnlyWritesTheLog(t *testing.T) {
 	for range 4 {
 		mustOK(t, v.run("", "", "send", "", "lead", "hello"))
 		v.tick(t)
+		v.startLead()
 	}
 
 	if len(v.l.started) != 3 {
