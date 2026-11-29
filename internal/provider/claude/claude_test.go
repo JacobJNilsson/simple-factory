@@ -686,7 +686,7 @@ func TestWorkerAndReviewerKeepSecretsHiddenFromRead(t *testing.T) {
 	}
 }
 
-func TestWorkerAndReviewerSandboxHidesTheSessionsOfEveryFactory(t *testing.T) {
+func TestWorkerAndReviewerSandboxHidesTheSessionsAndPrivateFoldersOfEveryFactory(t *testing.T) {
 	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
 		p, home := setupSandbox(t)
 		userHome := os.Getenv("HOME")
@@ -694,13 +694,42 @@ func TestWorkerAndReviewerSandboxHidesTheSessionsOfEveryFactory(t *testing.T) {
 		if err := os.MkdirAll(other, 0o700); err != nil {
 			t.Fatal(err)
 		}
+		// An agent's own empty deny_read list replaces the factory's list and must not uncover these folders.
+		spec.DenyRead = &[]string{}
+
 		command(t, p, spec)
 
 		deny := readSettings(t, home, spec.Name).Sandbox.Filesystem.DenyRead
-		for _, want := range []string{filepath.Join(other, "sessions"), filepath.Join(userHome, ".sfy", "sessions")} {
-			if !slices.Contains(deny, want) {
-				t.Errorf("%s denyRead %v lacks %s", spec.Name, deny, want)
-			}
+		want := []string{
+			filepath.Join(home, "sessions"), filepath.Join(home, "private"),
+			filepath.Join(userHome, ".sfy", "sessions"), filepath.Join(userHome, ".sfy", "private"),
+			filepath.Join(other, "sessions"), filepath.Join(other, "private"),
+		}
+		if !slices.Equal(deny, want) {
+			t.Errorf("%s denyRead = %v, want %v", spec.Name, deny, want)
+		}
+	}
+}
+
+func TestWorkerAndReviewerSandboxNamesTheOwnFactoryFoldersFirstAndOnce(t *testing.T) {
+	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+		t.Setenv("HOME", t.TempDir())
+		userHome := os.Getenv("HOME")
+		home := filepath.Join(userHome, ".sfy", "factories", "web")
+		if err := os.MkdirAll(home, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		p := claude.New(config.Config{}, home, bin, []string{home})
+
+		command(t, p, spec)
+
+		deny := readSettings(t, home, spec.Name).Sandbox.Filesystem.DenyRead
+		want := []string{
+			filepath.Join(home, "sessions"), filepath.Join(home, "private"),
+			filepath.Join(userHome, ".sfy", "sessions"), filepath.Join(userHome, ".sfy", "private"),
+		}
+		if !slices.Equal(deny, want) {
+			t.Errorf("%s denyRead = %v, want %v", spec.Name, deny, want)
 		}
 	}
 }

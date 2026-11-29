@@ -22,9 +22,12 @@ const namePrefixFile = "name-prefix"
 // LabelFile is the file in a factory folder that holds its display label. The label never addresses the factory.
 const LabelFile = "label"
 
+// PrivateFolder is the folder in a factory folder for files that only the lead may read. The sandbox of workers, reviewers and checks hides it.
+const PrivateFolder = "private"
+
 // StateNames are the names that sfy owns in a factory folder. A factory repo's install must not write them.
 var StateNames = []string{
-	namePrefixFile, LabelFile, "tasks", "work", "repos", "sessions", "inbox", "next-id", "status.md", "status.json", "lead-prompt.md", "main-prompt.md", "definition.toml",
+	namePrefixFile, LabelFile, "tasks", "work", "repos", "sessions", PrivateFolder, "inbox", "next-id", "status.md", "status.json", "lead-prompt.md", "main-prompt.md", "definition.toml",
 	"sfy.log", "sfy.sock", "sfy.lock", "sfy.pid", "drop", "workers.lock",
 }
 
@@ -139,17 +142,16 @@ func FactoryFolders(userHome string) ([]string, error) {
 	return out, nil
 }
 
-// SessionFolders returns the sessions folder of the default factory and of each factory in the factories folder.
-// Each holds the token files of its sessions, so a sandbox hides them all.
-// When FactoryFolders fails, it still returns the sessions folder of the default factory.
-func SessionFolders(userHome string) []string {
+// HiddenFolders returns the sessions folder and the private folder of the default factory and of each factory in the factories folder.
+// When FactoryFolders fails, it still returns the two folders of the default factory.
+func HiddenFolders(userHome string) []string {
 	homes, err := FactoryFolders(userHome)
 	if err != nil {
 		homes = []string{DefaultHome(userHome)}
 	}
-	out := make([]string, 0, len(homes))
+	out := make([]string, 0, 2*len(homes))
 	for _, home := range homes {
-		out = append(out, filepath.Join(home, "sessions"))
+		out = append(out, filepath.Join(home, "sessions"), filepath.Join(home, PrivateFolder))
 	}
 	return out
 }

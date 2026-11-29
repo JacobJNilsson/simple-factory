@@ -353,7 +353,7 @@ func (a adapter) sandboxFor(s *settings, spec engine.SessionSpec, excluded []str
 			return fmt.Errorf("claude: %w", err)
 		}
 	}
-	deny, err := a.sessionFolders()
+	deny, err := a.hiddenFolders()
 	if err != nil {
 		return err
 	}
@@ -378,17 +378,16 @@ func (a adapter) sandboxFor(s *settings, spec engine.SessionSpec, excluded []str
 	return nil
 }
 
-// sessionFolders lists the sessions folder of the session's own factory first, then that of every other factory on the machine.
-// Each holds session tokens, and a token of another factory's lead would let a session send as that lead.
-func (a adapter) sessionFolders() ([]string, error) {
-	own := filepath.Join(a.home, "sessions")
+// hiddenFolders lists the sessions and private folders of the session's own factory first, then those of every other factory on the machine.
+// A token of another factory's lead would let a session send as that lead, and a private folder holds files for its lead alone.
+func (a adapter) hiddenFolders() ([]string, error) {
 	userHome, err := os.UserHomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("claude: %w", err)
 	}
-	out := []string{own}
-	for _, f := range config.SessionFolders(userHome) {
-		if filepath.Clean(f) != filepath.Clean(own) {
+	out := []string{filepath.Join(a.home, "sessions"), filepath.Join(a.home, config.PrivateFolder)}
+	for _, f := range config.HiddenFolders(userHome) {
+		if !slices.Contains(out, f) {
 			out = append(out, f)
 		}
 	}

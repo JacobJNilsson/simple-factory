@@ -7,8 +7,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/JacobJNilsson/simple-factory/internal/config"
 )
 
 // longHome returns a home whose socket path is over every platform limit.
@@ -55,6 +58,106 @@ func TestUpRefusesALongSocketPathBeforeItStartsAnything(t *testing.T) {
 	}
 	if _, serr := os.Stat(home); serr == nil {
 		t.Fatal("up created the home before it checked the path")
+	}
+}
+
+func TestCheckerHidesThePrivateFolderOfEveryFactory(t *testing.T) {
+	userHome := t.TempDir()
+	other := filepath.Join(config.FactoriesDir(userHome), "other")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	p := parts{home: home, cfg: config.Config{DenyRead: []string{"~/.ssh"}}}
+
+	r := checker(context.Background(), p, userHome)
+
+	for _, want := range []string{
+		filepath.Join(home, "private"),
+		filepath.Join(userHome, ".sfy", "private"),
+		filepath.Join(other, "private"),
+	} {
+		if !slices.Contains(r.Hidden, want) || !slices.Contains(r.Sandbox.DenyRead, want) {
+			t.Errorf("checker hides %v and denies %v, want both to hold %s", r.Hidden, r.Sandbox.DenyRead, want)
+		}
+	}
+}
+
+func TestEnsurePrivateLeavesAFolderThatOnlyTheUserCanOpen(t *testing.T) {
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, dir string)
+		wantErr bool
+	}{
+		{name: "missing", prepare: func(*testing.T, string) {}},
+		{name: "wide mode", prepare: func(t *testing.T, dir string) {
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "file", wantErr: true, prepare: func(t *testing.T, dir string) {
+			if err := os.WriteFile(dir, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "link to a folder", wantErr: true, prepare: func(t *testing.T, dir string) {
+			if err := os.Symlink(t.TempDir(), dir); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			dir := filepath.Join(home, "private")
+			tt.prepare(t, dir)
+
+			err := ensurePrivate(home)
+
+			var perr *privateFolderError
+			if tt.wantErr {
+				if !errors.As(err, &perr) {
+					t.Fatalf("ensurePrivate = %v, want a privateFolderError", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			st, err := os.Lstat(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !st.IsDir() || st.Mode().Perm() != 0o700 {
+				t.Errorf("private folder mode = %v, want a folder with mode 0700", st.Mode())
+			}
+		})
+	}
+}
+
+func TestServeStopsWhenThePrivateFolderIsALink(t *testing.T) {
+	home := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(home, "private")); err != nil {
+		t.Fatal(err)
+	}
+	env := func(k string) string {
+		if k == "SFY_HOME" {
+			return home
+		}
+		return ""
+	}
+
+	err := Serve(context.Background(), env, &bytes.Buffer{})
+
+	var perr *privateFolderError
+	if !errors.As(err, &perr) {
+		t.Fatalf("Serve = %v, want a privateFolderError", err)
+	}
+	if _, serr := os.Stat(socket(home)); serr == nil {
+		t.Error("Serve opened the socket")
 	}
 }
 

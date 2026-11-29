@@ -138,6 +138,20 @@ A program that must know whether a folder already has a factory runs `sfy factor
 
 To give a sub-folder of a working folder its own factory, run `sfy factory-folder --create --exact` in the sub-folder. It ignores the factories of the folders above, so it creates a factory for the sub-folder even when the parent's factory has the same name prefix. On stdout it prints the factory folder and nothing else. A later run returns the same factory. After that, a command in the sub-folder finds the new factory, and a command in the parent folder still finds the parent's factory. `sfy factory-folder --check --exact` exits 0 only when a factory is registered for exactly the current folder, and 4 otherwise.
 
+## Keep files for the lead alone
+
+Each factory folder has a `private/` folder for files that only the lead may read, such as files that the operator sends to the lead. The sfy process creates it with mode 0700 when it starts, and sets an existing folder to mode 0700. When `private` is a link or a file, sfy does not start and names the path in the error.
+
+The sandbox of workers, reviewers and task checks hides the `private/` folder of the session's own factory. It also hides the `private/` folder of the default factory and of each factory in `~/.sfy/factories`. An agent's own `deny_read` list does not change that. The lead's Read tool reaches the folder.
+
+The folder is a sandbox rule and not encryption. These can still read it:
+
+- an agent with `sandbox = false`, and a command in `excluded_commands`,
+- a session that an older sfy started, and a session that started before the factory existed,
+- any other program that runs as your user.
+
+After an upgrade, restart every factory with `sfy restart`, so each one creates its folder. Then end or restart each worker and reviewer that the older sfy started, so its sandbox hides the new folders.
+
 ## Override a factory from a folder
 
 A factory reads its definition from layers, lowest first: the built-in defaults of sfy, its factory folder, and the folder overrides on a walk. A folder override is a `.sfy/` folder with the shape of a factory folder: `config.toml`, `config.d/`, `prompts/` and `skills/`. The walk starts at the working folder and goes up through its parents to your home folder, and each folder adds its `.sfy/`. The nearest override wins, key by key. `~/.sfy` is the `.sfy/` of the home folder, so it is the farthest override. It reaches every factory, and it keeps the settings of the machine, such as the terminal template sets.
