@@ -214,7 +214,7 @@ sfy runs every task through a process of agents, lists and branches. The rules a
   | `folder` | `sfy up`, or a factory repo's install script | yes, to find the working folder |
   | `name-prefix` | `sfy up`, which writes it for a factory with a name prefix | yes, to find the factory of a name prefix |
   | `label` | `sfy label` | no, it is for display only |
-  | `tasks/`, `work/`, `repos/`, `sessions/`, `inbox/`, `next-id`, `status.md`, `lead-prompt.md`, the link `main-prompt.md`, `definition.toml`, `sfy.log`, `sfy.sock`, `sfy.lock`, `sfy.pid`, `drop/`, and `workers.lock` in `~/.sfy` | sfy, and programs write drops into `drop/` as the section Dropped messages describes | no, they are state |
+  | `tasks/`, `work/`, `repos/`, `sessions/`, `inbox/`, `next-id`, `status.md`, `status.json`, `lead-prompt.md`, the link `main-prompt.md`, `definition.toml`, `sfy.log`, `sfy.sock`, `sfy.lock`, `sfy.pid`, `drop/`, and `workers.lock` in `~/.sfy` | sfy, and programs write drops into `drop/` as the section Dropped messages describes | no, they are state |
   | `notes.md` | the lead | no, the lead reads it |
   | any other name, such as `checks/` | the factory | no |
 
@@ -225,6 +225,25 @@ sfy runs every task through a process of agents, lists and branches. The rules a
 - The store is plain files behind one Go interface, so another store can replace it later.
 - Each task has a folder, `tasks/<id>/`, with `task.md`, its state, its verdicts and its messages. The state includes the task's workspace folder, which is empty after sfy removed or kept the workspace, the worker's last progress report, its last report as a note, and its last push report.
 - sfy rewrites `status.md` on every state change. It lists each task with its title, state, round, agents and the time of its last change. A task that waits for a push lists only its worker, because its reviewer session has ended. It shows that time as `YYYY-MM-DD HH:MM` in the machine's local time zone and names the zone in the column header, as in `Last change (CET)`. Escalated tasks stand above all others. Within each group, the task with the newest last change comes first, a task without a change time comes last, and the higher id comes first when two times are equal. It leaves out archived tasks.
+- sfy also rewrites `status.json`, the same table for programs, on every state change. It writes `status.json` first and `status.md` second. It tries both writes and reports both errors. A reader can therefore tell that an older sfy runs when `status.md` is newer than `status.json`. The file is readable only by its owner.
+- `status.json` holds an object with `version`, now `1`, and `tasks`, a list in the order of `status.md`. It leaves out archived tasks. Each task has these fields:
+
+  | Field | Meaning |
+  |---|---|
+  | `id` | The task id. |
+  | `title` | The title as `status.md` shows it, with the source, as plain text without Markdown escapes. |
+  | `state` | The task's state. |
+  | `label` | The state column of `status.md`, such as `queued (after t6)` or `working (check runs)`. |
+  | `round` | The task's round. |
+  | `agents` | The session names of `status.md`'s agents column, without the models. |
+  | `updated` | The last change in RFC 3339 and UTC, or empty for a task without a change time. |
+  | `wait` | Why the task does not move on: `kind`, `text` and `tasks`. |
+  | `note` | The worker's last report, on one line. |
+  | `pushed` | The worker's last push report. |
+
+- `wait.kind` follows the first rule that matches. An escalated task has `escalated`, with the reason in `text`. A task with an open blocked report has `blocked`, with the question in `text`, while the agent that asked still runs. A `held` task has `held`. A `queued` task that waits on other tasks has `after`, with their ids in `tasks`. A `queued` task whose factory has `max_workers` active tasks has `slot`. A `review` task with the push flag has `push`. A `review` task has `review` unless a shell agent runs for it, because the label then names that agent. Every other task has an empty `kind`.
+- `tasks`, `agents` and `wait.tasks` are always lists, never `null`. Every field is always present. `wait.text` holds at most 1000 characters, `note` 300 and `pushed` 2000. A longer text keeps its start and ends in `...` within the limit. `wait.text` keeps its line breaks.
+- A reader ignores fields that it does not know. A change to a field's meaning or type comes with a new `version`.
 - sfy writes one line to `sfy.log` for each refused command and each accepted `sfy report` or `sfy verdict`. The line names the agent, the command, the task and the error or the report text. It holds at most 200 characters of that text, and it never holds a token.
 - The lead's prompt ends with the lead-memory part, `prompts/lead-memory.md`. It says what the lead keeps as its memory and what it reads at each start. A layer that holds `prompts/lead-memory.md` replaces the default part, and `prompts/lead-memory.d/` appends to it, as for any prompt kind.
 - The first messages of the lead name the factory folder and tell the lead to follow the start rules of the memory section. They name no file, so the part decides what the lead reads.

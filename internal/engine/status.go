@@ -1,0 +1,60 @@
+package engine
+
+import (
+	"github.com/JacobJNilsson/simple-factory/internal/store"
+	"github.com/JacobJNilsson/simple-factory/internal/task"
+)
+
+// statusTasks returns the unarchived tasks of all as status.json lists them, in the order of status.md.
+func (e *Engine) statusTasks(all []task.Task) []store.StatusTask {
+	var out []store.StatusTask
+	for _, t := range store.StatusOrder(all) {
+		out = append(out, store.StatusTask{
+			ID: t.ID, Title: t.ShownTitle(), State: string(t.State), Label: e.label(t, all), Round: t.Round,
+			Agents: store.Agents(t), Updated: t.Updated, Wait: e.waitOf(t, all), Note: t.Note, Pushed: t.Pushed,
+		})
+	}
+	return out
+}
+
+// waitOf returns why a task does not move on, by the first rule that matches. It is zero for a task that does not wait.
+// A block counts only while its agent runs, and a running shell agent shows in the label instead.
+func (e *Engine) waitOf(t task.Task, all []task.Task) store.StatusWait {
+	if t.State == task.Escalated {
+		return store.StatusWait{Kind: "escalated", Text: t.Reason}
+	}
+	if t.Blocked != (task.Block{}) && e.live(t.Blocked.Agent) == nil {
+		return store.StatusWait{Kind: "blocked", Text: t.Blocked.Text}
+	}
+	switch t.State {
+	case task.Held:
+		return store.StatusWait{Kind: "held"}
+	case task.Queued:
+		return e.queuedWait(t, all)
+	case task.Review:
+		return e.reviewWait(t)
+	}
+	return store.StatusWait{}
+}
+
+// queuedWait returns the wait of a queued task: the tasks that it waits on, else a full slot under max_workers.
+func (e *Engine) queuedWait(t task.Task, all []task.Task) store.StatusWait {
+	if waiting := t.WaitingOn(all); len(waiting) > 0 {
+		return store.StatusWait{Kind: "after", Tasks: waiting}
+	}
+	if active, _ := activeAndReady(all); active >= e.cfg.MaxWorkers {
+		return store.StatusWait{Kind: "slot"}
+	}
+	return store.StatusWait{}
+}
+
+// reviewWait returns the wait of a task in review. A passed review waits for the push.
+func (e *Engine) reviewWait(t task.Task) store.StatusWait {
+	if t.Pushing {
+		return store.StatusWait{Kind: "push"}
+	}
+	if _, shell := e.checking[t.ID]; shell {
+		return store.StatusWait{}
+	}
+	return store.StatusWait{Kind: "review"}
+}
