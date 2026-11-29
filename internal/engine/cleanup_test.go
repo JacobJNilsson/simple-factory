@@ -25,7 +25,7 @@ func TestTickStopsTheSessionsOfAnApprovedTaskOnce(t *testing.T) {
 		v.tick(t)
 	}
 
-	want := []string{"worker-t1", "review-t1-1", "review-t1-2"}
+	want := []string{"worker-t1", "review-t1-0", "review-t1-1", "review-t1-2"}
 	if !slices.Equal(v.l.stopped, want) {
 		t.Fatalf("stopped %v", v.l.stopped)
 	}
@@ -78,7 +78,7 @@ func TestTickStopsNothingAfterAPassWhoseStopsWorked(t *testing.T) {
 	v.tick(t)
 	v.tick(t)
 
-	if want := []string{"worker-t1", "review-t1-1"}; !slices.Equal(v.l.stopped, want) {
+	if want := []string{"worker-t1", "review-t1-0", "review-t1-1"}; !slices.Equal(v.l.stopped, want) {
 		t.Fatalf("stopped %v", v.l.stopped)
 	}
 }
@@ -96,7 +96,7 @@ func TestTickEndsTheSessionsOnceMoreWhenTheStopAfterThePassFailed(t *testing.T) 
 	v.tick(t)
 	v.tick(t)
 
-	if want := []string{"worker-t1", "review-t1-1"}; !slices.Equal(v.l.stopped, want) {
+	if want := []string{"worker-t1", "review-t1-0", "review-t1-1"}; !slices.Equal(v.l.stopped, want) {
 		t.Fatalf("stopped %v", v.l.stopped)
 	}
 }
@@ -114,7 +114,7 @@ func TestARestartStopsTheSessionsOfAnApprovedTaskOnceMore(t *testing.T) {
 		}
 	}
 
-	want := []string{"worker-t1", "review-t1-1", "worker-t1", "review-t1-1"}
+	want := []string{"worker-t1", "review-t1-0", "review-t1-1", "worker-t1", "review-t1-0", "review-t1-1"}
 	if !slices.Equal(v.l.stopped, want) {
 		t.Fatalf("stopped %v", v.l.stopped)
 	}
@@ -167,14 +167,14 @@ func TestCleanupDoesNotStopASessionThatAFailedStopFoundGone(t *testing.T) {
 	v := newEnv(t)
 	v.seed(t, task.Done, 1)
 	v.l.stopErr = errors.New("no such window")
-	v.l.dead = map[string]bool{"worker-t1": true, "review-t1-1": true}
+	v.l.dead = map[string]bool{"worker-t1": true, "review-t1-0": true, "review-t1-1": true}
 	v.ws.removeErr = errors.New("permission denied")
 
 	for range 12 {
 		_ = v.e.Tick()
 	}
 
-	if v.l.stopCalls != 2 {
+	if v.l.stopCalls != 3 {
 		t.Fatalf("stop calls %d", v.l.stopCalls)
 	}
 }
@@ -187,8 +187,8 @@ func TestCleanupDoesNotStopAWorkerThatTheTickFoundGone(t *testing.T) {
 
 	mustOK(t, v.run("lead", "", "task cancel", "", "t1"))
 
-	if v.l.stopCalls != 0 || !slices.Equal(v.ws.removed, []string{"t1"}) {
-		t.Fatalf("stop calls %d, removed %v", v.l.stopCalls, v.ws.removed)
+	if !slices.Equal(v.l.stopped, []string{"review-t1-0"}) || !slices.Equal(v.ws.removed, []string{"t1"}) {
+		t.Fatalf("stopped %v, removed %v", v.l.stopped, v.ws.removed)
 	}
 }
 
@@ -202,7 +202,7 @@ func TestCleanupStopsAWorkerThatAnAliveCheckFoundRunningAgain(t *testing.T) {
 
 	mustOK(t, v.run("lead", "", "task cancel", "", "t1"))
 
-	if !slices.Equal(v.l.stopped, []string{"worker-t1"}) {
+	if !slices.Equal(v.l.stopped, []string{"worker-t1", "review-t1-0"}) {
 		t.Fatalf("stopped %v", v.l.stopped)
 	}
 }
@@ -211,7 +211,7 @@ func TestASessionThatStartsAgainIsStoppedAgain(t *testing.T) {
 	v := newEnv(t)
 	v.seed(t, task.Approved, 1)
 	v.l.stopErr = errors.New("no such window")
-	v.l.dead = map[string]bool{"worker-t1": true, "review-t1-1": true}
+	v.l.dead = map[string]bool{"worker-t1": true, "review-t1-0": true, "review-t1-1": true}
 	v.tick(t)
 	v.l.stopErr, v.l.dead = nil, nil
 	v.feedback(t, "Fix it.")
@@ -255,8 +255,8 @@ func TestHookBusyDoesNotWaitForTheSessionsOfAnApprovedTaskAfterTheFirstTick(t *t
 	<-tickDone
 
 	mustOK(t, a)
-	// The first tick stopped the five sessions, and the second tick stops none.
-	if v.l.stopCalls != 5 {
+	// The first tick stopped the six sessions, and the second tick stops none.
+	if v.l.stopCalls != 6 {
 		t.Fatalf("stop calls %d", v.l.stopCalls)
 	}
 	if waited >= delay {
@@ -309,7 +309,7 @@ func TestTickWaitsBeforeItRetriesTheCleanupOfADoneTaskWhoseRemoveFails(t *testin
 		_ = v.e.Tick()
 	}
 
-	if v.l.stopCalls != 2 || v.state(t, "t1").Dir == "" {
+	if v.l.stopCalls != 3 || v.state(t, "t1").Dir == "" {
 		t.Fatalf("stop calls %d, dir %q", v.l.stopCalls, v.state(t, "t1").Dir)
 	}
 }

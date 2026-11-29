@@ -12,6 +12,7 @@ import (
 
 // A branch with round = true counts one round, and a fail at the round limit escalates.
 // A fail branch with round = true starts the target's round session, because the new round's session never ran.
+// An operator agent ends every session of the task, the round session of round 0 included.
 
 // planningProcess starts a task at a planner with a round session, then runs the shell gate declare.
 // A failed gate sends the task back to planning in a new round, so the tests can watch the round sessions.
@@ -82,6 +83,20 @@ func TestAFailBranchWithARoundStartsTheNewRoundSession(t *testing.T) {
 	}
 	if got := v.inbox(t, "plan-t1-1"); len(got) != 0 {
 		t.Errorf("plan-t1-1 has %d messages, want the note in its prompt only", len(got))
+	}
+}
+
+func TestATaskThatMovesOnEndsItsRoundZeroSession(t *testing.T) {
+	v, fc := startPlanner(t)
+	mustOK(t, v.run("plan-t1-0", "t1", "report done", "Plan."))
+
+	fc.dones[0](engine.CheckResult{})
+
+	if tk := v.state(t, "t1"); tk.State != task.Held || tk.Round != 0 {
+		t.Fatalf("got %s round %d, want held round 0", tk.State, tk.Round)
+	}
+	if !slices.Contains(v.l.stopped, "plan-t1-0") {
+		t.Errorf("stopped %v, want plan-t1-0", v.l.stopped)
 	}
 }
 

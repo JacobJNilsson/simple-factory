@@ -21,7 +21,7 @@ func TestDownStopsEveryWorkerAndReviewerThatRunsAndNeverTheLead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			v := newEnv(t)
 			v.seed(t, task.Review, 2)
-			v.l.dead = map[string]bool{"review-t1-1": true}
+			v.l.dead = map[string]bool{"review-t1-0": true, "review-t1-1": true}
 			reg := &fakeRegistration{registered: tc.registered}
 			v.e.SetRegistration(reg)
 

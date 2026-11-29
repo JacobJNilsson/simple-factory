@@ -630,7 +630,7 @@ func TestTaskCancelStopsSessionsAndRemovesTheWorkspace(t *testing.T) {
 	mustOK(t, v.run("", "", "task cancel", "", "t1"))
 
 	v.statusShows(t, "t1", "cancelled")
-	if !slices.Equal(v.l.stopped, []string{"worker-t1", "review-t1-1"}) || !slices.Equal(v.ws.removed, []string{"t1"}) {
+	if !slices.Equal(v.l.stopped, []string{"worker-t1", "review-t1-0", "review-t1-1"}) || !slices.Equal(v.ws.removed, []string{"t1"}) {
 		t.Fatalf("stopped %v removed %v", v.l.stopped, v.ws.removed)
 	}
 }
@@ -726,7 +726,7 @@ func TestVerdictPassMovesToApprovedAndTellsLead(t *testing.T) {
 	if len(msgs) != 1 || msgs[0].From != "sfy" || !strings.Contains(msgs[0].Body, "task complete t1") || !strings.Contains(msgs[0].Body, "no repo") {
 		t.Fatalf("the lead got %+v", msgs)
 	}
-	if !slices.Equal(v.l.stopped, []string{"worker-t1", "review-t1-1"}) || len(v.ws.removed) != 0 {
+	if !slices.Equal(v.l.stopped, []string{"worker-t1", "review-t1-0", "review-t1-1"}) || len(v.ws.removed) != 0 {
 		t.Fatalf("stopped %v removed %v", v.l.stopped, v.ws.removed)
 	}
 	if d := v.state(t, "t1").Dir; d != "/work/t1" {
@@ -843,7 +843,7 @@ func TestCompleteMovesAnApprovedTaskToDoneAndCleansUp(t *testing.T) {
 	mustOK(t, v.run("lead", "", "task complete", "", "t1"))
 
 	v.statusShows(t, "t1", "done")
-	if !slices.Equal(v.l.stopped, []string{"worker-t1", "review-t1-1"}) || !slices.Equal(v.ws.removed, []string{"t1"}) {
+	if !slices.Equal(v.l.stopped, []string{"worker-t1", "review-t1-0", "review-t1-1"}) || !slices.Equal(v.ws.removed, []string{"t1"}) {
 		t.Fatalf("stopped %v removed %v", v.l.stopped, v.ws.removed)
 	}
 }
@@ -2032,7 +2032,7 @@ func TestTickEndsTheSessionsOfAnApprovedTaskOnTheFirstTick(t *testing.T) {
 
 	v.tick(t)
 
-	if !slices.Equal(v.l.stopped, []string{"worker-t1", "review-t1-1"}) {
+	if !slices.Equal(v.l.stopped, []string{"worker-t1", "review-t1-0", "review-t1-1"}) {
 		t.Fatalf("stopped %v", v.l.stopped)
 	}
 }

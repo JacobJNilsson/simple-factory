@@ -79,7 +79,7 @@ func (e *Engine) workerOf(t task.Task) string { return e.sess.workerOf(t) }
 // reviewerOf returns the session name of the reviewer of the task's current round.
 func (e *Engine) reviewerOf(t task.Task) string { return e.sess.reviewerOf(t) }
 
-// allSessions returns every session that a task may have had: each task session, then each round session of rounds 1 to t.Round.
+// allSessions returns every session that a task may have had: each task session, then each round session of rounds 0 to t.Round.
 func (s *sessions) allSessions(t task.Task) []string {
 	var names []string
 	for _, o := range s.owners() {
@@ -87,7 +87,7 @@ func (s *sessions) allSessions(t task.Task) []string {
 			names = append(names, o.SessionName+"-"+t.ID)
 			continue
 		}
-		for r := 1; r <= t.Round; r++ {
+		for r := 0; r <= t.Round; r++ {
 			names = append(names, roundSession(o.SessionName, t.ID, r))
 		}
 	}
