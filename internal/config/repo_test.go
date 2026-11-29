@@ -128,6 +128,7 @@ func TestARepoFileRefusesAnUnknownKeyAndNamesTheFile(t *testing.T) {
 func TestARepoFileRefusesAGlobalOnlyKey(t *testing.T) {
 	for _, c := range []struct{ body, setting string }{
 		{"max_workers = 3", "max_workers"},
+		{"max_workers_machine = 3", "max_workers_machine"},
 		{"multiplexer = \"tmux\"", "multiplexer"},
 		{"check_timeout = \"5m\"", "check_timeout"},
 		{"lead_start_timeout = \"5m\"", "lead_start_timeout"},

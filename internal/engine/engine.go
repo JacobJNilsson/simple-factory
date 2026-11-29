@@ -129,6 +129,10 @@ type Engine struct {
 	slotWait map[string]time.Time
 	// slotNoted holds the queued tasks for which sfy told the lead that they wait for a slot.
 	slotNoted map[string]bool
+	// machine counts the active tasks of the other factories. Without it, max_workers_machine does not apply.
+	machine MachineSlots
+	// countTold is true after sfy told the lead that it cannot count the machine's active tasks, until a count works again.
+	countTold bool
 	// ck runs the check commands of tasks. Without it, a task with a check goes to review at once.
 	ck Checker
 	// checking holds the check that runs for each task, in memory only.

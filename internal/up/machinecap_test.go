@@ -1,0 +1,84 @@
+package up
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/store"
+	"github.com/JacobJNilsson/simple-factory/internal/task"
+	"github.com/JacobJNilsson/simple-factory/internal/workspace"
+)
+
+// Two factories on one machine share max_workers_machine, also when they tick at the same time.
+
+// heldLauncher holds its first session start open until release closes, and closes entered when that start begins.
+// A launcher with nil channels starts at once.
+type heldLauncher struct{ entered, release chan struct{} }
+
+func (l heldLauncher) Start(engine.SessionSpec) error {
+	if l.entered != nil {
+		close(l.entered)
+		<-l.release
+	}
+	return nil
+}
+func (heldLauncher) Send(string, string) error   { return nil }
+func (heldLauncher) Alive(string) (bool, error)  { return true, nil }
+func (heldLauncher) Stop(string) error           { return nil }
+func (heldLauncher) Notify(string, string) error { return nil }
+func (heldLauncher) Escape(string) error         { return nil }
+
+func TestTwoFactoriesStartOneTaskUnderAMachineCapOfOne(t *testing.T) {
+	home := shortHome(t)
+	env := factoryTestEnv(home, "")
+	cfg := config.Config{ReviewRounds: 3, MaxWorkers: 2, MaxWorkersMachine: 1, ResendMinutes: 5}
+	held := heldLauncher{entered: make(chan struct{}), release: make(chan struct{})}
+	engines := map[string]*engine.Engine{}
+	for name, l := range map[string]heldLauncher{"web": held, "api": {}} {
+		folder := filepath.Join(config.FactoriesDir(home), name)
+		addTasks(t, folder, map[string]task.State{"t1": task.Queued})
+		listen(t, folder)
+		engines[name] = engine.New(store.Files(folder), l, nil, workspace.New(folder), cfg, fixedClock{})
+		engines[name].SetMachineSlots(machine{home: folder, env: env})
+	}
+	ticked := make(chan error)
+
+	go func() { ticked <- engines["web"].Tick() }()
+	<-held.entered
+	apiErr := engines["api"].Tick()
+	close(held.release)
+	webErr := <-ticked
+
+	if webErr != nil || apiErr != nil {
+		t.Fatalf("Tick = %v and %v", webErr, apiErr)
+	}
+	if got := states(t, home); got != [2]task.State{task.Working, task.Queued} {
+		t.Fatalf("web and api t1 = %v, want working and queued", got)
+	}
+	if ans := engines["web"].Handle(protocol.Request{Caller: protocol.Caller{Agent: "lead"}, Command: "task cancel", Args: []string{"t1"}}); !ans.OK {
+		t.Fatal(ans.Error)
+	}
+	if err := engines["api"].Tick(); err != nil {
+		t.Fatal(err)
+	}
+	if got := states(t, home); got != [2]task.State{task.Cancelled, task.Working} {
+		t.Errorf("web and api t1 = %v, want cancelled and working", got)
+	}
+}
+
+// states returns the state of task t1 in the factories web and api.
+func states(t *testing.T, home string) [2]task.State {
+	t.Helper()
+	var out [2]task.State
+	for i, name := range []string{"web", "api"} {
+		tk, err := store.Files(filepath.Join(config.FactoriesDir(home), name)).Task("t1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[i] = tk.State
+	}
+	return out
+}

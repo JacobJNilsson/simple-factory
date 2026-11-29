@@ -41,6 +41,7 @@ func TestLoadGivesSpecDefaultsForAnEmptyFolder(t *testing.T) {
 	want := config.Config{
 		ReviewRounds:      3,
 		MaxWorkers:        2,
+		MaxWorkersMachine: 6,
 		ResendMinutes:     5,
 		NoteFallbackAfter: 5 * time.Minute,
 		CheckTimeout:      20 * time.Minute,
@@ -93,20 +94,14 @@ func TestLoadReadsModelsAndMultiplexerSets(t *testing.T) {
 	}
 }
 
-func TestLoadFailsNamingReviewRoundsBelowOne(t *testing.T) {
-	home := writeConfig(t, "review_rounds = 0\n")
+func TestLoadFailsNamingACountBelowOne(t *testing.T) {
+	for _, setting := range []string{"review_rounds", "max_workers", "max_workers_machine"} {
+		home := writeConfig(t, setting+" = 0\n")
 
-	_, err := config.Load(home)
+		_, err := config.Load(home)
 
-	assertSetting(t, err, "review_rounds")
-}
-
-func TestLoadFailsNamingMaxWorkersBelowOne(t *testing.T) {
-	home := writeConfig(t, "max_workers = 0\n")
-
-	_, err := config.Load(home)
-
-	assertSetting(t, err, "max_workers")
+		assertSetting(t, err, setting)
+	}
 }
 
 func TestHomeUsesSfyHomeOtherwiseDotSfy(t *testing.T) {
