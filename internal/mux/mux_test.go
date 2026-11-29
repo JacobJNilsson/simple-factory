@@ -164,14 +164,24 @@ func TestEscapeFillsAndQuotesTheName(t *testing.T) {
 	}
 }
 
-func TestEscapeWithoutTemplateFailsAndRunsNothing(t *testing.T) {
-	out := filepath.Join(t.TempDir(), "out")
-	m := Runner(Templates{Start: "true", Send: "touch " + shellQuote(out), Alive: "true", Stop: "true"})
-	if err := m.Escape("n"); !errors.Is(err, ErrNoEscape) {
-		t.Fatalf("err = %v, want ErrNoEscape", err)
-	}
-	if _, err := os.Stat(out); err == nil {
-		t.Fatal("Escape ran a template")
+func TestEscapeAndCaptureWithoutTemplateFailAndRunNothing(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		call func(Mux) error
+		want error
+	}{
+		{"escape", func(m Mux) error { return m.Escape("n") }, ErrNoEscape},
+		{"capture", func(m Mux) error { _, err := m.Capture("n"); return err }, ErrNoCapture},
+	} {
+		out := filepath.Join(t.TempDir(), "out")
+		m := Runner(Templates{Start: "true", Send: "touch " + shellQuote(out), Alive: "true", Stop: "true"})
+
+		if err := c.call(m); !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Errorf("%s ran a template", c.name)
+		}
 	}
 }
 
@@ -179,6 +189,29 @@ func TestTmuxSetPressesOnlyEscape(t *testing.T) {
 	set, _ := Builtin("tmux")
 	if set.Escape != "tmux send-keys -t ={name}: Escape" {
 		t.Fatalf("escape = %q", set.Escape)
+	}
+}
+
+func TestCaptureRunsTheCaptureTemplateWithTheQuotedNameAndReturnsItsOutput(t *testing.T) {
+	set, err := FromMap(map[string]string{"start": "true", "send": "true", "alive": "true", "stop": "true", "capture": "printf 'pane of %s\\n' {name}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Runner(set).Capture("n 1'x")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got != "pane of n 1'x\n" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestTmuxSetCapturesThePaneOfTheExactSession(t *testing.T) {
+	set, _ := Builtin("tmux")
+	if set.Capture != "tmux capture-pane -p -t ={name}:" {
+		t.Fatalf("capture = %q", set.Capture)
 	}
 }
 

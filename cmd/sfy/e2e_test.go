@@ -15,8 +15,8 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 )
 
-// fakeClaude acts like the agent CLI. It runs the SessionStart hook at its start and the Stop hook command after each turn.
-// A lead exits at once when the file lead-exits is in the factory folder, as a lead that cannot start does.
+// fakeClaude acts like the agent CLI, and runs the SessionStart hook at its start and the Stop hook command after each turn.
+// A lead fails when the factory folder holds lead-exits, which exits at once, or lead-prints, which prints a line and exits 2 seconds later.
 const fakeClaude = `#!/bin/sh
 settings=
 while [ $# -gt 0 ]; do
@@ -26,6 +26,7 @@ done
 # The test reads this copy of the environment to check that no session token is in it.
 env > "$(dirname "$settings")/seen-env"
 if [ "$SFY_AGENT" = lead ] && [ -e "$SFY_HOME/lead-exits" ]; then exit 1; fi
+if [ "$SFY_AGENT" = lead ] && [ -e "$SFY_HOME/lead-prints" ]; then echo "Invalid API key. Run /login"; sleep 2; exit 1; fi
 start_cmd=$(grep 'hook note-watch' "$settings" | head -n 1 | sed 's/.*"command": "\(.*\)",*$/\1/')
 eval "$start_cmd" </dev/null >/dev/null
 stop_hook() {
@@ -119,6 +120,7 @@ start = "` + tm + ` new-session -d -s {name} -c {dir} -- {command}"
 send = "` + tm + ` send-keys -t ={name}: -l -- {text} && ` + tm + ` send-keys -t ={name}: Enter"
 alive = "` + tm + ` has-session -t ={name}"
 stop = "` + tm + ` kill-session -t ={name}"
+capture = "` + tm + ` capture-pane -p -t ={name}:"
 `
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
@@ -219,6 +221,25 @@ func TestUpAndRestartFailWhenTheLeadDoesNotStart(t *testing.T) {
 		if status, err := sfy("", "", "status"); err != nil {
 			t.Fatalf("sfy %v left no sfy process: %v\n%s", args, err, status)
 		}
+	}
+}
+
+func TestUpPrintsTheTerminalOfALeadThatDidNotStart(t *testing.T) {
+	home, sfy := newRig(t)
+	if err := os.WriteFile(filepath.Join(home, "lead-prints"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := sfy("", "")
+
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("sfy: %v\n%s", err, out)
+	}
+	pane := strings.Index(out, "  | Invalid API key. Run /login\n")
+	failed := strings.Index(out, "the lead did not start")
+	if pane < 0 || failed < pane {
+		t.Fatalf("the output lacks the lead's line before the error:\n%s", out)
 	}
 }
 

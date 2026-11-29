@@ -422,6 +422,8 @@ For an agent, `{command}` is `/bin/sh` and the path of `sessions/<name>/launch.s
 
 The optional `escape` template presses the Escape key in session `{name}`, and nothing else. `sfy unstick` and `sfy lead interrupt` run it. The tmux set has one. A set without it makes both commands fail with an error that names the missing line.
 
+The optional `capture` template prints the text that session `{name}` shows. sfy runs it while the lead starts. When the lead does not start, `sfy` prints the last lines of the lead's terminal before the error, each after `  | `. The tmux set has one. A set without it prints "No terminal output: the template set has no capture template." tmux closes a session when its command exits, so a lead that exits at once may leave no text.
+
 The `show_lead` template makes the lead's session visible. sfy runs `show` for workers and reviewers. An empty `show` hides them. Without `show_lead`, the lead uses `show`. When sfy starts the lead in place, it runs `show_lead` after it records the address and before it hands the terminal to the lead, so a template set can arrange the terminal around it, for example to open side panes. A failed `show_lead` prints a warning and the lead still starts.
 
 Every template can use `{home}`, the absolute path of the factory folder of the running factory. A `show_lead` template can use it to open `notes.md` and `status.md` of the right factory. sfy also sets `SFY_HOME` to that folder in the environment of every template command, so a script that reads `SFY_HOME` finds the right factory, also when `sfy up` picks the factory from the folder rules.

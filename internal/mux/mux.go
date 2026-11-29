@@ -19,6 +19,8 @@ type Templates struct {
 	Whoami string
 	// Escape presses the Escape key in session {name}, and nothing else.
 	Escape string
+	// Capture prints the text that session {name} shows. sfy prints it when the lead fails to start.
+	Capture string
 }
 
 // Mux controls named sessions in a terminal multiplexer.
@@ -31,17 +33,22 @@ type Mux interface {
 	Show(name string) error
 	ShowLead(name string) error
 	Escape(name string) error
+	// Capture returns the text that the session of name shows now.
+	Capture(name string) (string, error)
 }
 
 // ErrNoEscape reports a template set without an escape template.
 var ErrNoEscape = errors.New("the template set has no escape template. Add an escape line to [multiplexers.<name>]")
+
+// ErrNoCapture reports a template set without a capture template.
+var ErrNoCapture = errors.New("the template set has no capture template")
 
 // FromMap builds a template set from a config table and rejects unknown keys.
 func FromMap(m map[string]string) (Templates, error) {
 	var t Templates
 	fields := map[string]*string{
 		"start": &t.Start, "send": &t.Send, "alive": &t.Alive, "stop": &t.Stop, "notify": &t.Notify, "show": &t.Show, "show_lead": &t.ShowLead, "whoami": &t.Whoami,
-		"escape": &t.Escape,
+		"escape": &t.Escape, "capture": &t.Capture,
 	}
 	for key, value := range m {
 		field, ok := fields[key]
@@ -73,8 +80,9 @@ var tmuxSet = Templates{
 	Alive: "tmux has-session -t ={name}",
 	Stop:  "tmux kill-session -t ={name}",
 	// The pane id selects the pane that runs the command, and the session name works as {name} in the other templates.
-	Whoami: `tmux display-message -p -t "$TMUX_PANE" '#{session_name}'`,
-	Escape: "tmux send-keys -t ={name}: Escape",
+	Whoami:  `tmux display-message -p -t "$TMUX_PANE" '#{session_name}'`,
+	Escape:  "tmux send-keys -t ={name}: Escape",
+	Capture: "tmux capture-pane -p -t ={name}:",
 }
 
 // A template that runs longer than this is killed and reported as an error.
@@ -165,6 +173,15 @@ func (r runner) Escape(name string) error {
 	}
 	_, err := r.run(r.t.Escape, "escape", name, "", "", "")
 	return err
+}
+
+// Capture runs the capture template and returns what it printed. A set without one fails with ErrNoCapture.
+func (r runner) Capture(name string) (string, error) {
+	if r.t.Capture == "" {
+		return "", ErrNoCapture
+	}
+	out, _, err := r.runOut(r.t.Capture, "capture", name, "", "", "")
+	return out, err
 }
 
 // Whoami runs the whoami template and returns the address it prints.
@@ -259,6 +276,9 @@ func (p prefixed) Notify(name, text string) error  { return p.m.Notify(p.prefix+
 func (p prefixed) Show(name string) error          { return p.m.Show(p.prefix + name) }
 func (p prefixed) ShowLead(name string) error      { return p.m.ShowLead(p.prefix + name) }
 func (p prefixed) Escape(name string) error        { return p.m.Escape(p.prefix + name) }
+func (p prefixed) Capture(name string) (string, error) {
+	return p.m.Capture(p.prefix + name)
+}
 
 // Whoamier is a Mux that can tell the address of the terminal that sfy runs in.
 type Whoamier interface {
@@ -331,6 +351,10 @@ func (r registered) ShowLead(name string) error {
 func (r registered) Escape(name string) error {
 	target, _ := r.target(name)
 	return r.m.Escape(target)
+}
+func (r registered) Capture(name string) (string, error) {
+	target, _ := r.target(name)
+	return r.m.Capture(target)
 }
 func (r registered) Alive(name string) (bool, error) {
 	target, recorded := r.target(name)

@@ -41,10 +41,15 @@ func TestRegisteredSendsTheLeadCallsToTheRecordedAddress(t *testing.T) {
 	_ = m.ShowLead("lead")
 	_, _ = m.Alive("lead")
 	_ = m.Escape("lead")
+	_, _ = m.Capture("lead")
 	_ = m.Send("worker-t1", "hi")
 	_ = m.Escape("worker-t1")
+	_, _ = m.Capture("worker-t1")
 
-	want := []string{"send dev", "notify dev", "show dev", "showlead dev", "alive dev", "escape dev", "send worker-t1", "escape worker-t1"}
+	want := []string{
+		"send dev", "notify dev", "show dev", "showlead dev", "alive dev", "escape dev", "capture dev",
+		"send worker-t1", "escape worker-t1", "capture worker-t1",
+	}
 	if !slices.Equal(a.calls, want) {
 		t.Fatalf("got %q, want %q", a.calls, want)
 	}
