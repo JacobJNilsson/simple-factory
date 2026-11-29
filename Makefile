@@ -1,7 +1,7 @@
 # The anti-slop-go package patterns. The default covers the whole module.
 ANTISLOP_PKGS ?= ./...
 
-.PHONY: check fmt-check neutral neutral-test vet lint antislop test hooks install
+.PHONY: check fmt-check neutral neutral-test vet lint antislop test test-tmux hooks install
 
 check: fmt-check neutral-test neutral vet lint antislop test
 
@@ -34,6 +34,14 @@ antislop:
 
 test:
 	go test -race ./...
+
+# The real tmux tests need a host where tmux can start a pane, so make check leaves them out.
+# This pattern is the one list of those tests.
+TMUX_TESTS = ^(TestTmuxSet.*|TestOneTaskReachesDoneThroughTheLoop|TestUpAndRestartFailWhenTheLeadDoesNotStart)$$
+TMUX_PKGS = ./internal/mux ./cmd/sfy
+
+test-tmux:
+	sh scripts/test-tmux.sh '$(TMUX_TESTS)' $(TMUX_PKGS)
 
 install:
 	go install ./cmd/sfy
