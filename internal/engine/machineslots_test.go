@@ -44,10 +44,16 @@ func (l loggingLauncher) Start(s engine.SessionSpec) error {
 }
 
 // withMachine replaces the engine with one that has the given caps and machine, and logs claims and starts in one log.
+// Its queue_wait_note is 10 minutes.
 func (v *env) withMachine(maxWorkers, machineCap int, m *fakeMachineSlots) *[]string {
+	return v.withMachineWait(10*time.Minute, maxWorkers, machineCap, m)
+}
+
+// withMachineWait works as withMachine, with the given queue_wait_note.
+func (v *env) withMachineWait(wait time.Duration, maxWorkers, machineCap int, m *fakeMachineSlots) *[]string {
 	log := &[]string{}
 	m.log = log
-	cfg := config.Config{ReviewRounds: 3, MaxWorkers: maxWorkers, MaxWorkersMachine: machineCap, ResendMinutes: 5, QueueWaitNote: 10 * time.Minute}
+	cfg := config.Config{ReviewRounds: 3, MaxWorkers: maxWorkers, MaxWorkersMachine: machineCap, ResendMinutes: 5, QueueWaitNote: wait}
 	v.e = engine.New(v.st, loggingLauncher{v.l, log}, v.ch, v.ws, cfg, v.clock)
 	v.e.SetMachineSlots(m)
 	return log
