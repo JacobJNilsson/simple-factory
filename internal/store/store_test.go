@@ -525,12 +525,16 @@ func TestStateFilesAreReadableOnlyByTheOwner(t *testing.T) {
 	if err := s.WriteStatus("x"); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.WriteStatusJSON([]byte("{}")); err != nil {
+		t.Fatal(err)
+	}
 
 	for path, want := range map[string]os.FileMode{
 		"tasks/t1/task.md":    0o600,
 		"tasks/t1/state.json": 0o600,
 		"inbox/lead/m1.md":    0o600,
 		"status.md":           0o600,
+		"status.json":         0o600,
 		"tasks/t1":            0o700,
 		"inbox/lead":          0o700,
 	} {
