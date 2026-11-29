@@ -70,6 +70,10 @@ type Task struct {
 	SourceID string
 	// Progress is the worker's latest progress report.
 	Progress string
+	// Note is the worker's latest progress, done or pushed report. It is empty until the worker sends a report with text.
+	Note string
+	// Pushed is the worker's latest push report. Later reports keep it. It is empty until the worker reports a push with text.
+	Pushed string
 	// Blocked is the blocked report of the task's worker or reviewer that waits for an answer. It is zero when no agent waits.
 	Blocked Block
 	// Reason is why the task escalated, as the lead or sfy gave it. It is empty in every state but escalated.
