@@ -378,6 +378,39 @@ func TestSessionFoldersNamesTheDefaultFactoryAndEveryCreatedFactory(t *testing.T
 	}
 }
 
+func TestFactoryFoldersNamesTheDefaultFactoryAndEveryFolderInFactories(t *testing.T) {
+	home := userHome(t)
+	mkdir(t, config.FactoriesDir(home), "web")
+	mkdir(t, config.FactoriesDir(home), "api")
+	if err := os.WriteFile(filepath.Join(config.FactoriesDir(home), "notes"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := config.FactoryFolders(home)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		filepath.Join(home, ".sfy"),
+		filepath.Join(config.FactoriesDir(home), "api"),
+		filepath.Join(config.FactoriesDir(home), "web"),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("FactoryFolders = %v, want %v", got, want)
+	}
+}
+
+func TestFactoryFoldersGivesTheDefaultFolderWithoutAFactoriesFolder(t *testing.T) {
+	home := userHome(t)
+
+	got, err := config.FactoryFolders(home)
+
+	if err != nil || !slices.Equal(got, []string{filepath.Join(home, ".sfy")}) {
+		t.Errorf("FactoryFolders = %v, %v, want only the default folder", got, err)
+	}
+}
+
 // twoFactoriesAt makes two factory folders that record the working folder dir, and returns them in name order.
 func twoFactoriesAt(t *testing.T, home, dir string) []string {
 	t.Helper()

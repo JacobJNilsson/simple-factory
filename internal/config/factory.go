@@ -120,18 +120,36 @@ func FactoryHome(userHome, name string) (string, bool) {
 	return home, true
 }
 
-// SessionFolders returns the sessions folder of the default factory and of each factory in the factories folder.
-// Each holds the token files of its sessions, so a sandbox hides them all.
-func SessionFolders(userHome string) []string {
-	out := []string{filepath.Join(DefaultHome(userHome), "sessions")}
+// FactoryFolders returns the factory folder of the default factory and each folder in the factories folder, in name order.
+// A missing factories folder gives only the default folder.
+func FactoryFolders(userHome string) ([]string, error) {
+	out := []string{DefaultHome(userHome)}
 	entries, err := os.ReadDir(FactoriesDir(userHome))
+	if errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
 	if err != nil {
-		return out
+		return nil, err
 	}
 	for _, e := range entries {
 		if e.IsDir() {
-			out = append(out, filepath.Join(FactoriesDir(userHome), e.Name(), "sessions"))
+			out = append(out, filepath.Join(FactoriesDir(userHome), e.Name()))
 		}
+	}
+	return out, nil
+}
+
+// SessionFolders returns the sessions folder of the default factory and of each factory in the factories folder.
+// Each holds the token files of its sessions, so a sandbox hides them all.
+// When FactoryFolders fails, it still returns the sessions folder of the default factory.
+func SessionFolders(userHome string) []string {
+	homes, err := FactoryFolders(userHome)
+	if err != nil {
+		homes = []string{DefaultHome(userHome)}
+	}
+	out := make([]string, 0, len(homes))
+	for _, home := range homes {
+		out = append(out, filepath.Join(home, "sessions"))
 	}
 	return out
 }
