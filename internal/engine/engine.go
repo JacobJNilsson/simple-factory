@@ -491,28 +491,45 @@ func allowedBy(k kind) string {
 	return strings.Join(names, ", ")
 }
 
-// noteCommand records what a successful command means for the caller's session, and for a worker that the lead answers.
-// Only a worker or a reviewer has a report to track.
+// noteCommand records what a successful command means for the caller's session, and for an agent that the lead answers.
+// Only a worker or a reviewer has a report to track. A failed save of a cleared block only goes to the log, since the command itself succeeded.
 func (e *Engine) noteCommand(req protocol.Request) {
-	switch {
-	case strings.HasPrefix(req.Command, "report "):
+	if strings.HasPrefix(req.Command, "report ") {
 		s := e.sess.agent(req.Caller.Agent)
 		s.reported, s.reminders = true, 0
-		if req.Command != "report blocked" {
-			s.blockedAt = time.Time{}
-		}
-	case req.Command == "send" && req.Caller.Agent == protocol.Lead && len(req.Args) > 0:
-		e.clearBlock(req.Args[0])
-	case req.Command == "task feedback" && len(req.Args) > 0:
-		if t, err := e.st.Task(req.Args[0]); err == nil {
-			e.clearBlock(e.workerOf(t))
-		}
+	}
+	id, agent := e.answered(req)
+	if err := e.clearBlock(id, agent); err != nil {
+		e.logf("block of task %s not cleared: %v", id, err)
 	}
 }
 
-// clearBlock forgets that a worker reported blocked. It keeps no state for a session that sfy does not know.
-func (e *Engine) clearBlock(name string) {
-	if s := e.sess.agents[name]; s != nil {
-		s.blockedAt = time.Time{}
+// answered returns the task and the agent whose blocked report a successful command answers. Both are empty for a command that answers none.
+// A successful send or task feedback always has its first argument.
+func (e *Engine) answered(req protocol.Request) (id, agent string) {
+	switch {
+	case req.Command == "send" && req.Caller.Agent == protocol.Lead:
+		session, _ := e.sess.parse(req.Args[0])
+		return session.task, req.Args[0]
+	case req.Command == "task feedback":
+		t, _ := e.st.Task(req.Args[0])
+		return t.ID, t.Blocked.Agent
+	case req.Command != "report blocked" && (strings.HasPrefix(req.Command, "report ") || strings.HasPrefix(req.Command, "verdict ")):
+		return req.Caller.Task, req.Caller.Agent
 	}
+	return "", ""
+}
+
+// clearBlock forgets the blocked report of agent on task id. A block of another agent stays, and an empty id or agent clears nothing.
+// It loads the task again, so it keeps the change of the command that answered the agent.
+func (e *Engine) clearBlock(id, agent string) error {
+	if id == "" || agent == "" {
+		return nil
+	}
+	t, err := e.st.Task(id)
+	if err != nil || t.Blocked.Agent != agent {
+		return err
+	}
+	t.Blocked = task.Block{}
+	return e.saveUnstamped(t)
 }

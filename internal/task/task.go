@@ -70,6 +70,10 @@ type Task struct {
 	SourceID string
 	// Progress is the worker's latest progress report.
 	Progress string
+	// Blocked is the blocked report of the task's worker or reviewer that waits for an answer. It is zero when no agent waits.
+	Blocked Block
+	// Reason is why the task escalated, as the lead or sfy gave it. It is empty in every state but escalated.
+	Reason string
 	// Pending holds feedback that no worker has read yet. The next worker's first message carries it.
 	Pending []string
 	// Reopened is true after feedback sent the task back from approved, done or cancelled. Its branch holds earlier work.
@@ -89,6 +93,16 @@ type Task struct {
 	Checking bool
 	// At is the position that sfy moved the task to, or zero for a task whose state fields give its position.
 	At process.Position
+}
+
+// Block is an agent's blocked report that waits for an answer by the lead or the operator.
+type Block struct {
+	// Agent is the session name of the worker or the reviewer that reported blocked.
+	Agent string
+	// Text is the question of the report.
+	Text string
+	// Since is when the agent first reported blocked. A repeat by the same agent keeps it.
+	Since time.Time
 }
 
 // MissingError reports a required part of a task file that is absent or empty.

@@ -81,6 +81,21 @@ func TestALeadHearsOnceWhenAQueuedTaskWaitsBehindABlockedTask(t *testing.T) {
 	}
 }
 
+func TestALeadHearsOfABlockedTaskAfterSfyRestarts(t *testing.T) {
+	v := newEnv(t)
+	v.oneSlot(10 * time.Minute)
+	v.blockedFirst(t)
+
+	v.oneSlot(10 * time.Minute)
+	v.tick(t)
+	v.after(t, 10*time.Minute)
+
+	got := v.slotNotes(t)
+	if len(got) != 1 || !strings.Contains(got[0], "Task t1 holds a slot and has waited 10 minutes since its worker reported blocked.") {
+		t.Fatalf("the lead got %q", got)
+	}
+}
+
 func TestALeadHearsWhenAQueuedTaskWaitsBehindAPush(t *testing.T) {
 	v := newEnv(t)
 	v.oneSlot(10 * time.Minute)

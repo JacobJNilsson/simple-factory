@@ -10,6 +10,12 @@ import (
 // save stamps and writes a task, then rewrites status.md.
 func (e *Engine) save(t task.Task) error {
 	t.Updated = e.c.Now()
+	return e.saveUnstamped(t)
+}
+
+// saveUnstamped writes a task and rewrites status.md, but keeps Updated.
+// A blocked report and its answer use it, because the slot note counts a push wait from Updated.
+func (e *Engine) saveUnstamped(t task.Task) error {
 	if err := e.st.Save(t); err != nil {
 		return err
 	}

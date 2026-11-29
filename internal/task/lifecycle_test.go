@@ -3,6 +3,7 @@ package task_test
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -41,7 +42,43 @@ func TestTransitionsSetTheirFields(t *testing.T) {
 			before task.Task
 			call   func(*task.Task)
 			after  task.Task
-		}{"escalate from " + string(from), task.Task{State: from}, (*task.Task).Escalate, task.Task{State: task.Escalated, Before: from}})
+		}{"escalate from " + string(from), task.Task{State: from}, escalate, task.Task{State: task.Escalated, Before: from, Reason: "Needs a decision."}})
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.before
+			tt.call(&got)
+			if !reflect.DeepEqual(got, tt.after) {
+				t.Errorf("got %+v, want %+v", got, tt.after)
+			}
+		})
+	}
+}
+
+// escalate escalates a task with the reason that the escalation rows expect.
+func escalate(t *task.Task) { t.Escalate("Needs a decision.") }
+
+// block is an open blocked report that the rows below start from.
+var block = task.Block{Agent: "worker-t1", Text: "Which branch?", Since: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)}
+
+func TestEscalateResumeAndCancelSetTheReasonAndTheBlock(t *testing.T) {
+	resume := func(t *task.Task) { _, _ = t.Resume() }
+	tests := []struct {
+		name   string
+		before task.Task
+		call   func(*task.Task)
+		after  task.Task
+	}{
+		{"escalate records the reason and clears the block", task.Task{State: task.Working, Blocked: block}, escalate,
+			task.Task{State: task.Escalated, Before: task.Working, Reason: "Needs a decision."}},
+		{"resume clears the reason", task.Task{State: task.Escalated, Before: task.Working, Reason: "Needs a decision."}, resume,
+			task.Task{State: task.Working}},
+		{"a failed resume keeps the reason", task.Task{State: task.Escalated, Reason: "Needs a decision."}, resume,
+			task.Task{State: task.Escalated, Reason: "Needs a decision."}},
+		{"cancel clears the block", task.Task{State: task.Review, Blocked: block}, (*task.Task).Cancel,
+			task.Task{State: task.Cancelled}},
+		{"cancel clears the reason", task.Task{State: task.Escalated, Before: task.Queued, Reason: "Needs a decision."}, (*task.Task).Cancel,
+			task.Task{State: task.Cancelled}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -155,7 +192,18 @@ func TestStateActive(t *testing.T) {
 	}
 }
 
-// checkInvariants fails when tk breaks invariants 1 to 4 of the lifecycle methods. Invariant 4 needs the task before, so it is checked in the caller.
+// checkReasonAndBlock fails when tk breaks invariants 6 or 7 of the lifecycle methods.
+func checkReasonAndBlock(t *testing.T, tk task.Task) {
+	t.Helper()
+	if tk.Reason != "" && tk.State != task.Escalated {
+		t.Errorf("Reason is %q in %s", tk.Reason, tk.State)
+	}
+	if tk.Blocked != (task.Block{}) && (tk.State == task.Escalated || tk.State == task.Cancelled) {
+		t.Errorf("Blocked is %+v in %s", tk.Blocked, tk.State)
+	}
+}
+
+// checkInvariants fails when tk breaks invariants 1 or 2 of the lifecycle methods. Invariants 3 and 4 need the task before, so the caller checks them.
 func checkInvariants(t *testing.T, tk task.Task) {
 	t.Helper()
 	if tk.Before != "" && tk.State != task.Escalated {
@@ -181,7 +229,7 @@ func TestTransitionsKeepTheInvariants(t *testing.T) {
 		"complete": (*task.Task).Complete,
 		"cancel":   (*task.Task).Cancel,
 		"archive":  (*task.Task).Archive,
-		"escalate": (*task.Task).Escalate,
+		"escalate": escalate,
 		"resume":   func(t *task.Task) { _, _ = t.Resume() },
 		"feedback": func(t *task.Task) { t.TakeFeedback("fb") },
 	}
@@ -197,10 +245,11 @@ func TestTransitionsKeepTheInvariants(t *testing.T) {
 		"release":  {{State: task.Held}},
 		"approve":  {{State: task.Review, Pushing: true}},
 		"complete": {{State: task.Approved}},
-		"cancel":   {{State: task.New}, {State: task.Escalated, Before: task.Working}, {State: task.Review, Pushing: true, Released: true}, {State: task.Escalated, Before: task.Review, Pushing: true}},
+		"cancel": {{State: task.New}, {State: task.Escalated, Before: task.Working, Reason: "x"}, {State: task.Review, Pushing: true, Released: true, Blocked: block},
+			{State: task.Escalated, Before: task.Review, Pushing: true}},
 		"archive":  {{State: task.Done}, {State: task.Cancelled}},
-		"escalate": {{State: task.New}, {State: task.Queued}, {State: task.Working}, {State: task.Review, Pushing: true}, {State: task.Feedback}},
-		"resume":   {{State: task.Escalated, Before: task.Review, Pushing: true}, {State: task.Escalated, Before: task.Working, Pending: []string{"a"}}},
+		"escalate": {{State: task.New}, {State: task.Queued}, {State: task.Working, Blocked: block}, {State: task.Review, Pushing: true}, {State: task.Feedback}},
+		"resume":   {{State: task.Escalated, Before: task.Review, Pushing: true, Reason: "x"}, {State: task.Escalated, Before: task.Working, Pending: []string{"a"}}},
 		"feedback": {{State: task.New}, {State: task.Queued}, {State: task.Working}, {State: task.Review, Pushing: true}, {State: task.Review, Pushing: true, Released: true, Reopened: true},
 			{State: task.Feedback}, {State: task.Held, Hold: true}, {State: task.Approved}, {State: task.Done}, {State: task.Escalated, Before: task.Review, Pushing: true}, {State: task.Cancelled}},
 	}
@@ -210,6 +259,7 @@ func TestTransitionsKeepTheInvariants(t *testing.T) {
 				got := from
 				call(&got)
 				checkInvariants(t, got)
+				checkReasonAndBlock(t, got)
 				if from.Reopened && !got.Reopened {
 					t.Error("Reopened was cleared")
 				}
