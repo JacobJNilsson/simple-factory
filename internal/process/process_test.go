@@ -260,7 +260,19 @@ func TestCommandsSkipAnEmptyTaskCheck(t *testing.T) {
 	if got := check.Commands(process.Values{}); len(got) != 0 {
 		t.Fatalf("Commands = %v, want none for a task with no check", got)
 	}
-	if got := check.Commands(process.Values{TaskCheck: "go test ./..."}); !slices.Equal(got, []string{"go test ./..."}) {
-		t.Fatalf("Commands = %v, want the check", got)
+}
+
+func TestCommandsMarkTheEntriesThatRunTheTaskCheck(t *testing.T) {
+	a := process.Agent{Run: []string{"{task_check}", "{task_check} > {drop}/out.md", "echo gate"}}
+
+	got := a.Commands(process.Values{TaskCheck: "go test ./...", Drop: "/d"})
+
+	want := []process.Command{
+		{Line: "go test ./...", TaskCheck: true},
+		{Line: "go test ./... > '/d'/out.md", TaskCheck: true},
+		{Line: "echo gate", TaskCheck: false},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Commands = %+v, want %+v", got, want)
 	}
 }

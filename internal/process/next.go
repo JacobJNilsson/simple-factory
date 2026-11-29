@@ -178,15 +178,22 @@ func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+// Command is one run command of an agent, with its placeholders replaced.
+type Command struct {
+	Line string
+	// TaskCheck is true when the run entry holds {task_check}, so the command runs the task's check.
+	TaskCheck bool
+}
+
 // Commands returns the agent's run commands with the placeholders replaced.
 // It skips an entry that is only {task_check} when the task has no check.
-func (a Agent) Commands(v Values) []string {
-	var out []string
+func (a Agent) Commands(v Values) []Command {
+	var out []Command
 	for _, c := range a.Run {
 		if strings.TrimSpace(c) == "{task_check}" && strings.TrimSpace(v.TaskCheck) == "" {
 			continue
 		}
-		out = append(out, Expand(c, v))
+		out = append(out, Command{Line: Expand(c, v), TaskCheck: strings.Contains(c, "{task_check}")})
 	}
 	return out
 }
