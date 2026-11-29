@@ -361,20 +361,23 @@ func TestFactoryHomeFindsAFactoryByTheNameThatDescribeGives(t *testing.T) {
 	}
 }
 
-func TestSessionFoldersNamesTheDefaultFactoryAndEveryCreatedFactory(t *testing.T) {
+func TestHiddenFoldersNamesTheSessionsAndPrivateFoldersOfEveryFactory(t *testing.T) {
 	home := userHome(t)
 	mkdir(t, config.FactoriesDir(home), "web")
 	mkdir(t, config.FactoriesDir(home), "api")
 
-	got := config.SessionFolders(home)
+	got := config.HiddenFolders(home)
 
 	want := []string{
 		filepath.Join(home, ".sfy", "sessions"),
+		filepath.Join(home, ".sfy", "private"),
 		filepath.Join(config.FactoriesDir(home), "api", "sessions"),
+		filepath.Join(config.FactoriesDir(home), "api", "private"),
 		filepath.Join(config.FactoriesDir(home), "web", "sessions"),
+		filepath.Join(config.FactoriesDir(home), "web", "private"),
 	}
 	if !slices.Equal(got, want) {
-		t.Errorf("SessionFolders = %v, want %v", got, want)
+		t.Errorf("HiddenFolders = %v, want %v", got, want)
 	}
 }
 

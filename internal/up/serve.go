@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -223,6 +224,10 @@ func Serve(ctx context.Context, env func(string) string, stderr io.Writer) error
 }
 
 func serve(ctx context.Context, env func(string) string, log io.Writer) error {
+	// sfy checks the private folder before it starts anything, so a link stops sfy before any session or check runs.
+	if err := ensurePrivate(config.Home(env)); err != nil {
+		return err
+	}
 	p, err := newParts(env)
 	if err != nil {
 		return err
@@ -285,13 +290,36 @@ func startDrops(eng *engine.Engine, f drop.Folder, log io.Writer) error {
 	return nil
 }
 
+// privateFolderError reports a private folder path that holds a link or a file, so sfy cannot trust it to hide its files.
+type privateFolderError struct{ path string }
+
+func (e *privateFolderError) Error() string {
+	return fmt.Sprintf("%s must be a folder, not a link or a file. Move it away and start sfy again", e.path)
+}
+
+// ensurePrivate creates the private folder of the factory folder home with mode 0700, or sets an existing folder to that mode.
+// A link could point the hidden path away from the files that the lead keeps there, so a link or a file stops sfy.
+func ensurePrivate(home string) error {
+	dir := filepath.Join(home, config.PrivateFolder)
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		return &privateFolderError{path: dir}
+	}
+	return os.Chmod(dir, 0o700)
+}
+
 // checker returns the runner of task checks. It has the sandbox paths of a worker, and it also hides the sfy socket.
-// It hides the sessions folder of every factory, because each holds tokens.
+// It hides the sessions and private folders of every factory, because they hold tokens and the lead's files.
 func checker(ctx context.Context, p parts, userHome string) taskcheck.Runner {
-	own := filepath.Join(p.home, "sessions")
-	deny := []string{own, socket(p.home)}
-	for _, f := range config.SessionFolders(userHome) {
-		if filepath.Clean(f) != filepath.Clean(own) {
+	deny := []string{filepath.Join(p.home, "sessions"), filepath.Join(p.home, config.PrivateFolder), socket(p.home)}
+	for _, f := range config.HiddenFolders(userHome) {
+		if !slices.Contains(deny, f) {
 			deny = append(deny, f)
 		}
 	}
