@@ -28,6 +28,8 @@ type fakeMux struct {
 	shown     []string
 	shownLead []string
 	showErr   error
+	// captureErr makes every Capture fail.
+	captureErr error
 }
 
 func (f *fakeMux) Start(name, dir string, command []string) error {
@@ -79,6 +81,17 @@ func (f *fakeMux) ShowLead(name string) error {
 	return f.showErr
 }
 func (f *fakeMux) Escape(string) error { return nil }
+
+// Capture fails with captureErr when that is set. Otherwise it plays the lead's scripted panes.
+func (f *fakeMux) Capture(name string) (string, error) {
+	if f.captureErr != nil {
+		return "", f.captureErr
+	}
+	if f.lead != nil && name == "lead" {
+		return f.lead.pane(), nil
+	}
+	return "", nil
+}
 
 type fakeProvider struct {
 	spec  engine.SessionSpec

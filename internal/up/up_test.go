@@ -71,6 +71,9 @@ func (m *fakeMux) Stop(name string) error {
 func (m *fakeMux) Notify(string, string) error { return nil }
 func (m *fakeMux) Show(string) error           { return nil }
 func (m *fakeMux) Escape(string) error         { return nil }
+func (m *fakeMux) Capture(string) (string, error) {
+	return "", nil
+}
 func (m *fakeMux) ShowLead(name string) error {
 	m.shownLead = append(m.shownLead, name)
 	if m.onShowLead != nil {
@@ -419,6 +422,31 @@ func TestUpAndRestartKeepTheSfyProcessWhenTheLeadDoesNotStart(t *testing.T) {
 		}
 		if strings.Contains(r.out.String(), "lead") {
 			t.Errorf("%s: output %q reports the lead", name, r.out.String())
+		}
+	}
+}
+
+// main prints the returned error after the command returns, so the pane on stderr comes before it.
+func TestUpAndRestartPrintThePaneOfAFailedLeadBeforeTheError(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		failed   *launcher.LeadStartError
+		wantWarn string
+	}{
+		{"a pane with text", &launcher.LeadStartError{Why: "x", Pane: "Log in first\nPress Enter"},
+			"Last lines of the lead's terminal:\n  | Log in first\n  | Press Enter\n"},
+		{"an empty pane", &launcher.LeadStartError{Why: "x", PaneNote: "the template set has no capture template"},
+			"No terminal output: the template set has no capture template.\n"},
+	} {
+		for command, call := range map[string]func(options) error{"up": run, "restart": restart} {
+			r := newRig(t)
+			r.l.err = c.failed
+
+			err := call(r.o)
+
+			if !errors.Is(err, c.failed) || r.err.String() != c.wantWarn {
+				t.Errorf("%s, %s: err %v, stderr %q, want %q", c.name, command, err, r.err.String(), c.wantWarn)
+			}
 		}
 	}
 }

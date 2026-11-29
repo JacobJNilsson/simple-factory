@@ -268,6 +268,7 @@ func (o options) ensure(inPlace bool) (started []string, leadAlive bool, err err
 		}
 		resumed, err := o.launcher.StartLead(spec)
 		if err != nil {
+			o.printLeadPane(err)
 			if serveStarted {
 				return nil, false, &leadFailedError{err: err}
 			}
@@ -280,6 +281,24 @@ func (o options) ensure(inPlace bool) (started []string, leadAlive bool, err err
 		}
 	}
 	return started, alive, nil
+}
+
+// printLeadPane prints the terminal text of a failed lead start to warn, and nothing for another error.
+// A caller that keeps only the end of stderr still gets the error, because the error comes after this text.
+func (o options) printLeadPane(err error) {
+	var failed *launcher.LeadStartError
+	if !errors.As(err, &failed) {
+		return
+	}
+	if failed.Pane == "" {
+		_, _ = fmt.Fprintf(o.warn, "No terminal output: %s.\n", failed.PaneNote)
+		return
+	}
+	text := "Last lines of the lead's terminal:\n"
+	for _, line := range strings.Split(failed.Pane, "\n") {
+		text += "  | " + line + "\n"
+	}
+	_, _ = io.WriteString(o.warn, text)
 }
 
 // startInPlace turns this terminal into the lead. It reports false when it did not, so the caller starts the lead through the set.

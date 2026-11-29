@@ -38,6 +38,11 @@ All commands below are marked "read in help" for their syntax. Their exact behav
 | Stop | `rex kill {name}` | read in help |
 | Show | `rex do session.select session_id={name}` | syntax read in help, needs Remote Control |
 | Escape | `rex send-key -s {name} escape` | syntax read in help, behavior untested. The help names no Escape key, so the key name `escape` is untested too |
+| Capture | `rex capture -s {name} --trim` | syntax read in help, behavior untested. Test T5 runs this command |
+
+### Capture
+
+sfy runs Capture while a lead starts. When the lead does not start, sfy prints the last lines of the lead's terminal before the error. `rex capture` prints the screen and scrollback as text (read in help). With `--keep-open`, the terminal should remain readable after the lead exits, so a capture can still read it (untested).
 
 ### Start
 
@@ -192,6 +197,9 @@ printf '%s' "$REX_SESSION"
 '''
 escape = '''
 "/Users/<you>/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex" send-key -s {name} escape
+'''
+capture = '''
+"/Users/<you>/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex" capture -s {name} --trim
 '''
 ```
 

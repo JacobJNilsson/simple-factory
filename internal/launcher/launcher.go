@@ -64,7 +64,13 @@ func WithAdapters(m mux.Mux, adapters map[string]provider.Provider, fallback str
 }
 
 // LeadStartError reports a lead start that gave no proof that the lead runs. Why says what went wrong.
-type LeadStartError struct{ Why string }
+type LeadStartError struct {
+	Why string
+	// Pane holds the last lines that the lead's terminal showed. It may hold chat text, so Error leaves it out.
+	Pane string
+	// PaneNote says why Pane is empty, and is empty when Pane has text.
+	PaneNote string
+}
 
 func (e *LeadStartError) Error() string { return "the lead did not start: " + e.Why }
 
@@ -170,10 +176,13 @@ func (l launcher) tryLead(p provider.Provider, spec engine.SessionSpec) (retry b
 	if err := l.begin(spec); err != nil {
 		return false, err
 	}
-	failed := l.confirmLead(p, spec.Name)
+	pane := &leadPane{m: l.Mux, name: spec.Name}
+	failed := l.confirmLead(p, spec.Name, pane)
 	if failed == nil {
 		return false, nil
 	}
+	pane.read()
+	pane.fill(failed)
 	if err := l.stopRemains(spec.Name); err != nil {
 		return false, errors.Join(failed, err)
 	}
@@ -196,13 +205,13 @@ func (l launcher) stopRemains(name string) error {
 	return nil
 }
 
-// confirmLead checks the started lead every leadPoll until the provider proves the start while the session lives.
-// It fails after two gone answers in a row, because one answer can be wrong while a terminal starts.
-// It also fails at leadWait, and then names the error of the last check when that check failed.
-func (l launcher) confirmLead(p provider.Provider, name string) *LeadStartError {
+// confirmLead reads the lead's terminal into pane and checks the lead every leadPoll, until the provider proves the start while the session lives.
+// It fails at leadWait, or after two gone answers in a row, because one gone answer can be wrong while a terminal starts.
+func (l launcher) confirmLead(p provider.Provider, name string, pane *leadPane) *LeadStartError {
 	deadline := time.Now().Add(l.leadWait)
 	goneInARow := 0
 	for {
+		pane.read()
 		ready := p.Ready(name)
 		alive, err := l.Alive(name)
 		switch {
