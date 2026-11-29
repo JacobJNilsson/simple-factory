@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "t2",
+      "title": "Fix a | b",
+      "state": "review",
+      "label": "review",
+      "round": 2,
+      "agents": [
+        "worker-t2",
+        "review-t2-2"
+      ],
+      "updated": "2026-11-29T10:15:00Z",
+      "wait": {
+        "kind": "blocked",
+        "text": "Which branch?\nmain or dev?",
+        "tasks": []
+      },
+      "note": "The tests pass. The docs are done.",
+      "pushed": "Opened https://github.com/example/project/pull/12"
+    },
+    {
+      "id": "t1",
+      "title": "Example",
+      "state": "queued",
+      "label": "queued (after t5)",
+      "round": 0,
+      "agents": [],
+      "updated": "",
+      "wait": {
+        "kind": "after",
+        "text": "",
+        "tasks": [
+          "t5"
+        ]
+      },
+      "note": "",
+      "pushed": ""
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"fmt"
 	"sort"
 	"strings"
@@ -16,6 +17,22 @@ func RenderStatus(tasks []task.Task) string {
 
 // RenderStatusLabeled is RenderStatus with the state column from label, so a running shell agent can show its own label.
 func RenderStatusLabeled(tasks []task.Task, label func(task.Task) string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# sfy status\n\n| Id | Title | State | Round | Agents | Last change (%s) |\n|---|---|---|---|---|---|\n", zoneName())
+	for _, t := range StatusOrder(tasks) {
+		changed := "-"
+		if !t.Updated.IsZero() {
+			changed = t.Updated.In(time.Local).Format("2006-01-02 15:04")
+		}
+		title := strings.ReplaceAll(t.ShownTitle(), "|", `\|`)
+		agents := cmp.Or(strings.Join(Agents(t), ", "), "-")
+		fmt.Fprintf(&b, "| %s | %s | %s | %d | %s | %s |\n", t.ID, title, label(t), t.Round, agents+models(t), changed)
+	}
+	return b.String()
+}
+
+// StatusOrder returns the unarchived tasks in the order of status.md.
+func StatusOrder(tasks []task.Task) []task.Task {
 	var sorted []task.Task
 	for _, t := range tasks {
 		if !t.Archived {
@@ -36,18 +53,7 @@ func RenderStatusLabeled(tasks []task.Task, label func(task.Task) string) string
 		}
 		return number(sorted[i].ID) > number(sorted[j].ID)
 	})
-
-	var b strings.Builder
-	fmt.Fprintf(&b, "# sfy status\n\n| Id | Title | State | Round | Agents | Last change (%s) |\n|---|---|---|---|---|---|\n", zoneName())
-	for _, t := range sorted {
-		changed := "-"
-		if !t.Updated.IsZero() {
-			changed = t.Updated.In(time.Local).Format("2006-01-02 15:04")
-		}
-		title := strings.ReplaceAll(t.ShownTitle(), "|", `\|`)
-		fmt.Fprintf(&b, "| %s | %s | %s | %d | %s | %s |\n", t.ID, title, label(t), t.Round, agents(t)+models(t), changed)
-	}
-	return b.String()
+	return sorted
 }
 
 // zoneName returns the abbreviation of the local time zone as it applies now.
@@ -71,17 +77,18 @@ func models(t task.Task) string {
 	return " (" + strings.Join(parts, ", ") + ")"
 }
 
-// agents names the sessions that the spec's session names give a task in its state.
+// Agents names the sessions that the spec's session names give a task in its state, and is empty when the task has none.
 // A task that waits for a push lists only its worker, because its reviewer session has ended.
-func agents(t task.Task) string {
+func Agents(t task.Task) []string {
+	worker := "worker-" + t.ID
 	switch t.State {
 	case task.Working, task.Feedback:
-		return "worker-" + t.ID
+		return []string{worker}
 	case task.Review:
 		if t.Pushing {
-			return "worker-" + t.ID
+			return []string{worker}
 		}
-		return fmt.Sprintf("worker-%s, review-%s-%d", t.ID, t.ID, t.Round)
+		return []string{worker, fmt.Sprintf("review-%s-%d", t.ID, t.Round)}
 	}
-	return "-"
+	return []string{}
 }

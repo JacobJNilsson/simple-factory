@@ -62,6 +62,8 @@ type Store interface {
 	// Results returns the task's results in the order that the agents ended.
 	Results(id string) ([]Result, error)
 	WriteStatus(text string) error
+	// WriteStatusJSON replaces status.json with data.
+	WriteStatusJSON(data []byte) error
 }
 
 // Result is the text that one agent of a task ended with. N counts the results of the task from 1.
