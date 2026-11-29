@@ -70,7 +70,7 @@ type checkRun struct {
 	branch *process.ShellBranch
 	last   process.Position
 	// cmds are the agent's commands, and next is the index of the one that runs.
-	cmds []string
+	cmds []process.Command
 	next int
 	drop string
 	h    handoff
@@ -112,7 +112,7 @@ func (e *Engine) renderStatus(tasks []task.Task) string {
 
 // shellRun returns the commands of a shell agent for a task and the drop folder of the run.
 // Without a checker, no command runs. The folder is tasks/<id>/drop/<n>-<agent>/, where n counts the task's results, so each run gets a fresh one.
-func (e *Engine) shellRun(t task.Task, a process.Agent) ([]string, string, error) {
+func (e *Engine) shellRun(t task.Task, a process.Agent) ([]process.Command, string, error) {
 	if e.ck == nil {
 		return nil, "", nil
 	}
@@ -138,7 +138,7 @@ func (e *Engine) shellRun(t task.Task, a process.Agent) ([]string, string, error
 func factoryOf(taskFile string) string { return filepath.Dir(filepath.Dir(filepath.Dir(taskFile))) }
 
 // startShell starts the first command of a shell agent and answers the worker at once. checkDone takes each result.
-func (e *Engine) startShell(t task.Task, at process.Position, a process.Agent, cmds []string, dropDir string, h handoff) (string, error) {
+func (e *Engine) startShell(t task.Task, at process.Position, a process.Agent, cmds []process.Command, dropDir string, h handoff) (string, error) {
 	return e.runAgent(t, checkRun{at: at, cmds: cmds, drop: dropDir, h: h}, a)
 }
 
@@ -174,13 +174,16 @@ func (e *Engine) runAgent(t task.Task, run checkRun, a process.Agent) (string, e
 	if slices.Contains(a.Run, "{task_check}") {
 		run.h.checked = true
 	}
-	at, cmds := run.at, run.cmds
+	lines := make([]string, len(run.cmds))
+	for i, c := range run.cmds {
+		lines[i] = c.Line
+	}
 	e.checking[t.ID] = run
 	e.runShell(t.ID, t.Dir, run, a)
 	if err := e.refreshStatus(); err != nil {
 		e.logf("status of task %s not written: %v", t.ID, err)
 	}
-	return fmt.Sprintf("sfy runs the %s now: %s. Its result comes as a message. When it passes, the review starts.", at.Agent, strings.Join(cmds, "; ")), nil
+	return fmt.Sprintf("sfy runs the %s now: %s. Its result comes as a message. When it passes, the review starts.", run.at.Agent, strings.Join(lines, "; ")), nil
 }
 
 // runShell starts the command of run that comes next.
@@ -189,10 +192,10 @@ func (e *Engine) runShell(id, dir string, run checkRun, a process.Agent) {
 	command := run.cmds[run.next]
 	if sc, ok := e.ck.(ShellChecker); ok {
 		p := a.Permissions
-		sc.StartShell(ShellSpec{Dir: dir, Command: command, Sandbox: p.Sandbox, AllowWrite: p.AllowWrite, DenyRead: p.DenyRead, Drop: run.drop, PassEnv: p.PassEnv}, done)
+		sc.StartShell(ShellSpec{Dir: dir, Command: command.Line, Sandbox: p.Sandbox, AllowWrite: p.AllowWrite, DenyRead: p.DenyRead, Drop: run.drop, PassEnv: p.PassEnv}, done)
 		return
 	}
-	e.ck.Start(dir, command, done)
+	e.ck.Start(dir, command.Line, done)
 }
 
 // checkDone takes the result of a command. It ignores a run that endSessions or startWorker dropped.
@@ -232,7 +235,7 @@ func (e *Engine) applyCheck(id string, run checkRun, r CheckResult) error {
 	if t.Check != run.command {
 		return e.message(worker, "sfy", fmt.Sprintf("The check of task %s changed while it ran. Run sfy report done again.", id))
 	}
-	command := run.cmds[run.next]
+	command := run.cmds[run.next].Line
 	if r.Err == nil && run.next+1 < len(run.cmds) {
 		run.next++
 		e.checking[id] = run
