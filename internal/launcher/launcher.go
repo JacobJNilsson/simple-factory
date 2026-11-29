@@ -2,12 +2,14 @@
 package launcher
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"sync/atomic"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
@@ -36,7 +38,9 @@ type launcher struct {
 	fallback string
 	// leadWait is how long a started lead may take to prove its start.
 	leadWait time.Duration
-	log      io.Writer
+	// prefix goes in front of each worker's and reviewer's command. Its zero value adds nothing.
+	prefix agentprefix.Prefix
+	log    io.Writer
 	// trustTold records that the lead heard about a failed trust mark, so it hears only once in each sfy process.
 	trustTold *atomic.Bool
 }
@@ -52,15 +56,16 @@ var leadPoll = 500 * time.Millisecond
 // A failed show goes to log, which may be nil.
 // CONTRACT: callers take an interface, so New returns it.
 func New(m mux.Mux, p provider.Provider, log io.Writer) Launcher {
-	return WithAdapters(m, map[string]provider.Provider{"claude": p}, "claude", config.DefaultLeadStartTimeout, log)
+	return WithAdapters(m, map[string]provider.Provider{"claude": p}, "claude", config.DefaultLeadStartTimeout, agentprefix.Prefix{}, log)
 }
 
 // WithAdapters returns a Launcher that starts each session through the adapter of its harness.
 // fallback names the adapter of a spec with no harness, such as the lead. A harness with no adapter fails to start.
 // A started lead counts as failed when it gives no proof of its start within leadWait.
+// Each worker and reviewer starts behind prefix, and the lead never does.
 // CONTRACT: callers take an interface, so WithAdapters returns it.
-func WithAdapters(m mux.Mux, adapters map[string]provider.Provider, fallback string, leadWait time.Duration, log io.Writer) Launcher {
-	return launcher{Mux: m, adapters: adapters, fallback: fallback, leadWait: leadWait, log: log, trustTold: new(atomic.Bool)}
+func WithAdapters(m mux.Mux, adapters map[string]provider.Provider, fallback string, leadWait time.Duration, prefix agentprefix.Prefix, log io.Writer) Launcher {
+	return launcher{Mux: m, adapters: adapters, fallback: fallback, leadWait: leadWait, prefix: prefix, log: log, trustTold: new(atomic.Bool)}
 }
 
 // LeadStartError reports a lead start that gave no proof that the lead runs. Why says what went wrong.
@@ -255,6 +260,7 @@ func (l launcher) LeadCommand(spec engine.SessionSpec) ([]string, bool, error) {
 }
 
 // begin runs the provider's command in a new session and shows the session.
+// A worker or a reviewer runs behind the prefix, and starts nothing when the prefix's probe fails.
 func (l launcher) begin(spec engine.SessionSpec) error {
 	p, err := l.adapter(spec.Harness)
 	if err != nil {
@@ -263,10 +269,7 @@ func (l launcher) begin(spec engine.SessionSpec) error {
 	if err := p.Preflight(spec.Kind); err != nil {
 		return err
 	}
-	if spec.Kind == "worker" || spec.Kind == "reviewer" {
-		l.trust(p, spec)
-	}
-	argv, err := p.Command(spec)
+	argv, err := l.command(p, spec)
 	if err != nil {
 		return err
 	}
@@ -281,6 +284,22 @@ func (l launcher) begin(spec engine.SessionSpec) error {
 		_, _ = fmt.Fprintf(l.log, "%s show of %s failed: %v\n", time.Now().Format(time.RFC3339), spec.Name, err)
 	}
 	return nil
+}
+
+// command returns the provider's argv. A worker or a reviewer gets it behind the probed prefix, after a trust of its folder.
+func (l launcher) command(p provider.Provider, spec engine.SessionSpec) ([]string, error) {
+	if spec.Kind != "worker" && spec.Kind != "reviewer" {
+		return p.Command(spec)
+	}
+	if err := l.prefix.Probe(context.Background()); err != nil {
+		return nil, err
+	}
+	l.trust(p, spec)
+	argv, err := p.Command(spec)
+	if err != nil {
+		return nil, err
+	}
+	return l.prefix.Wrap(argv), nil
 }
 
 // trust asks the provider to trust the session's folder, so the agent shows no trust dialog.

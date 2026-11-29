@@ -347,6 +347,22 @@ A task in `working`, `review` or `feedback` holds its worker slot, also while it
 queue_wait_note = "30m"
 ```
 
+## Run agents behind a prefix
+
+`agent_prefix` in `~/.sfy/config.toml` puts a list of words in front of each worker's and reviewer's command. The lead and the sfy process never run behind it. Use it to start agents in a resource group or at a lower priority. This example starts each agent in the systemd user slice `agents.slice`:
+
+```toml
+agent_prefix = ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--no-ask-password", "--expand-environment=no", "--description=sfy agent", "--slice=agents.slice", "--"]
+```
+
+`--expand-environment=no` keeps each `$` in the prompt. `--description` keeps the prompt out of the unit's description. `--no-ask-password` stops an authentication prompt in the pane.
+
+The prefix must exec the command, so the agent keeps the process id that sfy started. sfy records that id to tell whether the agent still runs. Before each worker or reviewer start, sfy runs `<agent_prefix> /bin/sh -c 'echo $$'` with a 30-second limit. If the output is not the process id that sfy started, the start fails with a preflight error. The error names the prefix and the last 1 KiB of its output. A worker's first start then escalates the task at once.
+
+The prefix runs in the terminal pane, before `sfy run` sets the agent's environment, so `pass_env` does not reach it. If the prefix needs a variable, such as `XDG_RUNTIME_DIR` for `systemd-run --user`, set it in a wrapper script and name the script in `agent_prefix`. The probe runs from the sfy process, so the script must set the variable in both places.
+
+A leading `~/` in the first word means your home folder. The default is an empty list, which runs each command as it is, and sfy runs no probe then. A later layer replaces the whole list. A per-repo `.sfy.toml` file refuses the key, and an empty first word is a config error.
+
 ## Run the task's check before review
 
 A task may have a `## Check` section with one command line. When the worker reports done, sfy runs that command in the task's workspace. A pass starts the review. A failure goes back to the worker as a message, with the command, the error and the last 8 KiB of the output, and no reviewer starts. A failed check counts as a review round.

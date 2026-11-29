@@ -112,6 +112,37 @@ func TestLoadFactoryChecksTheMergedValues(t *testing.T) {
 	assertSetting(t, err, "max_workers")
 }
 
+// agent_prefix is a list that the higher file replaces as a whole.
+func TestLoadFactoryTakesAgentPrefixFromTheHigherFile(t *testing.T) {
+	for _, c := range []struct {
+		name, lower, higher string
+		want                []string
+	}{
+		{"unset", "", "", nil},
+		{"lower file only", "agent_prefix = [\"nice\", \"-n\", \"10\"]\n", "", []string{"nice", "-n", "10"}},
+		{"higher file replaces", "agent_prefix = [\"nice\", \"-n\", \"10\"]\n", "agent_prefix = [\"~/bin/p\"]\n", []string{"~/bin/p"}},
+		{"empty list clears", "agent_prefix = [\"nice\"]\n", "agent_prefix = []\n", []string{}},
+	} {
+		got, err := loadTwo(t, c.lower, c.higher)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+
+		if !reflect.DeepEqual(got.AgentPrefix, c.want) {
+			t.Errorf("%s: agent_prefix %q, want %q", c.name, got.AgentPrefix, c.want)
+		}
+	}
+}
+
+func TestLoadFactoryRefusesAnAgentPrefixWithAnEmptyProgram(t *testing.T) {
+	_, err := loadTwo(t, "", "agent_prefix = [\"\", \"x\"]\n")
+
+	var bad *config.SettingError
+	if !errors.As(err, &bad) || bad.Error() != "config: agent_prefix must start with a program, or be an empty list" {
+		t.Fatalf("got %v, want the agent_prefix SettingError", err)
+	}
+}
+
 func TestLoadFactoryFailsNamingAnUnknownKeyOfEitherFile(t *testing.T) {
 	_, err := loadTwo(t, "", "[models]\nwroker = \"x\"\n")
 

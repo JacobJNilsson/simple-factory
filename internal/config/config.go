@@ -57,6 +57,8 @@ type Config struct {
 	AllowWrite []string `toml:"allow_write"`
 	// PassEnv names the variables that workers and reviewers keep from sfy's own environment.
 	PassEnv []string `toml:"pass_env"`
+	// AgentPrefix holds the words that go in front of each worker's and reviewer's command. An empty list runs the command as it is.
+	AgentPrefix []string `toml:"agent_prefix"`
 	// Multiplexers holds the raw template sets by name. A later package validates and fills them.
 	Multiplexers map[string]map[string]string `toml:"multiplexers"`
 	// SessionSettings holds extra top-level keys for each session kind's provider settings file.
@@ -149,6 +151,8 @@ type SettingError struct {
 	Duration bool
 	// NonNegative is true when the value must be a duration of 0 or more.
 	NonNegative bool
+	// Command is true when the value must be a list of words that starts with a program, or an empty list.
+	Command bool
 }
 
 // DefaultQueueWaitNote is the default of queue_wait_note.
@@ -170,6 +174,9 @@ func (e *SettingError) Error() string {
 	}
 	if e.NonNegative {
 		return fmt.Sprintf("config: %s must be a duration of 0 or more, such as 10m", e.Setting)
+	}
+	if e.Command {
+		return fmt.Sprintf("config: %s must start with a program, or be an empty list", e.Setting)
 	}
 	if e.Duration {
 		return fmt.Sprintf("config: %s must be a positive duration, such as 5m", e.Setting)
@@ -395,8 +402,16 @@ func (c Config) ModelOf(agent string, verdict bool) string {
 	return c.Models.Worker
 }
 
-// checkValues refuses a number or a duration that is too low.
+// checkValues refuses an agent_prefix without a program, and a number or a duration that is too low.
 func checkValues(c Config) error {
+	if len(c.AgentPrefix) > 0 && c.AgentPrefix[0] == "" {
+		return &SettingError{Setting: "agent_prefix", Command: true}
+	}
+	return checkNumbers(c)
+}
+
+// checkNumbers refuses a number or a duration that is too low.
+func checkNumbers(c Config) error {
 	switch {
 	case c.ReviewRounds < 1:
 		return &SettingError{Setting: "review_rounds"}

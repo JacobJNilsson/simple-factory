@@ -1,0 +1,84 @@
+package agentprefix_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
+	"github.com/JacobJNilsson/simple-factory/internal/engine"
+)
+
+func TestWrapPutsThePrefixInFrontOfTheCommand(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		words []string
+		want  []string
+	}{
+		{"empty prefix", nil, []string{"sfy", "run", "x"}},
+		{"plain program", []string{"nice", "-n", "10"}, []string{"nice", "-n", "10", "sfy", "run", "x"}},
+		{"home folder", []string{"~/bin/p", "~/a"}, []string{"/home/u/bin/p", "~/a", "sfy", "run", "x"}},
+	} {
+		words := append([]string(nil), c.words...)
+		argv := []string{"sfy", "run", "x"}
+
+		got := agentprefix.New(words, "/home/u").Wrap(argv)
+
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+		if !reflect.DeepEqual(words, c.words) || !reflect.DeepEqual(argv, []string{"sfy", "run", "x"}) {
+			t.Errorf("%s: the input changed to %q and %q", c.name, words, argv)
+		}
+	}
+}
+
+func TestProbePassesForAPrefixThatExecsTheCommand(t *testing.T) {
+	for _, words := range [][]string{nil, {"/usr/bin/env"}} {
+		if err := agentprefix.New(words, "/home/u").Probe(context.Background()); err != nil {
+			t.Errorf("%q: %v", words, err)
+		}
+	}
+}
+
+// script writes an executable shell script with body and returns its path.
+func script(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "prefix")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestProbeFailsForABrokenPrefix(t *testing.T) {
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, c := range []struct {
+		name    string
+		program string
+		ctx     context.Context
+		// wantText is a part of the error's text.
+		wantText string
+	}{
+		{"missing program", filepath.Join(t.TempDir(), "missing"), context.Background(), "agent_prefix cannot run a command"},
+		{"failing program", script(t, "echo no bus here >&2\nexit 1"), context.Background(), "no bus here"},
+		{"forking program", script(t, "\"$@\"\nexit 0"), context.Background(), "did not keep the process id"},
+		{"stopped context", "/usr/bin/env", stopped, "context canceled"},
+	} {
+		err := agentprefix.New([]string{c.program}, "/home/u").Probe(c.ctx)
+
+		var bad *engine.PreflightError
+		if !errors.As(err, &bad) || bad.Cause != engine.CausePrefixFailed {
+			t.Errorf("%s: got %v, want a PreflightError with CausePrefixFailed", c.name, err)
+			continue
+		}
+		if !strings.Contains(bad.Msg, c.wantText) {
+			t.Errorf("%s: message %q, want it to hold %q", c.name, bad.Msg, c.wantText)
+		}
+	}
+}
