@@ -85,6 +85,8 @@ type stateFile struct {
 	Source   string     `json:"source"`
 	SourceID string     `json:"source_id,omitempty"`
 	Progress string     `json:"progress,omitempty"`
+	Note     string     `json:"note,omitempty"`
+	Pushed   string     `json:"pushed,omitempty"`
 	// Blocked is nil when the task's Blocked field is zero, so the file leaves it out.
 	Blocked  *blockFile `json:"blocked,omitempty"`
 	Reason   string     `json:"reason,omitempty"`
@@ -308,7 +310,7 @@ func writeTask(dir string, t task.Task) error {
 	at := ownPosition(t)
 	b, err := json.MarshalIndent(stateFile{
 		State: t.State, Before: t.Before, Round: t.Round, Archived: t.Archived, Source: t.Source, SourceID: t.SourceID, Progress: t.Progress,
-		Blocked: blockOf(t), Reason: t.Reason,
+		Note: t.Note, Pushed: t.Pushed, Blocked: blockOf(t), Reason: t.Reason,
 		Dir: t.Dir, Pending: t.Pending, Reopened: t.Reopened, Pushing: t.Pushing, Released: t.Released, Branch: t.Branch, Lease: t.Lease, Updated: t.Updated,
 		List: at.List, Agent: at.Agent,
 	}, "", "  ")
@@ -342,7 +344,7 @@ func (f files) Task(id string) (task.Task, error) {
 	t.ID = id
 	// A task that the lead created before the rename has the old name as its source.
 	t.State, t.Before, t.Round, t.Archived, t.Source = st.State, st.Before, st.Round, st.Archived, protocol.AgentName(st.Source)
-	t.SourceID, t.Reason = st.SourceID, st.Reason
+	t.SourceID, t.Reason, t.Note, t.Pushed = st.SourceID, st.Reason, st.Note, st.Pushed
 	if st.Blocked != nil {
 		t.Blocked = task.Block{Agent: st.Blocked.Agent, Text: st.Blocked.Text, Since: st.Blocked.Since}
 	}

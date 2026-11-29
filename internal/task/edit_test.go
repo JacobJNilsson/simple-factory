@@ -70,6 +70,8 @@ type taskFields struct {
 	Source   string
 	SourceID string
 	Progress string
+	Note     string
+	Pushed   string
 	Blocked  task.Block
 	Reason   string
 	Pending  []string
@@ -91,7 +93,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 		ID: "s-ID", Title: "s-Title", Description: "s-Description", Goal: "s-Goal", Repo: "s-Repo",
 		Check: "s-Check", Type: "s-Type", Protected: []string{"s-Protected"}, After: []string{"s-After"},
 		Existing: "s-Existing", Model: "s-Model", ReviewerModel: "s-RModel", List: "s-List", Extra: "s-Extra", State: "s-State", Before: "s-Before", Round: 3,
-		Archived: true, Source: "s-Source", SourceID: "s-SourceID", Progress: "s-Progress", Blocked: task.Block{Agent: "s-Agent"}, Reason: "s-Reason", Pending: []string{"s-Pending"},
+		Archived: true, Source: "s-Source", SourceID: "s-SourceID", Progress: "s-Progress", Note: "s-Note", Pushed: "s-Pushed", Blocked: task.Block{Agent: "s-Agent"}, Reason: "s-Reason", Pending: []string{"s-Pending"},
 		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", Dir: "s-Dir", Updated: time.Unix(1000, 0),
 		At: process.Position{List: "s-list", Agent: "s-agent"},
 	}
@@ -99,7 +101,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 		ID: "e-ID", Title: "e-Title", Description: "e-Description", Goal: "e-Goal", Repo: "e-Repo",
 		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, After: []string{"e-After"}, Hold: true,
 		Existing: "e-Existing", Model: "e-Model", ReviewerModel: "e-RModel", List: "e-List", Extra: "e-Extra", State: "e-State", Before: "e-Before", Round: 9,
-		Archived: false, Source: "e-Source", SourceID: "e-SourceID", Progress: "e-Progress", Blocked: task.Block{Agent: "e-Agent"}, Reason: "e-Reason", Pending: []string{"e-Pending"},
+		Archived: false, Source: "e-Source", SourceID: "e-SourceID", Progress: "e-Progress", Note: "e-Note", Pushed: "e-Pushed", Blocked: task.Block{Agent: "e-Agent"}, Reason: "e-Reason", Pending: []string{"e-Pending"},
 		Reopened: false, Pushing: false, Released: false, Branch: "e-Branch", Lease: "e-Lease", Dir: "e-Dir", Updated: time.Unix(2000, 0),
 		At: process.Position{List: "e-list", Agent: "e-agent"},
 	}
@@ -108,7 +110,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 		ID: "s-ID", Title: "e-Title", Description: "e-Description", Goal: "e-Goal", Repo: "e-Repo",
 		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, After: []string{"e-After"}, Hold: true,
 		Existing: "e-Existing", Model: "e-Model", ReviewerModel: "e-RModel", List: "e-List", Extra: "e-Extra", State: "s-State", Before: "s-Before", Round: 3,
-		Archived: true, Source: "s-Source", SourceID: "s-SourceID", Progress: "s-Progress", Blocked: task.Block{Agent: "s-Agent"}, Reason: "s-Reason", Pending: []string{"s-Pending"},
+		Archived: true, Source: "s-Source", SourceID: "s-SourceID", Progress: "s-Progress", Note: "s-Note", Pushed: "s-Pushed", Blocked: task.Block{Agent: "s-Agent"}, Reason: "s-Reason", Pending: []string{"s-Pending"},
 		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", Dir: "s-Dir", Updated: time.Unix(1000, 0),
 		At: process.Position{List: "s-list", Agent: "s-agent"},
 	}

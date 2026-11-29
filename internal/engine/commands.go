@@ -613,9 +613,24 @@ func (e *Engine) reportDone(req protocol.Request) (string, error) {
 		return "", fmt.Errorf("sfy already runs the check of task %s. Wait for its result", t.ID)
 	}
 	report := text(req, req.Args)
+	if keepNote(&t, report) {
+		// sfy saves the note first, because a task with a check keeps its state until the check ends.
+		if err := e.saveUnstamped(t); err != nil {
+			return "", err
+		}
+	}
 	at := t.Position()
 	e.record(t.ID, at.Agent, report)
 	return e.passFrom(t, at, handoff{from: req.Caller.Agent, report: report})
+}
+
+// keepNote sets the task's note to a worker's report and returns true. A report with no text keeps the old note and returns false.
+func keepNote(t *task.Task, report string) bool {
+	if strings.TrimSpace(report) == "" {
+		return false
+	}
+	t.Note = report
+	return true
 }
 
 // startReview moves a task to review at the reviewer at at and starts it. checked is true when sfy ran the task's check and it passed.
@@ -694,6 +709,7 @@ func (e *Engine) reportProgress(req protocol.Request) (string, error) {
 		return "", err
 	}
 	t.Progress = text(req, req.Args)
+	keepNote(&t, t.Progress)
 	return "", e.save(t)
 }
 
@@ -785,8 +801,15 @@ func (e *Engine) reportPushed(req protocol.Request) (string, error) {
 			t.Lease = sha
 		}
 	}
+	report := text(req, req.Args)
+	if keepNote(&t, report) {
+		t.Pushed = report
+		if err := e.saveUnstamped(t); err != nil {
+			return "", err
+		}
+	}
 	at := t.Position()
-	e.record(t.ID, at.Agent, text(req, req.Args))
+	e.record(t.ID, at.Agent, report)
 	return e.passFrom(t, at, handoff{from: req.Caller.Agent, pushed: true})
 }
 

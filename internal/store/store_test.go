@@ -69,6 +69,21 @@ func TestTheBranchAndTheTypeSurviveASaveAndLoad(t *testing.T) {
 	}
 }
 
+func TestANoteAndAPushReportSurviveASaveAndLoad(t *testing.T) {
+	s := store.Files(t.TempDir())
+	in := sample("t1", task.Feedback)
+	in.Note, in.Pushed = "Fixed.", "Opened https://github.com/o/r/pull/7"
+
+	if err := s.Create(in); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Task("t1")
+
+	if err != nil || !reflect.DeepEqual(got, in) {
+		t.Fatalf("got %+v, %v, want %+v", got, err, in)
+	}
+}
+
 func TestABlockAndAReasonSurviveASaveAndLoad(t *testing.T) {
 	blocked := sample("t1", task.Review)
 	blocked.Blocked = task.Block{Agent: "review-t1-1", Text: "Which branch?", Since: noon}
