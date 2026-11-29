@@ -48,6 +48,8 @@ type ShellSpec struct {
 	Drop string
 	// PassEnv, when it is not nil, limits the command's environment to a few base variables and the named ones.
 	PassEnv *[]string
+	// TaskCheck is true when the command runs the task's check, so it runs behind agent_prefix.
+	TaskCheck bool
 }
 
 // ShellChecker is a Checker that runs a command with a shell agent's permissions and reads its drop folder.
@@ -192,7 +194,7 @@ func (e *Engine) runShell(id, dir string, run checkRun, a process.Agent) {
 	command := run.cmds[run.next]
 	if sc, ok := e.ck.(ShellChecker); ok {
 		p := a.Permissions
-		sc.StartShell(ShellSpec{Dir: dir, Command: command.Line, Sandbox: p.Sandbox, AllowWrite: p.AllowWrite, DenyRead: p.DenyRead, Drop: run.drop, PassEnv: p.PassEnv}, done)
+		sc.StartShell(ShellSpec{Dir: dir, Command: command.Line, Sandbox: p.Sandbox, AllowWrite: p.AllowWrite, DenyRead: p.DenyRead, Drop: run.drop, PassEnv: p.PassEnv, TaskCheck: command.TaskCheck}, done)
 		return
 	}
 	e.ck.Start(dir, command.Line, done)
@@ -231,11 +233,12 @@ func (e *Engine) applyCheck(id string, run checkRun, r CheckResult) error {
 		return nil
 	}
 	e.takeShellDrops(id, run.at.Agent, r.Drops)
-	worker := e.workerOf(t)
 	if t.Check != run.command {
-		return e.message(worker, "sfy", fmt.Sprintf("The check of task %s changed while it ran. Run sfy report done again.", id))
+		return e.message(e.workerOf(t), "sfy", fmt.Sprintf("The check of task %s changed while it ran. Run sfy report done again.", id))
 	}
-	command := run.cmds[run.next].Line
+	if pre := (*PreflightError)(nil); errors.As(r.Err, &pre) {
+		return e.checkCannotStart(t, run.at, pre)
+	}
 	if r.Err == nil && run.next+1 < len(run.cmds) {
 		run.next++
 		e.checking[id] = run
@@ -246,16 +249,34 @@ func (e *Engine) applyCheck(id string, run checkRun, r CheckResult) error {
 	if run.branch != nil {
 		return e.applyBranch(t, run, r)
 	}
+	return e.endAgent(t, run, r)
+}
+
+// endAgent moves the task on after the last command of a shell agent in a list passed, or after any of its commands failed.
+func (e *Engine) endAgent(t task.Task, run checkRun, r CheckResult) error {
 	if r.Err == nil {
 		if _, err := e.passFrom(t, run.at, run.h); err != nil {
-			return errors.Join(err, e.message(worker, "sfy", fmt.Sprintf("The check passed, but the reviewer did not start: %v. Run sfy report done again.", err)))
+			return errors.Join(err, e.message(e.workerOf(t), "sfy", fmt.Sprintf("The check passed, but the reviewer did not start: %v. Run sfy report done again.", err)))
 		}
 		return nil
 	}
 	// A failed check counts as a review round, so a worker that never fixes it ends up escalated.
+	command := run.cmds[run.next].Line
 	note := func(t task.Task) string { return e.checkFailedNote(t, run.at.List, command, r) }
 	why := func(t task.Task) string { return fmt.Sprintf("Task %s failed its check in round %d.", t.ID, t.Round) }
 	return e.failAt(t, run.at, failure{from: "sfy", note: note, why: why})
+}
+
+// checkCannotStart escalates a task whose command never ran, because agent_prefix failed.
+// The fix is on the machine, so sfy counts no round, and the resumed task waits at its worker.
+func (e *Engine) checkCannotStart(t task.Task, at process.Position, pre *PreflightError) error {
+	note := func(t task.Task) string {
+		return fmt.Sprintf("The check of task %s cannot start, so no review started: %s\n\nThe task is escalated. Run sfy report done again after the task resumes.", t.ID, pre.Msg)
+	}
+	why := func(t task.Task) string {
+		return fmt.Sprintf("Its check cannot start. Fix this, then run sfy task resume %s: %s", t.ID, pre.Msg)
+	}
+	return e.failTo(t, at, process.Target{List: process.Escalated}, failure{from: "sfy", note: note, why: why})
 }
 
 // applyBranch follows the target that the output of a shell branch names. A failed command, or a last line that names no target in to, follows fail.

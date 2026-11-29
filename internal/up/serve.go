@@ -298,6 +298,7 @@ func checker(ctx context.Context, p parts, userHome string) taskcheck.Runner {
 		Ctx: ctx, Timeout: p.cfg.CheckTimeout,
 		Sandbox: taskcheck.Sandbox{DenyRead: deny, AllowWrite: p.cfg.AllowWrite},
 		Hidden:  hidden,
+		Prefix:  p.agentPrefix,
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 )
 
@@ -34,18 +35,37 @@ type Runner struct {
 	// Hidden lists the paths that every sandboxed command is denied, also one whose agent has its own deny_read list.
 	// Sandbox.DenyRead holds them too.
 	Hidden []string
+	// Prefix is agent_prefix. Each task check runs behind it, outside the sandbox, and its zero value adds nothing.
+	Prefix agentprefix.Prefix
 }
 
 // Start runs command in dir on a new goroutine and calls done with the result.
+// The engine calls Start only for a task check, so the command always runs behind Prefix.
 func (r Runner) Start(dir, command string, done func(engine.CheckResult)) {
 	wrap := func(dir, tmp string, argv []string) ([]string, error) {
 		return r.Sandbox.Wrap(runtime.GOOS, dir, tmp, argv)
 	}
-	go func() { done(Run(r.Ctx, dir, command, r.Timeout, wrap)) }()
+	go func() { done(Run(r.Ctx, dir, command, r.Timeout, r.prefixed(wrap))) }()
+}
+
+// prefixed returns wrap with Prefix in front of its argv, so the prefix runs outside the sandbox.
+// The wrapper first probes the prefix, and a failed probe returns its error and runs no command.
+func (r Runner) prefixed(wrap Wrapper) Wrapper {
+	return func(dir, tmp string, argv []string) ([]string, error) {
+		if err := r.Prefix.Probe(r.Ctx); err != nil {
+			return nil, err
+		}
+		wrapped, err := wrap(dir, tmp, argv)
+		if err != nil {
+			return nil, err
+		}
+		return r.Prefix.Wrap(wrapped), nil
+	}
 }
 
 // StartShell runs a shell agent's command with the agent's own lists, on a new goroutine, and calls done with the result.
-// An agent with sandbox set to false runs with no wrapper. The result holds the files of the drop folder, which StartShell creates.
+// An agent with sandbox set to false runs with no sandbox. Only a task check runs behind Prefix.
+// The result holds the files of the drop folder, which StartShell creates.
 func (r Runner) StartShell(spec engine.ShellSpec, done func(engine.CheckResult)) {
 	box := r.Sandbox
 	if spec.DenyRead != nil {
@@ -67,6 +87,9 @@ func (r Runner) StartShell(spec engine.ShellSpec, done func(engine.CheckResult))
 			return argv, nil
 		}
 		return box.Wrap(runtime.GOOS, dir, tmp, argv)
+	}
+	if spec.TaskCheck {
+		wrap = r.prefixed(wrap)
 	}
 	keep := keepAll
 	if spec.PassEnv != nil {

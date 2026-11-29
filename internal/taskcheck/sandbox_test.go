@@ -80,8 +80,9 @@ func realPath(t *testing.T, p string) string {
 	return resolved
 }
 
-// TestRunInBwrapKeepsTheCommandInsideTheSandbox runs a real bwrap. It skips where bwrap cannot create a sandbox.
-func TestRunInBwrapKeepsTheCommandInsideTheSandbox(t *testing.T) {
+// needBwrap skips a test that runs a real bwrap where bwrap cannot create a sandbox, such as inside another sandbox.
+func needBwrap(t *testing.T) {
+	t.Helper()
 	if _, err := os.Stat("/usr/bin/bwrap"); err != nil {
 		t.Skip("no bwrap")
 	}
@@ -91,6 +92,10 @@ func TestRunInBwrapKeepsTheCommandInsideTheSandbox(t *testing.T) {
 	if probe.Err != nil {
 		t.Skipf("bwrap cannot run here: %v %s", probe.Err, probe.Output)
 	}
+}
+
+func TestRunInBwrapKeepsTheCommandInsideTheSandbox(t *testing.T) {
+	needBwrap(t)
 	dir, outside, secret := t.TempDir(), t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(secret, "key"), []byte("k"), 0o600); err != nil {
 		t.Fatal(err)
