@@ -8,10 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/agentproc"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 )
 
@@ -164,6 +167,7 @@ func TestOneTaskReachesDoneThroughTheLoop(t *testing.T) {
 	start := time.Now()
 	home, sfy := newRig(t)
 	addLongPrompts(t, home)
+	addPidPrefix(t, home)
 
 	if out, err := sfy("", ""); err != nil {
 		t.Fatalf("start: %v\n%s", err, out)
@@ -196,6 +200,7 @@ func TestOneTaskReachesDoneThroughTheLoop(t *testing.T) {
 			}
 			checkNoTokenInSessions(t, home, "lead", "worker-t1", "review-t1-1")
 			checkGHTokenInSessions(t, home, "worker-t1", "review-t1-1")
+			checkPrefixKeptThePid(t, home, "worker-t1", "review-t1-1")
 			return
 		}
 		time.Sleep(500 * time.Millisecond)
@@ -254,6 +259,37 @@ func addLongPrompts(t *testing.T, home string) {
 		}
 		if err := os.WriteFile(filepath.Join(dir, "long.md"), []byte(addition), 0o600); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// addPidPrefix sets agent_prefix to a script that appends its own pid to prefix-pids in the factory folder and then execs its arguments.
+// The probe and each worker or reviewer start add one line, and checkPrefixKeptThePid reads them.
+func addPidPrefix(t *testing.T, home string) {
+	t.Helper()
+	script := filepath.Join(home, "pid-prefix")
+	body := "#!/bin/sh\necho $$ >> \"$(dirname \"$0\")/prefix-pids\"\nexec \"$@\"\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, "config.d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.d", "50-prefix.toml"), []byte("agent_prefix = [\""+script+"\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// checkPrefixKeptThePid fails the test when the pid in a session's process record is not a pid that the prefix script wrote.
+// A match shows that the prefix ran and that the agent kept the prefix's process.
+func checkPrefixKeptThePid(t *testing.T, home string, names ...string) {
+	t.Helper()
+	// A missing file or record gives no pid, so the check below fails and names both.
+	pids, _ := os.ReadFile(filepath.Join(home, "prefix-pids"))
+	for _, name := range names {
+		r, _, err := agentproc.Read(filepath.Join(home, "sessions", name, agentproc.ProcessFile))
+		if err != nil || !slices.Contains(strings.Fields(string(pids)), strconv.Itoa(r.Pid)) {
+			t.Errorf("%s runs as pid %d (%v), but the prefix wrote %q", name, r.Pid, err, pids)
 		}
 	}
 }

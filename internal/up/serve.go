@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/drop"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
@@ -61,6 +62,8 @@ type parts struct {
 	agent provider.Provider
 	// move moves the factory folder from the old name of the lead to the new one, as moveToLead does.
 	move func() error
+	// agentPrefix is agent_prefix with the user's home folder filled in. Its zero value adds nothing.
+	agentPrefix agentprefix.Prefix
 }
 
 // execInPlace changes into dir and replaces the sfy process with argv. It returns only when one of the two fails.
@@ -100,9 +103,10 @@ func newParts(env func(string) string) (parts, error) {
 	if err := checkHarnesses(cfg, proc, adapters); err != nil {
 		return parts{}, err
 	}
+	agentPrefix := agentprefix.New(cfg.AgentPrefix, env("HOME"))
 	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
-	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), adapters, cfg.Provider, cfg.LeadStartTimeout, logAppender{path: filepath.Join(home, logName)})
-	return parts{home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, agent: agent, move: move, launcher: l}, nil
+	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), adapters, cfg.Provider, cfg.LeadStartTimeout, agentPrefix, logAppender{path: filepath.Join(home, logName)})
+	return parts{home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, agent: agent, move: move, launcher: l, agentPrefix: agentPrefix}, nil
 }
 
 // loadDefinition loads the settings and the task process, and refuses a process that the engine cannot run.

@@ -5,13 +5,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 )
 
 func TestStartPicksTheAdapterOfTheHarness(t *testing.T) {
 	m, claude, other := &fakeMux{}, &fakeProvider{}, &fakeProvider{}
-	l := WithAdapters(m, map[string]provider.Provider{"claude": claude, "other": other}, "claude", time.Hour, nil)
+	l := WithAdapters(m, map[string]provider.Provider{"claude": claude, "other": other}, "claude", time.Hour, agentprefix.Prefix{}, nil)
 
 	if err := l.Start(engine.SessionSpec{Name: "worker-t1", Kind: "worker", Harness: "other"}); err != nil {
 		t.Fatal(err)

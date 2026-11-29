@@ -134,6 +134,7 @@ func TestARepoFileRefusesAGlobalOnlyKey(t *testing.T) {
 		{"queue_wait_note = \"5m\"", "queue_wait_note"},
 		{"[multiplexers.x]\nstart = \"y\"", "multiplexers.x"},
 		{"[wake]\nworker = false", "wake"},
+		{"agent_prefix = [\"nice\"]", "agent_prefix"},
 	} {
 		home := t.TempDir()
 		writeRepoFile(t, home, c.body+"\n")

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
@@ -103,7 +104,7 @@ func leadRig(t *testing.T, runs ...leadRun) (*fakeMux, *fakeProvider) {
 }
 
 func withWait(m *fakeMux, p *fakeProvider, wait time.Duration, log io.Writer) Launcher {
-	return WithAdapters(m, map[string]provider.Provider{"claude": p}, "claude", wait, log)
+	return WithAdapters(m, map[string]provider.Provider{"claude": p}, "claude", wait, agentprefix.Prefix{}, log)
 }
 
 var leadSpec = engine.SessionSpec{Name: "lead", Kind: "lead"}

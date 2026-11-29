@@ -11,6 +11,8 @@ const (
 	CauseToolsMissing PreflightCause = "tools-missing"
 	// CauseSandboxBlocked means the sandbox tools exist but the system blocks them.
 	CauseSandboxBlocked PreflightCause = "sandbox-blocked"
+	// CausePrefixFailed means agent_prefix cannot run a command, or does not keep the command's process id.
+	CausePrefixFailed PreflightCause = "prefix-failed"
 )
 
 // PreflightError says that a session cannot start until the operator fixes the machine.
