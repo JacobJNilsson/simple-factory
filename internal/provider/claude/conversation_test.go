@@ -39,12 +39,8 @@ func TestFirstLeadStartCreatesAndRecordsTheConversationID(t *testing.T) {
 
 func TestLeadStartResumesTheRecordedConversation(t *testing.T) {
 	p, home := setup(t, bin)
-	if err := os.MkdirAll(filepath.Dir(conversationFile(home)), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(conversationFile(home), []byte(recordedID+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeConversation(t, conversationFile(home))
+	writeTranscript(t, claudeConfig(t), "-state", recordedID)
 	spec := leadSpec()
 	spec.ResumePrompt = "sfy started again."
 
@@ -93,6 +89,59 @@ func TestLeadStartIsFreshWhenTheIDFileIsMissingOrInvalid(t *testing.T) {
 			}
 			if got := argv[len(argv)-1]; got != "Start." {
 				t.Errorf("prompt %q, want the full first prompt", got)
+			}
+		})
+	}
+}
+
+// A recorded id without a transcript names a conversation that Claude Code never saved, so claude --resume would exit.
+func TestLeadStartIsFreshWhenTheTranscriptIsMissing(t *testing.T) {
+	p, home := setup(t, bin)
+	writeConversation(t, conversationFile(home))
+	claudeConfig(t)
+
+	if p.Resumes(leadSpec()) {
+		t.Error("Resumes = true without a transcript")
+	}
+	argv := command(t, p, leadSpec())
+
+	id := flagValue(t, argv, "--session-id")
+	if id == recordedID || slices.Contains(argv, "--resume") {
+		t.Errorf("argv %v reuses the recorded id", argv)
+	}
+	b, _ := os.ReadFile(conversationFile(home))
+	if strings.TrimSpace(string(b)) != id {
+		t.Errorf("recorded %q, want %q", b, id)
+	}
+}
+
+func TestResumesLooksForTheTranscriptInTheClaudeConfigFolder(t *testing.T) {
+	tests := []struct {
+		name string
+		// configDir is the value of CLAUDE_CONFIG_DIR, or empty for unset.
+		configDir string
+		// transcriptIn is the folder below the temp root that holds the projects folder.
+		transcriptIn string
+		want         bool
+	}{
+		{name: "default folder", configDir: "", transcriptIn: "home/.claude", want: true},
+		{name: "config dir set", configDir: "config", transcriptIn: "config", want: true},
+		{name: "config dir set and transcript in default folder", configDir: "config", transcriptIn: "home/.claude", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, home := setup(t, bin)
+			writeConversation(t, conversationFile(home))
+			root := t.TempDir()
+			t.Setenv("HOME", filepath.Join(root, "home"))
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			if tt.configDir != "" {
+				t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, tt.configDir))
+			}
+			writeTranscript(t, filepath.Join(root, tt.transcriptIn), "-state", recordedID)
+
+			if got := p.Resumes(leadSpec()); got != tt.want {
+				t.Errorf("Resumes = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -190,6 +239,27 @@ func writeConversation(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte(recordedID+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// claudeConfig gives the test a temp HOME without CLAUDE_CONFIG_DIR, and returns the Claude Code config folder in that HOME.
+func claudeConfig(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	return filepath.Join(home, ".claude")
+}
+
+// writeTranscript writes the transcript that Claude Code keeps of conversation id, in the project folder that encodes the session's folder.
+func writeTranscript(t *testing.T, configDir, project, id string) {
+	t.Helper()
+	dir := filepath.Join(configDir, "projects", project)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, id+".jsonl"), []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -37,6 +37,7 @@ func (a adapter) recordedConversation(name string) (string, bool) {
 
 // Resumes reports whether Command resumes the recorded conversation of the session.
 // The lead resumes unless the spec is fresh. A worker or a reviewer resumes only for a spec with Resume.
+// No session resumes a conversation that has no transcript.
 func (a adapter) Resumes(spec engine.SessionSpec) bool {
 	wants := spec.Resume
 	if spec.Kind == "lead" {
@@ -45,8 +46,19 @@ func (a adapter) Resumes(spec engine.SessionSpec) bool {
 	if !wants {
 		return false
 	}
-	_, ok := a.recordedConversation(spec.Name)
-	return ok
+	id, ok := a.recordedConversation(spec.Name)
+	return ok && hasTranscript(id)
+}
+
+// hasTranscript reports whether Claude Code saved a transcript of conversation id, which claude --resume needs.
+// Claude Code shortens a project folder name past 200 characters with a hash, so the check takes any project folder.
+func hasTranscript(id string) bool {
+	dir, err := configDir(os.Getenv)
+	if err != nil {
+		return false
+	}
+	matches, err := filepath.Glob(filepath.Join(dir, "projects", "*", id+".jsonl"))
+	return err == nil && len(matches) > 0
 }
 
 // conversation returns the flags that continue the recorded conversation, or start and record a new one.

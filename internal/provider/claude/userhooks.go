@@ -11,16 +11,25 @@ import (
 )
 
 // UserSettingsPath returns the user's Claude Code settings file.
-// CLAUDE_CONFIG_DIR moves the folder that holds it, as it does for Claude Code.
 func UserSettingsPath(env func(string) string) (string, error) {
+	dir, err := configDir(env)
+	if err != nil {
+		return "", fmt.Errorf("%w, so sfy cannot find the user settings", err)
+	}
+	return filepath.Join(dir, "settings.json"), nil
+}
+
+// configDir returns the folder that holds Claude Code's settings and transcripts.
+// It is CLAUDE_CONFIG_DIR when set, else HOME/.claude, as Claude Code resolves it.
+func configDir(env func(string) string) (string, error) {
 	if dir := env("CLAUDE_CONFIG_DIR"); dir != "" {
-		return filepath.Join(dir, "settings.json"), nil
+		return dir, nil
 	}
 	home := env("HOME")
 	if home == "" {
-		return "", errors.New("claude: HOME is not set, so sfy cannot find the user settings")
+		return "", errors.New("claude: HOME is not set")
 	}
-	return filepath.Join(home, ".claude", "settings.json"), nil
+	return filepath.Join(home, ".claude"), nil
 }
 
 // userEvents lists the hooks that sfy adds to the user settings, the same events as each session's own settings.
