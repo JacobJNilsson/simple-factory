@@ -10,6 +10,9 @@ type Provider interface {
 	Command(spec engine.SessionSpec) ([]string, error)
 	// Resumes reports whether Command would resume the recorded conversation of the session in spec.
 	Resumes(spec engine.SessionSpec) bool
+	// Ready reports whether the session of name proved that its latest start runs, for example with a marker from a start hook.
+	// Command clears that proof, so an earlier start of the name never counts.
+	Ready(name string) bool
 	// Deliver gives text to the running session without typing into its input line.
 	// It returns false, with nothing delivered, when the provider has no such way or the running session has no delivery set up. The core then types the note.
 	// A non-empty messageID names the stored message that the text carries. It stays unread until the session takes the text.

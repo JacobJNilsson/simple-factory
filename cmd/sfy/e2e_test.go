@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -14,7 +15,8 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 )
 
-// fakeClaude acts like the agent CLI. It runs the Stop hook command from its settings file after each turn.
+// fakeClaude acts like the agent CLI. It runs the SessionStart hook at its start and the Stop hook command after each turn.
+// A lead exits at once when the file lead-exits is in the factory folder, as a lead that cannot start does.
 const fakeClaude = `#!/bin/sh
 settings=
 while [ $# -gt 0 ]; do
@@ -23,6 +25,9 @@ while [ $# -gt 0 ]; do
 done
 # The test reads this copy of the environment to check that no session token is in it.
 env > "$(dirname "$settings")/seen-env"
+if [ "$SFY_AGENT" = lead ] && [ -e "$SFY_HOME/lead-exits" ]; then exit 1; fi
+start_cmd=$(grep 'hook note-watch' "$settings" | head -n 1 | sed 's/.*"command": "\(.*\)",*$/\1/')
+eval "$start_cmd" </dev/null >/dev/null
 stop_hook() {
 	cmd=$(grep 'hook turn-ended' "$settings" | sed 's/.*"command": "\(.*\)",*$/\1/')
 	# Exit code 2 keeps the turn going, as in Claude Code, so the next turn end runs the hook again.
@@ -196,6 +201,25 @@ func TestOneTaskReachesDoneThroughTheLoop(t *testing.T) {
 	status, _ := sfy("", "", "status")
 	log, _ := os.ReadFile(filepath.Join(home, "sfy.log"))
 	t.Fatalf("task t1 did not finish in 30 seconds.\ntask show:\n%s\nstatus:\n%s\nsfy.log:\n%s", shown, status, log)
+}
+
+func TestUpAndRestartFailWhenTheLeadDoesNotStart(t *testing.T) {
+	home, sfy := newRig(t)
+	if err := os.WriteFile(filepath.Join(home, "lead-exits"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{nil, {"restart"}} {
+		out, err := sfy("", "", args...)
+
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(out, "the lead did not start") {
+			t.Fatalf("sfy %v: %v\n%s", args, err, out)
+		}
+		if status, err := sfy("", "", "status"); err != nil {
+			t.Fatalf("sfy %v left no sfy process: %v\n%s", args, err, status)
+		}
+	}
 }
 
 // addLongPrompts adds longPrompt bytes to the prompts of the lead, the worker, and the reviewer.

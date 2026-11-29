@@ -15,24 +15,34 @@ type fakeMux struct {
 	// starts lists each started session name. endAfterStart names sessions that end at once, and Stop clears them.
 	starts        []string
 	endAfterStart map[string]bool
-	name, dir     string
-	command       []string
-	sent          string
-	stopped       string
-	notified      string
-	notes         []string
-	shown         []string
-	shownLead     []string
-	showErr       error
+	// lead scripts the session of the lead when it is set.
+	lead      *leadScript
+	name, dir string
+	command   []string
+	sent      string
+	// stops lists each name that Stop got, and stopErr makes Stop fail.
+	stops     []string
+	stopErr   error
+	notified  string
+	notes     []string
+	shown     []string
+	shownLead []string
+	showErr   error
 }
 
 func (f *fakeMux) Start(name, dir string, command []string) error {
 	f.name, f.dir, f.command = name, dir, command
 	f.starts = append(f.starts, name)
+	if f.lead != nil && name == "lead" {
+		f.lead.start()
+	}
 	return nil
 }
 func (f *fakeMux) Send(name, text string) error { f.sent = name + ":" + text; return nil }
 func (f *fakeMux) Alive(name string) (bool, error) {
+	if f.lead != nil && name == "lead" {
+		return f.lead.alive()
+	}
 	if f.endAfterStart != nil {
 		// The first start of the name ends at once. A second start runs.
 		started := 0
@@ -45,7 +55,16 @@ func (f *fakeMux) Alive(name string) (bool, error) {
 	}
 	return name == "up", nil
 }
-func (f *fakeMux) Stop(name string) error { f.stopped = name; return nil }
+func (f *fakeMux) Stop(name string) error {
+	f.stops = append(f.stops, name)
+	if f.stopErr != nil {
+		return f.stopErr
+	}
+	if f.lead != nil && name == "lead" {
+		f.lead.stopped = true
+	}
+	return nil
+}
 func (f *fakeMux) Notify(name, text string) error {
 	f.notified = name + ":" + text
 	f.notes = append(f.notes, f.notified)
@@ -75,6 +94,12 @@ type fakeProvider struct {
 	trusted  []string
 	trustErr error
 	onTrust  func()
+	// lead scripts when the start hook of the lead runs.
+	lead *leadScript
+}
+
+func (p *fakeProvider) Ready(name string) bool {
+	return p.lead != nil && name == "lead" && p.lead.ready()
 }
 
 func (p *fakeProvider) Preflight(string) error     { return p.preflight }
@@ -126,47 +151,8 @@ func TestAFailedPreflightStartsNoSession(t *testing.T) {
 	}
 }
 
-func TestStartLeadStartsFreshWhenNothingResumes(t *testing.T) {
-	resumeGrace = 0
-	m, p := &fakeMux{}, &fakeProvider{}
-	resumed, err := New(m, p, nil).StartLead(engine.SessionSpec{Name: "lead", Kind: "lead"})
-	if err != nil || resumed {
-		t.Fatalf("resumed %v, err %v", resumed, err)
-	}
-	if len(m.starts) != 1 || p.spec.Fresh {
-		t.Errorf("starts %v, spec %+v", m.starts, p.spec)
-	}
-}
-
-func TestStartLeadResumesWhenTheSessionStaysAlive(t *testing.T) {
-	resumeGrace = 0
-	m, p := &fakeMux{endAfterStart: map[string]bool{}}, &fakeProvider{resumable: true}
-	resumed, err := New(m, p, nil).StartLead(engine.SessionSpec{Name: "lead", Kind: "lead"})
-	if err != nil || !resumed {
-		t.Fatalf("resumed %v, err %v", resumed, err)
-	}
-	if len(m.starts) != 1 || len(m.shownLead) != 1 {
-		t.Errorf("starts %v, shown %v", m.starts, m.shownLead)
-	}
-}
-
-func TestStartLeadStartsFreshWhenTheResumedSessionEndsAtOnce(t *testing.T) {
-	resumeGrace = 0
-	m, p := &fakeMux{endAfterStart: map[string]bool{"lead": true}}, &fakeProvider{resumable: true}
-	resumed, err := New(m, p, nil).StartLead(engine.SessionSpec{Name: "lead", Kind: "lead"})
-	if err != nil || resumed {
-		t.Fatalf("resumed %v, err %v", resumed, err)
-	}
-	if len(m.starts) != 2 {
-		t.Fatalf("starts %v, want a resume and a fresh start", m.starts)
-	}
-	if len(p.specs) != 2 || p.specs[0].Fresh || !p.specs[1].Fresh {
-		t.Errorf("specs %+v", p.specs)
-	}
-}
-
 func TestStartNeverResumesAWorker(t *testing.T) {
-	resumeGrace = 0
+	workerResumeGrace = 0
 	m, p := &fakeMux{}, &fakeProvider{resumable: true}
 	if err := New(m, p, nil).Start(engine.SessionSpec{Name: "worker-t1", Kind: "worker"}); err != nil {
 		t.Fatal(err)
@@ -181,7 +167,7 @@ func resumeSpec() engine.SessionSpec {
 }
 
 func TestResumeThatEndsWithinTheGraceFails(t *testing.T) {
-	resumeGrace = 0
+	workerResumeGrace = 0
 	m, p := &fakeMux{endAfterStart: map[string]bool{"worker-t1": true}}, &fakeProvider{resumable: true}
 
 	err := New(m, p, nil).Start(resumeSpec())
@@ -210,7 +196,7 @@ func TestResumeWithoutARecordedConversationRunsNoTemplate(t *testing.T) {
 }
 
 func TestResumeThatKeepsRunningShowsTheSessionOnce(t *testing.T) {
-	resumeGrace = 0
+	workerResumeGrace = 0
 	m, p := &fakeMux{endAfterStart: map[string]bool{}}, &fakeProvider{resumable: true}
 
 	if err := New(m, p, nil).Start(resumeSpec()); err != nil {
@@ -243,7 +229,7 @@ func TestOtherCallsPassThrough(t *testing.T) {
 	_ = l.Stop("a")
 	_ = l.Notify("a", "n")
 	alive, _ := l.Alive("up")
-	if m.sent != "a:hi" || m.stopped != "a" || m.notified != "a:n" || !alive {
+	if m.sent != "a:hi" || !reflect.DeepEqual(m.stops, []string{"a"}) || m.notified != "a:n" || !alive {
 		t.Errorf("pass through failed: %+v", m)
 	}
 }
@@ -290,7 +276,7 @@ func TestWorkerAndReviewerFoldersAreTrustedBeforeTheSessionStarts(t *testing.T) 
 }
 
 func TestTheLeadFolderIsNotTrusted(t *testing.T) {
-	m, p := &fakeMux{}, &fakeProvider{}
+	m, p := leadRig(t, provedRun)
 	if err := New(m, p, nil).Start(engine.SessionSpec{Name: "lead", Kind: "lead", Dir: "/w"}); err != nil {
 		t.Fatal(err)
 	}
@@ -325,9 +311,10 @@ func TestFailedTrustIsLoggedAndTheLeadHearsOnce(t *testing.T) {
 }
 
 func TestFailedShowIsLoggedAndStartSucceeds(t *testing.T) {
-	m := &fakeMux{showErr: errors.New("no pane")}
+	m, p := leadRig(t, provedRun)
+	m.showErr = errors.New("no pane")
 	var log bytes.Buffer
-	if err := New(m, &fakeProvider{}, &log).Start(engine.SessionSpec{Name: "lead", Kind: "lead", Dir: "/w"}); err != nil {
+	if err := New(m, p, &log).Start(engine.SessionSpec{Name: "lead", Kind: "lead", Dir: "/w"}); err != nil {
 		t.Fatalf("start failed: %v", err)
 	}
 	if !strings.Contains(log.String(), "show of lead failed: no pane") {
@@ -336,8 +323,8 @@ func TestFailedShowIsLoggedAndStartSucceeds(t *testing.T) {
 }
 
 func TestStartShowsTheLeadWithShowLead(t *testing.T) {
-	m := &fakeMux{}
-	l := New(m, &fakeProvider{}, nil)
+	m, p := leadRig(t, provedRun)
+	l := New(m, p, nil)
 	if err := l.Start(engine.SessionSpec{Name: "lead", Kind: "lead"}); err != nil {
 		t.Fatal(err)
 	}

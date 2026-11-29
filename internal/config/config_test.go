@@ -44,6 +44,7 @@ func TestLoadGivesSpecDefaultsForAnEmptyFolder(t *testing.T) {
 		ResendMinutes:     5,
 		NoteFallbackAfter: 5 * time.Minute,
 		CheckTimeout:      20 * time.Minute,
+		LeadStartTimeout:  90 * time.Second,
 		QueueWaitNote:     10 * time.Minute,
 		Provider:          "claude",
 		Multiplexer:       "tmux",
@@ -273,6 +274,21 @@ func TestLoadFailsNamingACheckTimeoutThatIsNotPositive(t *testing.T) {
 	_, err := config.Load(writeConfig(t, "check_timeout = \"0s\"\n"))
 
 	assertSetting(t, err, "check_timeout")
+}
+
+func TestLoadReadsLeadStartTimeoutAsADuration(t *testing.T) {
+	c, err := config.Load(writeConfig(t, "lead_start_timeout = \"3m\"\n"))
+	if err != nil || c.LeadStartTimeout != 3*time.Minute {
+		t.Fatalf("got %v, %v", c.LeadStartTimeout, err)
+	}
+}
+
+func TestLoadFailsNamingALeadStartTimeoutThatIsNotPositive(t *testing.T) {
+	for _, value := range []string{"0s", "-1m"} {
+		_, err := config.Load(writeConfig(t, "lead_start_timeout = \""+value+"\"\n"))
+
+		assertSetting(t, err, "lead_start_timeout")
+	}
 }
 
 func TestLoadReadsQueueWaitNoteAsADuration(t *testing.T) {

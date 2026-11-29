@@ -3,6 +3,7 @@ package launcher
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
@@ -10,7 +11,7 @@ import (
 
 func TestStartPicksTheAdapterOfTheHarness(t *testing.T) {
 	m, claude, other := &fakeMux{}, &fakeProvider{}, &fakeProvider{}
-	l := WithAdapters(m, map[string]provider.Provider{"claude": claude, "other": other}, "claude", nil)
+	l := WithAdapters(m, map[string]provider.Provider{"claude": claude, "other": other}, "claude", time.Hour, nil)
 
 	if err := l.Start(engine.SessionSpec{Name: "worker-t1", Kind: "worker", Harness: "other"}); err != nil {
 		t.Fatal(err)

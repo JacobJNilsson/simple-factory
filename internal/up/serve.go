@@ -101,7 +101,7 @@ func newParts(env func(string) string) (parts, error) {
 		return parts{}, err
 	}
 	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
-	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), adapters, cfg.Provider, logAppender{path: filepath.Join(home, logName)})
+	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), adapters, cfg.Provider, cfg.LeadStartTimeout, logAppender{path: filepath.Join(home, logName)})
 	return parts{home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, agent: agent, move: move, launcher: l}, nil
 }
 

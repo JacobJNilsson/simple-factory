@@ -2,6 +2,7 @@
 package launcher
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"sync/atomic"
@@ -33,28 +34,39 @@ type launcher struct {
 	// adapters holds the provider of each session harness. fallback names the one for a spec with no harness.
 	adapters map[string]provider.Provider
 	fallback string
+	// leadWait is how long a started lead may take to prove its start.
+	leadWait time.Duration
 	log      io.Writer
 	// trustTold records that the lead heard about a failed trust mark, so it hears only once in each sfy process.
 	trustTold *atomic.Bool
 }
 
-// resumeGrace is how long a resumed lead must run before sfy counts the resume as working.
+// workerResumeGrace is how long a resumed worker or reviewer must run before sfy counts the resume as working.
 // It is long enough for a failed resume to exit. Tests shorten it.
-var resumeGrace = 2 * time.Second
+var workerResumeGrace = 2 * time.Second
+
+// leadPoll is the pause between two checks of a starting lead. Tests shorten it.
+var leadPoll = 500 * time.Millisecond
 
 // New returns a Launcher that starts the provider's command in a multiplexer session, with p as the claude harness.
 // A failed show goes to log, which may be nil.
 // CONTRACT: callers take an interface, so New returns it.
 func New(m mux.Mux, p provider.Provider, log io.Writer) Launcher {
-	return WithAdapters(m, map[string]provider.Provider{"claude": p}, "claude", log)
+	return WithAdapters(m, map[string]provider.Provider{"claude": p}, "claude", config.DefaultLeadStartTimeout, log)
 }
 
 // WithAdapters returns a Launcher that starts each session through the adapter of its harness.
 // fallback names the adapter of a spec with no harness, such as the lead. A harness with no adapter fails to start.
+// A started lead counts as failed when it gives no proof of its start within leadWait.
 // CONTRACT: callers take an interface, so WithAdapters returns it.
-func WithAdapters(m mux.Mux, adapters map[string]provider.Provider, fallback string, log io.Writer) Launcher {
-	return launcher{Mux: m, adapters: adapters, fallback: fallback, log: log, trustTold: new(atomic.Bool)}
+func WithAdapters(m mux.Mux, adapters map[string]provider.Provider, fallback string, leadWait time.Duration, log io.Writer) Launcher {
+	return launcher{Mux: m, adapters: adapters, fallback: fallback, leadWait: leadWait, log: log, trustTold: new(atomic.Bool)}
 }
+
+// LeadStartError reports a lead start that gave no proof that the lead runs. Why says what went wrong.
+type LeadStartError struct{ Why string }
+
+func (e *LeadStartError) Error() string { return "the lead did not start: " + e.Why }
 
 // UnknownHarnessError reports a session harness that the launcher has no adapter for.
 type UnknownHarnessError struct{ Harness string }
@@ -119,40 +131,102 @@ func (l launcher) resume(spec engine.SessionSpec) error {
 	if err := l.begin(spec); err != nil {
 		return err
 	}
-	time.Sleep(resumeGrace)
+	time.Sleep(workerResumeGrace)
 	alive, err := l.Alive(spec.Name)
 	if err != nil {
 		return err
 	}
 	if !alive {
-		return &ResumeError{Name: spec.Name, Why: fmt.Sprintf("the session ended within %s", resumeGrace)}
+		return &ResumeError{Name: spec.Name, Why: fmt.Sprintf("the session ended within %s", workerResumeGrace)}
 	}
 	return nil
 }
 
 // StartLead starts the lead and resumes its last conversation when the provider can.
-// When the resumed session ends within the grace time, it starts a new conversation instead.
+// It returns only after the provider proves the start, or with an error, such as a *LeadStartError.
+// When a resume gives no proof, it logs why and starts a new conversation once.
 func (l launcher) StartLead(spec engine.SessionSpec) (bool, error) {
 	p, err := l.adapter(spec.Harness)
 	if err != nil {
 		return false, err
 	}
-	if spec.Fresh || !p.Resumes(spec) {
-		return false, l.begin(spec)
+	resumed := !spec.Fresh && p.Resumes(spec)
+	retry, err := l.tryLead(p, spec)
+	if err == nil || !resumed || !retry {
+		return resumed && err == nil, err
+	}
+	l.logf("the resume of %s failed, so sfy starts a new conversation: %v", spec.Name, err)
+	spec.Fresh = true
+	_, err = l.tryLead(p, spec)
+	return false, err
+}
+
+// tryLead stops what remains of the lead, starts it once and waits for the proof of the start.
+// It reports retry when the start gave no proof and its session is gone, so another start cannot meet the old one.
+func (l launcher) tryLead(p provider.Provider, spec engine.SessionSpec) (retry bool, err error) {
+	if err := l.stopRemains(spec.Name); err != nil {
+		return false, err
 	}
 	if err := l.begin(spec); err != nil {
 		return false, err
 	}
-	time.Sleep(resumeGrace)
-	alive, err := l.Alive(spec.Name)
-	if err != nil {
-		return false, err
+	failed := l.confirmLead(p, spec.Name)
+	if failed == nil {
+		return false, nil
+	}
+	if err := l.stopRemains(spec.Name); err != nil {
+		return false, errors.Join(failed, err)
+	}
+	return true, failed
+}
+
+// stopRemains stops the session of name. It ignores a failed stop only when the session is then gone.
+func (l launcher) stopRemains(name string) error {
+	err := l.Stop(name)
+	if err == nil {
+		return nil
+	}
+	alive, aerr := l.Alive(name)
+	if aerr != nil {
+		return errors.Join(err, aerr)
 	}
 	if alive {
-		return true, nil
+		return err
 	}
-	spec.Fresh = true
-	return false, l.begin(spec)
+	return nil
+}
+
+// confirmLead checks the started lead every leadPoll until the provider proves the start while the session lives.
+// It fails after two gone answers in a row, because one answer can be wrong while a terminal starts.
+// It also fails at leadWait, and then names the error of the last check when that check failed.
+func (l launcher) confirmLead(p provider.Provider, name string) *LeadStartError {
+	deadline := time.Now().Add(l.leadWait)
+	goneInARow := 0
+	for {
+		ready := p.Ready(name)
+		alive, err := l.Alive(name)
+		switch {
+		case err != nil:
+			goneInARow = 0
+		case alive && ready:
+			return nil
+		case alive:
+			goneInARow = 0
+		default:
+			goneInARow++
+		}
+		if goneInARow == 2 {
+			return &LeadStartError{Why: "its session ended before its SessionStart hook ran"}
+		}
+		if !time.Now().Before(deadline) {
+			why := fmt.Sprintf("its SessionStart hook did not run within %s", l.leadWait)
+			if err != nil {
+				why += ": " + err.Error()
+			}
+			return &LeadStartError{Why: why}
+		}
+		time.Sleep(leadPoll)
+	}
 }
 
 // LeadCommand returns the provider's argv for the lead and whether it resumes the last conversation.
