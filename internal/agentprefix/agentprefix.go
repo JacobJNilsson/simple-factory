@@ -48,19 +48,23 @@ const maxOutput = 1024
 
 // Probe runs a shell behind the prefix that prints its own process id, and checks that it is the id that sfy started.
 // It returns nil for the empty prefix, and a *engine.PreflightError with CausePrefixFailed otherwise when the prefix does not work.
+// When ctx ends, it returns the error of ctx, because a stopped sfy says nothing about the prefix.
 func (p Prefix) Probe(ctx context.Context) error {
 	if len(p.argv) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	limited, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, p.argv[0], append(slices.Clone(p.argv[1:]), "/bin/sh", "-c", "echo $$")...)
+	cmd := exec.CommandContext(limited, p.argv[0], append(slices.Clone(p.argv[1:]), "/bin/sh", "-c", "echo $$")...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// A prefix that forks may leave a child that holds the output open, so Wait stops reading after this delay.
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(limited.Err(), context.DeadlineExceeded) {
 		err = fmt.Errorf("no answer within %s", probeTimeout)
 	}
 	if err != nil {

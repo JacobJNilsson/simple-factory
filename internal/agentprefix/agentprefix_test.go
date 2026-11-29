@@ -56,21 +56,17 @@ func script(t *testing.T, body string) string {
 }
 
 func TestProbeFailsForABrokenPrefix(t *testing.T) {
-	stopped, cancel := context.WithCancel(context.Background())
-	cancel()
 	for _, c := range []struct {
 		name    string
 		program string
-		ctx     context.Context
 		// wantText is a part of the error's text.
 		wantText string
 	}{
-		{"missing program", filepath.Join(t.TempDir(), "missing"), context.Background(), "agent_prefix cannot run a command"},
-		{"failing program", script(t, "echo no bus here >&2\nexit 1"), context.Background(), "no bus here"},
-		{"forking program", script(t, "\"$@\"\nexit 0"), context.Background(), "did not keep the process id"},
-		{"stopped context", "/usr/bin/env", stopped, "context canceled"},
+		{"missing program", filepath.Join(t.TempDir(), "missing"), "agent_prefix cannot run a command"},
+		{"failing program", script(t, "echo no bus here >&2\nexit 1"), "no bus here"},
+		{"forking program", script(t, "\"$@\"\nexit 0"), "did not keep the process id"},
 	} {
-		err := agentprefix.New([]string{c.program}, "/home/u").Probe(c.ctx)
+		err := agentprefix.New([]string{c.program}, "/home/u").Probe(context.Background())
 
 		var bad *engine.PreflightError
 		if !errors.As(err, &bad) || bad.Cause != engine.CausePrefixFailed {
@@ -80,5 +76,18 @@ func TestProbeFailsForABrokenPrefix(t *testing.T) {
 		if !strings.Contains(bad.Msg, c.wantText) {
 			t.Errorf("%s: message %q, want it to hold %q", c.name, bad.Msg, c.wantText)
 		}
+	}
+}
+
+// A stopped sfy is not a broken prefix, so its error must not escalate a task.
+func TestProbeReturnsTheErrorOfAStoppedContext(t *testing.T) {
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := agentprefix.New([]string{"/usr/bin/env"}, "/home/u").Probe(stopped)
+
+	var bad *engine.PreflightError
+	if !errors.Is(err, context.Canceled) || errors.As(err, &bad) {
+		t.Fatalf("got %v, want context.Canceled and no PreflightError", err)
 	}
 }

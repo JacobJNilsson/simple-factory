@@ -349,7 +349,7 @@ queue_wait_note = "30m"
 
 ## Run agents behind a prefix
 
-`agent_prefix` in `~/.sfy/config.toml` puts a list of words in front of each worker's and reviewer's command. The lead and the sfy process never run behind it. Use it to start agents in a resource group or at a lower priority. This example starts each agent in the systemd user slice `agents.slice`:
+`agent_prefix` in `~/.sfy/config.toml` puts a list of words in front of each worker's and reviewer's command, and in front of each task check. The lead and the sfy process never run behind it. Use it to start agents in a resource group or at a lower priority. This example starts each agent in the systemd user slice `agents.slice`:
 
 ```toml
 agent_prefix = ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--no-ask-password", "--expand-environment=no", "--description=sfy agent", "--slice=agents.slice", "--"]
@@ -368,6 +368,8 @@ A leading `~/` in the first word means your home folder. The default is an empty
 A task may have a `## Check` section with one command line. When the worker reports done, sfy runs that command in the task's workspace. A pass starts the review. A failure goes back to the worker as a message, with the command, the error and the last 8 KiB of the output, and no reviewer starts. A failed check counts as a review round.
 
 The command runs in a sandbox with the worker's `allow_write` and `deny_read` lists. It uses `bwrap` on Linux and `sandbox-exec` on macOS, and it leaves the network open. A check that needs another write path, such as a build cache, needs that path in `allow_write`.
+
+With `agent_prefix` set, the check runs behind the prefix, and the prefix runs outside the sandbox. The order is `<agent_prefix> <sandbox> sh -c <command>`. sfy probes the prefix first, as before an agent's start. A shell agent command runs behind the prefix only when its `run` entry holds `{task_check}`, so the gate of the next section never does. When the probe fails, the check does not run and counts no round. The task moves to `escalated` at its worker, and the lead and the operator get the error. After the fix, `sfy task resume <id>` lets the worker run `sfy report done` again.
 
 `check_timeout` in `~/.sfy/config.toml` sets how long a check may run. The value is a Go duration. The default is `20m`. It is a global setting, so a per-repo file refuses it.
 
