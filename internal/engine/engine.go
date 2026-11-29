@@ -100,7 +100,7 @@ type Clock interface {
 }
 
 // Engine handles commands. The mutex keeps a command's reads and writes together.
-// It is held across Start and Stop, which can be slow, so one command runs at a time.
+// It is held across slow Start and Stop calls, so one command runs at a time, except while a woken lead starts.
 type Engine struct {
 	st  store.Store
 	l   Launcher
@@ -151,6 +151,10 @@ type Engine struct {
 	wakeCapTold map[string]bool
 	// leadSpec returns the spec of a lead wake. Without it, the lead never wakes.
 	leadSpec func() (SessionSpec, error)
+	// background runs a launcher call outside the lock, so a slow lead start blocks no command or tick.
+	background func(func())
+	// leadStarting is true from a lead wake until its start returns, so no second wake starts a second lead.
+	leadStarting bool
 }
 
 // SetLeadSpec sets how the engine builds the spec of a lead wake. Without it, the lead never wakes.
@@ -158,6 +162,13 @@ func (e *Engine) SetLeadSpec(f func() (SessionSpec, error)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.leadSpec = f
+}
+
+// SetBackground sets how the engine runs a launcher call outside its lock. New runs each call in a new goroutine.
+func (e *Engine) SetBackground(run func(func())) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.background = run
 }
 
 // SetLog makes the engine write one line to w for each note it types, for each unread agent it skips as not alive,
@@ -243,7 +254,8 @@ func (e *Engine) logf(format string, args ...any) {
 // ch gives notes to sessions without typing. A nil ch means that every note is typed.
 func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg config.Config, c Clock) *Engine {
 	e := &Engine{st: st, l: l, w: w, cfg: cfg, c: c, startFails: map[string]int{}, cleanupRetries: map[string]*cleanupRetry{}, depNoted: map[string]bool{}, slotWait: map[string]time.Time{}, slotNoted: map[string]bool{}, checking: map[string]checkRun{}, proc: process.Default(),
-		wakeDue: map[string]bool{}, wakeTimes: map[string][]time.Time{}, wakeCapTold: map[string]bool{}}
+		wakeDue: map[string]bool{}, wakeTimes: map[string][]time.Time{}, wakeCapTold: map[string]bool{},
+		background: func(f func()) { go f() }}
 	e.sess = &sessions{
 		l: l, cfg: cfg, proc: e.proc, logf: e.logf,
 		taskFile:    func(id string) (string, error) { return e.st.TaskFile(id) },

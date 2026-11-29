@@ -61,9 +61,8 @@ const (
 	cannotTell
 )
 
-// sessions starts, stops and checks agent sessions, and keeps what sfy knows of each one in memory.
-// It is the only code that calls the launcher to start, stop or check a session.
-// It takes no lock, because the engine serializes every call.
+// sessions starts, stops and checks agent sessions, and only it and the engine's lead wake call the launcher for that.
+// It keeps what sfy knows of each session in memory without a lock, because the engine serializes every call except the lead wake's start.
 type sessions struct {
 	l        Launcher
 	cfg      config.Config
@@ -266,18 +265,14 @@ func (s *sessions) resume(t task.Task, agent, note string) error {
 	return s.launch(t, spec)
 }
 
-// resumeLead stops what remains of the lead's session and starts the lead from spec.
-// The launcher resumes the lead's conversation, and starts a new one when the resume ends at once.
-func (s *sessions) resumeLead(spec SessionSpec) error {
-	if err := s.stop(spec.Name); err != nil {
+// resetLead stops what remains of the lead's session and resets what sfy knows of it, before the engine starts the lead.
+// The reset comes before the start, because hook events that arrive during the start belong to the new session.
+func (s *sessions) resetLead(name string) error {
+	if err := s.stop(name); err != nil {
 		return err
 	}
-	// A start that fails may still leave a session, so the clear comes first.
-	delete(s.gone, spec.Name)
-	if err := s.l.Start(spec); err != nil {
-		return err
-	}
-	s.forget(spec.Name)
+	delete(s.gone, name)
+	s.forget(name)
 	return nil
 }
 

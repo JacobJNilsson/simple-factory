@@ -61,10 +61,13 @@ func (e *Engine) wakeSessions() error {
 	return errors.Join(errs...)
 }
 
-// canWake reports whether sfy may wake the named session now.
-// The session's task must still need it, its alive check must answer gone, it must have an unread message, and the cap must allow one more wake.
+// canWake reports whether the task still needs the session, its alive check answers gone, it has an unread message, and the cap allows a wake.
 // The error comes from the inbox or from the note that tells the lead about the cap.
 func (e *Engine) canWake(name string) (bool, error) {
+	// A lead whose start has not returned yet may still come up, so a second wake would start a second lead.
+	if name == protocol.Lead && e.leadStarting {
+		return false, nil
+	}
 	if e.down.Load() || !e.wakes(name) || e.live(name) != nil || !e.needsReviewer(name) {
 		return false, nil
 	}
@@ -136,14 +139,34 @@ func (e *Engine) wakeOne(name string) error {
 	return nil
 }
 
-// wakeLead resumes the lead's conversation and tells the operator through the notify template.
-// A failure stores no message, because no session can hear it. A failed notify goes to the log only.
+// wakeLead resumes the lead's conversation, and the launcher may take long to start it.
+// So wakeLead prepares the start under the lock and runs the launcher's start in the background.
 func (e *Engine) wakeLead() {
-	text := leadWokeNote
 	spec, err := e.leadSpec()
 	if err == nil {
-		err = e.sess.resumeLead(spec)
+		err = e.sess.resetLead(spec.Name)
 	}
+	if err != nil {
+		e.leadStarted(err)
+		return
+	}
+	e.leadStarting = true
+	l := e.l
+	e.background(func() { e.leadWoke(l.Start(spec)) })
+}
+
+// leadWoke takes the lock and records the result of a lead start that ran in the background.
+func (e *Engine) leadWoke(err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.leadStarted(err)
+}
+
+// leadStarted records the result of a lead wake under the lock and tells the operator through the notify template.
+// A failure stores no message, because no session can hear it. A failed notify goes to the log only.
+func (e *Engine) leadStarted(err error) {
+	e.leadStarting = false
+	text := leadWokeNote
 	if err != nil {
 		e.logf("could not wake lead: %v", err)
 		text = "sfy could not wake the lead: " + err.Error()
