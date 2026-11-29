@@ -252,6 +252,10 @@ func (e *Engine) needsNewWorker(t task.Task, first process.Position, target proc
 func (e *Engine) restartAt(t task.Task, at, first process.Position, target process.Target, f failure) error {
 	if target.Round {
 		t.CountRound()
+		// A shell agent first in the target list saves no task, so the count must reach the store here.
+		if err := e.save(t); err != nil {
+			return err
+		}
 	}
 	if t.Round >= e.proc.MaxRounds(at.List, e.cfg.ReviewRounds) {
 		t.FailReview()
