@@ -24,7 +24,9 @@ func (s State) Active() bool {
 
 // HoldsSlot reports whether the task counts toward max_workers and max_workers_machine.
 // State.Active decides everything else about an active task.
-func (t Task) HoldsSlot() bool { return t.State.Active() && t.SlotWait.IsZero() }
+func (t Task) HoldsSlot() bool {
+	return t.State.Active() && t.SlotWait.IsZero() && !t.Blocked.Worker
+}
 
 // Queue moves a new task to queued.
 func (t *Task) Queue() { t.State = Queued }

@@ -41,7 +41,7 @@ func TestABlockedReportStaysUntilItsAnswer(t *testing.T) {
 		want task.Block
 	}{
 		{"a worker's block", env.working, "worker-t1", nil,
-			task.Block{Agent: "worker-t1", Text: "Which branch?", Since: asked}},
+			task.Block{Agent: "worker-t1", Text: "Which branch?", Since: asked, Worker: true}},
 		{"a reviewer's block", env.firstReview, "review-t1-1", nil,
 			task.Block{Agent: "review-t1-1", Text: "Which branch?", Since: asked}},
 		{"a repeat replaces the text and keeps the time", env.working, "worker-t1",
@@ -49,7 +49,7 @@ func TestABlockedReportStaysUntilItsAnswer(t *testing.T) {
 				v.clock.now = v.clock.now.Add(time.Minute)
 				return v.run("worker-t1", "t1", "report blocked", "Which tag?")
 			},
-			task.Block{Agent: "worker-t1", Text: "Which tag?", Since: asked}},
+			task.Block{Agent: "worker-t1", Text: "Which tag?", Since: asked, Worker: true}},
 		{"a block by another agent starts a new time", env.staleBlock, "review-t1-1", nil,
 			task.Block{Agent: "review-t1-1", Text: "Which branch?", Since: asked}},
 		{"a later report clears it", env.working, "worker-t1",

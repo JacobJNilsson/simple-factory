@@ -123,29 +123,19 @@ func (e *Engine) noteSlotWaits(tasks, waiters []task.Task, started map[string]bo
 	return errors.Join(errs...)
 }
 
-// slotHolder is an active task that holds a slot while it waits.
+// slotHolder is an active task that holds a slot while it waits for its worker to push.
 type slotHolder struct {
-	id string
-	// pushing is true for a task that waits for its worker to push, and false for a worker that reported blocked.
-	pushing bool
-	since   time.Time
+	id    string
+	since time.Time
 }
 
-// waitingTasks returns the active tasks that hold a slot while they wait for a push or for an answer to a blocked worker.
+// waitingTasks returns the active tasks that hold a slot while they wait for a push.
 // A push wait counts from the task's last save, which askPush makes. An edit of the task by the lead starts the count again.
 func (e *Engine) waitingTasks(tasks []task.Task) []slotHolder {
 	var out []slotHolder
 	for _, t := range tasks {
-		if !t.HoldsSlot() {
-			continue
-		}
-		if t.State == task.Review && t.Pushing {
-			out = append(out, slotHolder{id: t.ID, pushing: true, since: t.Updated})
-			continue
-		}
-		// Only a blocked worker counts, because a reviewer holds no slot of its own.
-		if t.Blocked.Agent != "" && t.Blocked.Agent == e.workerOf(t) {
-			out = append(out, slotHolder{id: t.ID, since: t.Blocked.Since})
+		if t.HoldsSlot() && t.State == task.Review && t.Pushing {
+			out = append(out, slotHolder{id: t.ID, since: t.Updated})
 		}
 	}
 	return out
@@ -166,11 +156,7 @@ func (e *Engine) slotWaitNote(queued string, waited time.Duration, machine *mach
 		return strings.Join(parts, " ")
 	}
 	for _, h := range holders {
-		if h.pushing {
-			parts = append(parts, fmt.Sprintf("Task %s holds a slot and has waited %s for its worker to push.", h.id, minutes(now.Sub(h.since))))
-		} else {
-			parts = append(parts, fmt.Sprintf("Task %s holds a slot and has waited %s since its worker reported blocked.", h.id, minutes(now.Sub(h.since))))
-		}
+		parts = append(parts, fmt.Sprintf("Task %s holds a slot and has waited %s for its worker to push.", h.id, minutes(now.Sub(h.since))))
 	}
 	parts = append(parts, "Answer, escalate or cancel one of these tasks to free a slot.")
 	return strings.Join(parts, " ")

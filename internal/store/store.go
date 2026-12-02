@@ -116,6 +116,8 @@ type blockFile struct {
 	Agent string    `json:"agent"`
 	Text  string    `json:"text"`
 	Since time.Time `json:"since"`
+	// Worker is absent in a file from an older sfy, so its blocked worker keeps its slot.
+	Worker bool `json:"worker,omitempty"`
 }
 
 // blockOf returns the block that state.json holds for a task, or nil when no agent waits.
@@ -123,7 +125,7 @@ func blockOf(t task.Task) *blockFile {
 	if t.Blocked == (task.Block{}) {
 		return nil
 	}
-	return &blockFile{Agent: t.Blocked.Agent, Text: t.Blocked.Text, Since: t.Blocked.Since}
+	return &blockFile{Agent: t.Blocked.Agent, Text: t.Blocked.Text, Since: t.Blocked.Since, Worker: t.Blocked.Worker}
 }
 
 // slotWaitOf returns the slot wait that state.json holds for a task, or nil when the task waits for no slot.
@@ -364,7 +366,7 @@ func (st stateFile) apply(t *task.Task) {
 	t.State, t.Before, t.Round, t.Archived, t.Source = st.State, st.Before, st.Round, st.Archived, protocol.AgentName(st.Source)
 	t.SourceID, t.Reason, t.Note, t.Pushed = st.SourceID, st.Reason, st.Note, st.Pushed
 	if st.Blocked != nil {
-		t.Blocked = task.Block{Agent: st.Blocked.Agent, Text: st.Blocked.Text, Since: st.Blocked.Since}
+		t.Blocked = task.Block{Agent: st.Blocked.Agent, Text: st.Blocked.Text, Since: st.Blocked.Since, Worker: st.Blocked.Worker}
 	}
 	if st.SlotWait != nil {
 		t.SlotWait = *st.SlotWait

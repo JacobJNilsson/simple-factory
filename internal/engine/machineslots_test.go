@@ -155,7 +155,7 @@ func TestABusyLockStartsNothingAndKeepsTheWaitTime(t *testing.T) {
 	v := newEnv(t)
 	m := &fakeMachineSlots{others: map[string]int{"web": 1}}
 	log := v.withMachine(2, 2, m)
-	v.blockedFirst(t)
+	v.pushingFirst(t)
 
 	m.busy = true
 	v.after(t, 5*time.Minute)

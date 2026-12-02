@@ -500,31 +500,33 @@ func (e *Engine) noteCommand(req protocol.Request) {
 		s := e.sess.agent(req.Caller.Agent)
 		s.reported, s.reminders, s.waitNoted = true, 0, false
 	}
-	id, agent := e.answered(req)
-	if err := e.clearBlock(id, agent); err != nil {
+	id, agent, answer := e.answered(req)
+	if err := e.clearBlock(id, agent, answer); err != nil {
 		e.logf("block of task %s not cleared: %v", id, err)
 	}
 }
 
-// answered returns the task and the agent whose blocked report a successful command answers. Both are empty for a command that answers none.
+// answered returns the task and the agent whose blocked report a successful command ends. Both are empty for a command that ends none.
+// answer is true when the lead or the operator answered the agent, and false when the agent reported again by itself.
 // A successful send or task feedback always has its first argument.
-func (e *Engine) answered(req protocol.Request) (id, agent string) {
+func (e *Engine) answered(req protocol.Request) (id, agent string, answer bool) {
 	switch {
 	case req.Command == "send" && req.Caller.Agent == protocol.Lead:
 		session, _ := e.sess.parse(req.Args[0])
-		return session.task, req.Args[0]
+		return session.task, req.Args[0], true
 	case req.Command == "task feedback":
 		t, _ := e.st.Task(req.Args[0])
-		return t.ID, t.Blocked.Agent
+		return t.ID, t.Blocked.Agent, true
 	case req.Command != "report blocked" && (strings.HasPrefix(req.Command, "report ") || strings.HasPrefix(req.Command, "verdict ")):
-		return req.Caller.Task, req.Caller.Agent
+		return req.Caller.Task, req.Caller.Agent, false
 	}
-	return "", ""
+	return "", "", false
 }
 
 // clearBlock forgets the blocked report of agent on task id. A block of another agent stays, and an empty id or agent clears nothing.
 // It loads the task again, so it keeps the change of the command that answered the agent.
-func (e *Engine) clearBlock(id, agent string) error {
+// An answer to a blocked worker needs a slot, so answerWorker handles it.
+func (e *Engine) clearBlock(id, agent string, answer bool) error {
 	if id == "" || agent == "" {
 		return nil
 	}
@@ -532,6 +534,27 @@ func (e *Engine) clearBlock(id, agent string) error {
 	if err != nil || t.Blocked.Agent != agent {
 		return err
 	}
+	// A worker that reports again already runs, so it takes its slot back with no admit.
+	freed := answer && t.Blocked.Worker
 	t.Blocked = task.Block{}
-	return e.saveUnstamped(t)
+	if !freed || !t.HoldsSlot() {
+		return e.saveUnstamped(t)
+	}
+	return e.answerWorker(t, agent)
+}
+
+// answerWorker gives a slot to a task whose blocked worker got an answer, saves the task, and tells the worker of the answer.
+// Without a free slot the task records a slot wait, and the answer stays unread until the tick grants the slot.
+func (e *Engine) answerWorker(t task.Task, worker string) error {
+	admitted, err := e.admit(&t)
+	if err != nil {
+		return err
+	}
+	if err := e.saveUnstamped(t); err != nil {
+		return err
+	}
+	if !admitted {
+		return nil
+	}
+	return e.notes.Message(worker, "answer")
 }
