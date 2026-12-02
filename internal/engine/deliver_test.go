@@ -55,7 +55,7 @@ func TestAMessageFromTheOperatorToLeadIsStoredAndDeliveredWithTheOperatorAsSende
 
 	mustOK(t, v.run("", "", "send", "", "lead", "Build", "it."))
 
-	if want := []string{"lead: From operator:\nBuild it."}; !slices.Equal(v.ch.delivered, want) || len(v.l.sent) != 0 {
+	if want := []string{"lead: From operator:\nBuild it.\nEnd of the message from operator."}; !slices.Equal(v.ch.delivered, want) || len(v.l.sent) != 0 {
 		t.Fatalf("delivered %q, typed %q", v.ch.delivered, v.l.sent)
 	}
 	a := v.run("lead", "", "inbox", "")
@@ -76,7 +76,7 @@ func TestSendToTheOldNameReachesTheLeadAndWarns(t *testing.T) {
 	if a.Warning != "sfy: main is now lead. Run: sfy send lead <text>." {
 		t.Errorf("warning %q", a.Warning)
 	}
-	if want := []string{"lead: From operator:\nx"}; !slices.Equal(v.ch.delivered, want) {
+	if want := []string{"lead: From operator:\nx\nEnd of the message from operator."}; !slices.Equal(v.ch.delivered, want) {
 		t.Fatalf("delivered %q, want %q", v.ch.delivered, want)
 	}
 }
