@@ -66,12 +66,16 @@ func (e *Engine) grantSlots(waiters []task.Task, claim *MachineClaim, running in
 }
 
 // goOn gives a slot to a task that waits for one, and sends the new-message notes that the wait held.
-// It reports whether the task took the slot, which a failed save prevents.
+// A task whose waited-on session is gone goes on through a wake of that session instead.
+// It reports whether the task took the slot, which a failed save or a wake that did not work prevents.
 func (e *Engine) goOn(t task.Task) (bool, error) {
 	t.SlotWait = time.Time{}
 	// The push wait note counts from Updated, so the grant keeps it.
 	if err := e.saveUnstamped(t); err != nil {
 		return false, err
+	}
+	if t.Gone != "" {
+		return e.wakeGone(t.Gone)
 	}
 	names := []string{e.workerOf(t)}
 	if e.waitsForVerdict(t) {
@@ -89,6 +93,18 @@ func (e *Engine) goOn(t task.Task) (bool, error) {
 		}
 	}
 	return true, errors.Join(errs...)
+}
+
+// wakeGone wakes the gone session of a task that got a slot, and reports whether the wake worked.
+// A wake that the cap stops or that fails leaves the task without a slot and with Gone set, and the lead hears of it as for any wake.
+func (e *Engine) wakeGone(name string) (bool, error) {
+	if !e.wakes(name) {
+		return false, nil
+	}
+	if ok, err := e.underCap(name); !ok {
+		return false, err
+	}
+	return e.wakeOne(name)
 }
 
 // holdsNotes reports whether sfy holds the new-message notes of a session, because its task waits for a slot.

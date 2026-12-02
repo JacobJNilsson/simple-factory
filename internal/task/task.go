@@ -78,6 +78,8 @@ type Task struct {
 	Blocked Block
 	// SlotWait is when the task asked to go on and found no free slot. It is zero when the task waits for no slot.
 	SlotWait time.Time
+	// Gone is the waited-on session that an alive check found gone. It is empty while that session runs.
+	Gone string
 	// Reason is why the task escalated, as the lead or sfy gave it. It is empty in every state but escalated.
 	Reason string
 	// Pending holds feedback that no worker has read yet. The next worker's first message carries it.

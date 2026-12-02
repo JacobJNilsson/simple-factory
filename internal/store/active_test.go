@@ -47,7 +47,7 @@ func TestActiveListsTheActiveTasksByTheirStateFiles(t *testing.T) {
 	}
 }
 
-// A blocked reviewer keeps the slot of its task, so only the slot wait, the blocked worker and the push wait leave a task out.
+// A blocked reviewer keeps the slot of its task, so only the slot wait, the blocked worker, the push wait and the gone session leave a task out.
 func TestActiveLeavesOutATaskThatHoldsNoSlot(t *testing.T) {
 	dir := t.TempDir()
 	s := store.Files(dir)
@@ -59,7 +59,9 @@ func TestActiveLeavesOutATaskThatHoldsNoSlot(t *testing.T) {
 	blockedReviewer.Blocked = task.Block{Agent: "review-t4-1", Text: "Which branch?", Since: noon}
 	pushing := sample("t5", task.Review)
 	pushing.Pushing = true
-	for _, tk := range []task.Task{waiter, sample("t2", task.Working), blockedWorker, blockedReviewer, pushing} {
+	gone := sample("t6", task.Working)
+	gone.Gone = "worker-t6"
+	for _, tk := range []task.Task{waiter, sample("t2", task.Working), blockedWorker, blockedReviewer, pushing, gone} {
 		if err := s.Create(tk); err != nil {
 			t.Fatal(err)
 		}

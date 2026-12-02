@@ -93,10 +93,12 @@ type stateFile struct {
 	Blocked *blockFile `json:"blocked,omitempty"`
 	// SlotWait is nil when the task's SlotWait field is zero, so the file leaves it out.
 	SlotWait *time.Time `json:"slot_wait,omitempty"`
-	Reason   string     `json:"reason,omitempty"`
-	Dir      string     `json:"dir,omitempty"`
-	Pending  []string   `json:"pending,omitempty"`
-	Reopened bool       `json:"reopened,omitempty"`
+	// Gone is the task's field of the same name.
+	Gone     string   `json:"gone,omitempty"`
+	Reason   string   `json:"reason,omitempty"`
+	Dir      string   `json:"dir,omitempty"`
+	Pending  []string `json:"pending,omitempty"`
+	Reopened bool     `json:"reopened,omitempty"`
 	// Pushing is the task's flag of the same name.
 	Pushing bool `json:"pushing,omitempty"`
 	// Released is the task's flag of the same name.
@@ -324,7 +326,7 @@ func writeTask(dir string, t task.Task) error {
 	at := ownPosition(t)
 	b, err := json.MarshalIndent(stateFile{
 		State: t.State, Before: t.Before, Round: t.Round, Archived: t.Archived, Source: t.Source, SourceID: t.SourceID, Progress: t.Progress,
-		Note: t.Note, Pushed: t.Pushed, Blocked: blockOf(t), SlotWait: slotWaitOf(t), Reason: t.Reason,
+		Note: t.Note, Pushed: t.Pushed, Blocked: blockOf(t), SlotWait: slotWaitOf(t), Gone: t.Gone, Reason: t.Reason,
 		Dir: t.Dir, Pending: t.Pending, Reopened: t.Reopened, Pushing: t.Pushing, Released: t.Released, Branch: t.Branch, Lease: t.Lease, Updated: t.Updated,
 		List: at.List, Agent: at.Agent,
 	}, "", "  ")
@@ -364,7 +366,7 @@ func (f files) Task(id string) (task.Task, error) {
 func (st stateFile) apply(t *task.Task) {
 	// A task that the lead created before the rename has the old name as its source.
 	t.State, t.Before, t.Round, t.Archived, t.Source = st.State, st.Before, st.Round, st.Archived, protocol.AgentName(st.Source)
-	t.SourceID, t.Reason, t.Note, t.Pushed = st.SourceID, st.Reason, st.Note, st.Pushed
+	t.SourceID, t.Reason, t.Note, t.Pushed, t.Gone = st.SourceID, st.Reason, st.Note, st.Pushed, st.Gone
 	if st.Blocked != nil {
 		t.Blocked = task.Block{Agent: st.Blocked.Agent, Text: st.Blocked.Text, Since: st.Blocked.Since, Worker: st.Blocked.Worker}
 	}

@@ -103,6 +103,26 @@ func TestABlockAndAReasonSurviveASaveAndLoad(t *testing.T) {
 	}
 }
 
+func TestAGoneSessionSurvivesASaveAndLoadAsGone(t *testing.T) {
+	home := t.TempDir()
+	s := store.Files(home)
+	in := sample("t1", task.Working)
+	in.Gone = "worker-t1"
+	if err := s.Create(in); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.Task("t1")
+
+	if err != nil || !reflect.DeepEqual(got, in) {
+		t.Fatalf("got %+v, %v, want %+v", got, err, in)
+	}
+	raw, err := os.ReadFile(filepath.Join(home, "tasks", "t1", "state.json"))
+	if err != nil || !strings.Contains(string(raw), `"gone": "worker-t1"`) {
+		t.Fatalf("state.json %s, %v", raw, err)
+	}
+}
+
 func TestAStateFileWithoutABlockOrAReasonLoads(t *testing.T) {
 	home := t.TempDir()
 	s := store.Files(home)

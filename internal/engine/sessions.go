@@ -132,26 +132,26 @@ func (s *sessions) probe(name string) liveness {
 // probeGone is probe for a caller that needs to know only whether the session is gone.
 func (s *sessions) probeGone(name string) bool { return s.probe(name) == sessionGone }
 
-// watch probes a session and reports a change that the lead has not heard of.
+// watch probes a session, returns the answer of the check, and reports a change that the lead has not heard of.
 // A session that is gone is told once, until it runs again. A failed check is told once after aliveErrTicks in a row, and then err holds its error.
-func (s *sessions) watch(name string) (ev sessionEvent, err error) {
-	l := s.probe(name)
+func (s *sessions) watch(name string) (l liveness, ev sessionEvent, err error) {
+	l = s.probe(name)
 	st := &s.agent(name).probe
 	switch l {
 	case sessionUnknown:
 		if st.errs >= aliveErrTicks && !st.errTold {
 			st.errTold = true
-			return cannotTell, st.lastErr
+			return l, cannotTell, st.lastErr
 		}
 	case sessionRuns:
 		st.goneTold = false
 	case sessionGone:
 		if !st.goneTold {
 			st.goneTold = true
-			return becameGone, nil
+			return l, becameGone, nil
 		}
 	}
-	return nothingNew, nil
+	return l, nothingNew, nil
 }
 
 // startList returns the name of the list that a task starts in: its List section, or the start list of the process.
@@ -323,6 +323,7 @@ func (s *sessions) end(name string) error {
 
 // checkWorkers tells the lead once when a worker or a reviewer session is gone, and again only after it runs again.
 // sfy does not start a new session for one that died. The lead decides what to do, and a message may wake the session.
+// A task whose waited-on session is gone frees its slot until the session runs again.
 func (e *Engine) checkWorkers() error {
 	tasks, err := e.st.Tasks()
 	if err != nil {
@@ -330,15 +331,62 @@ func (e *Engine) checkWorkers() error {
 	}
 	var errs []error
 	for _, t := range tasks {
-		if !t.State.Active() {
-			continue
-		}
-		errs = append(errs, e.watchSession(t, e.workerOf(t), "worker"))
-		if e.waitsForVerdict(t) {
-			errs = append(errs, e.watchSession(t, e.reviewerOf(t), "reviewer"))
+		if t.State.Active() {
+			errs = append(errs, e.checkTask(t))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// checkTask watches the worker of an active task, and its reviewer while it waits for a verdict. It then records whether the waited-on session is gone.
+func (e *Engine) checkTask(t task.Task) error {
+	live := map[string]liveness{}
+	var errs []error
+	watch := func(name, role string) {
+		l, err := e.watchSession(t, name, role)
+		live[name] = l
+		errs = append(errs, err)
+	}
+	watch(e.workerOf(t), "worker")
+	if e.waitsForVerdict(t) {
+		watch(e.reviewerOf(t), "reviewer")
+	}
+	return errors.Join(append(errs, e.recordGone(t, live))...)
+}
+
+// recordGone saves the waited-on session in t.Gone when its alive check answered gone.
+// It clears Gone when Gone names another session than the waited-on one, or when that session runs again. A failed check keeps Gone.
+// A session that runs again by itself takes its slot back with no admit, because its agent already runs.
+func (e *Engine) recordGone(t task.Task, live map[string]liveness) error {
+	waited := e.waitedOn(t)
+	l, checked := live[waited]
+	gone := t.Gone
+	switch {
+	case checked && l == sessionGone:
+		gone = waited
+	case t.Gone != waited || (checked && l == sessionRuns):
+		gone = ""
+	}
+	if gone == t.Gone {
+		return nil
+	}
+	t.Gone = gone
+	// The push wait note counts from Updated, so the change keeps it.
+	return e.saveUnstamped(t)
+}
+
+// waitedOn returns the session whose work the task waits for, or "" when it waits for none.
+// That is the worker in working and feedback and during a push wait, and the reviewer of the current round while the task waits for its verdict.
+func (e *Engine) waitedOn(t task.Task) string {
+	switch {
+	case t.State == task.Working, t.State == task.Feedback:
+		return e.workerOf(t)
+	case t.State == task.Review && t.Pushing:
+		return e.workerOf(t)
+	case e.waitsForVerdict(t):
+		return e.reviewerOf(t)
+	}
+	return ""
 }
 
 // waitsForVerdict reports whether a task in review waits for the verdict of a running reviewer session.
@@ -354,18 +402,18 @@ func (e *Engine) waitsForVerdict(t task.Task) bool {
 	return a.Harness == process.Claude && a.Ends == process.EndsVerdict
 }
 
-// watchSession runs the alive check of a session and tells the lead what is new. The role is "worker" or "reviewer".
-func (e *Engine) watchSession(t task.Task, name, role string) error {
-	ev, err := e.sess.watch(name)
+// watchSession runs the alive check of a session, tells the lead what is new, and returns the answer of the check. The role is "worker" or "reviewer".
+func (e *Engine) watchSession(t task.Task, name, role string) (liveness, error) {
+	l, ev, err := e.sess.watch(name)
 	switch ev {
 	case cannotTell:
-		return e.message("lead", "sfy", fmt.Sprintf("sfy cannot tell whether %s runs: %v", name, err))
+		return l, e.message("lead", "sfy", fmt.Sprintf("sfy cannot tell whether %s runs: %v", name, err))
 	case becameGone:
 		note := fmt.Sprintf("The %s of task %s is gone. Its session no longer runs.", role, t.ID)
 		if e.wakes(name) {
 			note += " sfy wakes it when a message arrives for it."
 		}
-		return e.message("lead", "sfy", note)
+		return l, e.message("lead", "sfy", note)
 	}
-	return nil
+	return l, nil
 }

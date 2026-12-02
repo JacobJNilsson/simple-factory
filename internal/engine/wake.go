@@ -55,14 +55,15 @@ func (e *Engine) wakeSessions() error {
 			errs = append(errs, err)
 		}
 		if ok {
-			errs = append(errs, e.wakeOne(name))
+			_, err := e.wakeOne(name)
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// canWake reports whether the task still needs the session, its alive check answers gone, it has an unread message, and the cap allows a wake.
-// The error comes from the inbox or from the note that tells the lead about the cap.
+// canWake reports whether the task still needs the session, its alive check answers gone, it has an unread message, the cap allows a wake,
+// and the task has a slot. The error comes from the inbox, from the note that tells the lead about the cap, or from the slot check.
 func (e *Engine) canWake(name string) (bool, error) {
 	// A lead whose start has not returned yet may still come up, so a second wake would start a second lead.
 	if name == protocol.Lead && e.leadStarting {
@@ -78,7 +79,28 @@ func (e *Engine) canWake(name string) (bool, error) {
 	if err != nil || len(unread) == 0 {
 		return false, err
 	}
-	return e.underCap(name)
+	if ok, err := e.underCap(name); !ok {
+		return false, err
+	}
+	return e.admitGone(name)
+}
+
+// admitGone reports whether a session may wake under the slot caps. The gone waited-on session of a task needs a free slot, as a resume does.
+// Without one, the task saves a slot wait, and the message stays unread until the tick grants the slot. Every other session may wake.
+func (e *Engine) admitGone(name string) (bool, error) {
+	id, ok := e.sess.parse(name)
+	if !ok {
+		return true, nil
+	}
+	t, err := e.st.Task(id.task)
+	if err != nil || t.Gone != name {
+		return err == nil, err
+	}
+	admitted, err := e.admit(&t)
+	if err != nil || admitted {
+		return admitted, err
+	}
+	return false, e.saveUnstamped(t)
 }
 
 // taskNeeds reports whether the session's task still runs it and may go on now.
@@ -122,13 +144,14 @@ func (e *Engine) underCap(name string) (bool, error) {
 		"sfy woke %s %d times in the last hour, so it wakes it no more before %s. Its messages wait in its inbox.", name, len(times), until))
 }
 
-// wakeOne resumes the recorded conversation of a session, and counts the wake toward the cap.
+// wakeOne resumes the recorded conversation of a session, counts the wake toward the cap, and reports whether the wake worked.
+// A wake of the task's gone session clears Gone, so the task holds its slot again.
 // A failed wake of a worker or a reviewer leaves the message unread and the task as it is, and tells the lead.
-func (e *Engine) wakeOne(name string) error {
+func (e *Engine) wakeOne(name string) (bool, error) {
 	e.wakeTimes[name] = append(e.wakeTimes[name], e.c.Now())
 	if name == protocol.Lead {
 		e.wakeLead()
-		return nil
+		return true, nil
 	}
 	id, _ := e.sess.parse(name)
 	t, err := e.st.Task(id.task)
@@ -137,12 +160,16 @@ func (e *Engine) wakeOne(name string) error {
 	}
 	if err != nil {
 		e.logf("could not wake %s: %v", name, err)
-		return e.message("lead", "sfy", fmt.Sprintf(
+		return false, e.message("lead", "sfy", fmt.Sprintf(
 			"sfy could not wake %s: %v. Its messages wait in its inbox. Run sfy task feedback %s <text> to start a new worker, or sfy task cancel %s.",
 			name, err, id.task, id.task))
 	}
 	e.logf("woke %s: a message waits", name)
-	return nil
+	if t.Gone != name {
+		return true, nil
+	}
+	t.Gone = ""
+	return true, e.saveUnstamped(t)
 }
 
 // wakeLead resumes the lead's conversation, and the launcher may take long to start it.

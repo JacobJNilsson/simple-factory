@@ -93,6 +93,67 @@ func TestATaskThatWaitsForAPushReportsNoGoneReviewer(t *testing.T) {
 	}
 }
 
+func TestAGoneWorkerFreesItsSlot(t *testing.T) {
+	v := newEnv(t)
+	v.oneSlot(0)
+	v.create(t, 1, 1, task.Working)
+	v.create(t, 2, 1, task.Queued)
+	v.l.dead = map[string]bool{"worker-t1": true}
+
+	v.tick(t)
+	v.tick(t)
+
+	if got := v.state(t, "t1").Gone; got != "worker-t1" {
+		t.Errorf("t1 has Gone %q, want worker-t1", got)
+	}
+	if got := v.state(t, "t2").State; got != task.Working {
+		t.Errorf("t2 is %s, want working", got)
+	}
+}
+
+func TestAGoneWorkerThatRunsAgainClearsGone(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 1)
+	v.l.dead = map[string]bool{"worker-t1": true}
+	v.tick(t)
+
+	v.l.dead = nil
+	v.tick(t)
+
+	if got := v.state(t, "t1").Gone; got != "" {
+		t.Errorf("t1 has Gone %q, want none", got)
+	}
+}
+
+// A task in review waits for its reviewer, so only a gone reviewer frees the slot for the queued t2.
+func TestInReviewOnlyAGoneReviewerFreesTheSlot(t *testing.T) {
+	for _, tc := range []struct {
+		dead, wantGone string
+		wantT2         task.State
+	}{
+		{dead: "review-t1-1", wantGone: "review-t1-1", wantT2: task.Working},
+		{dead: "worker-t1", wantGone: "", wantT2: task.Queued},
+	} {
+		t.Run(tc.dead, func(t *testing.T) {
+			v := newEnv(t)
+			v.oneSlot(0)
+			v.firstReview(t)
+			v.create(t, 2, 1, task.Queued)
+			v.l.dead = map[string]bool{tc.dead: true}
+
+			v.tick(t)
+			v.tick(t)
+
+			if got := v.state(t, "t1").Gone; got != tc.wantGone {
+				t.Errorf("t1 has Gone %q, want %q", got, tc.wantGone)
+			}
+			if got := v.state(t, "t2").State; got != tc.wantT2 {
+				t.Errorf("t2 is %s, want %s", got, tc.wantT2)
+			}
+		})
+	}
+}
+
 func TestTheLeadHearsThatSfyCannotTellWhetherAReviewerRuns(t *testing.T) {
 	v := newEnv(t)
 	v.firstReview(t)
