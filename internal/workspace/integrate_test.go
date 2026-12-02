@@ -183,38 +183,90 @@ func TestIntegrateStopsOnAConflictAndLeavesBothBranchesAsTheyWere(t *testing.T) 
 	}
 }
 
-func TestIntegratePushesTheDefaultBranchWhenTheRepoHasARemote(t *testing.T) {
-	ws, tk, dir := newWorktree(t, "t1")
-	repo := tk.Repo
-	remote := t.TempDir()
-	git(t, remote, "init", "--bare")
+// withOrigin gives repo a new bare remote as origin, pushes the default branch there, and returns the remote and the branch.
+func withOrigin(t *testing.T, repo string) (remote, base string) {
+	t.Helper()
+	remote = bareRemote(t)
 	git(t, repo, "remote", "add", "origin", remote)
-	branch := git(t, repo, "rev-parse", "--abbrev-ref", "HEAD")
-	git(t, repo, "push", "origin", branch)
+	base = git(t, repo, "rev-parse", "--abbrev-ref", "HEAD")
+	git(t, repo, "push", "-q", "origin", base)
+	return remote, base
+}
+
+func TestIntegratePushesTheNewShaToTheRecordedURLWhateverOriginSays(t *testing.T) {
+	ws, tk, dir := newWorktree(t, "t1")
+	remote, base := withOrigin(t, tk.Repo)
+	tk.PushURL = remote
+	other := bareRemote(t)
+	git(t, tk.Repo, "remote", "set-url", "--push", "origin", other)
 	commitFile(t, dir, "task.txt", "from the task")
 
 	if err := ws.Integrate(tk); err != nil {
 		t.Fatal(err)
 	}
 
-	if got, want := git(t, remote, "rev-parse", branch), git(t, repo, "rev-parse", "HEAD"); got != want {
-		t.Errorf("remote has %s, want %s", got, want)
+	if got, want := git(t, remote, "rev-parse", base), git(t, tk.Repo, "rev-parse", "HEAD"); got != want {
+		t.Errorf("recorded remote has %s, want %s", got, want)
+	}
+	if got := refs(t, other); got != "" {
+		t.Errorf("origin's push URL got refs %q, want none", got)
+	}
+}
+
+func TestIntegrateLeavesARecordedRemoteThatMovedAheadAsItIs(t *testing.T) {
+	ws, tk, dir := newWorktree(t, "t1")
+	_, base := withOrigin(t, tk.Repo)
+	// The recorded remote's default branch holds a commit that origin lacks, so a push without force cannot move it.
+	tk.PushURL = bareRemote(t)
+	ahead := git(t, tk.Repo, "commit-tree", "-p", "HEAD", "-m", "ahead", "HEAD^{tree}")
+	git(t, tk.Repo, "push", "-q", tk.PushURL, ahead+":refs/heads/"+base)
+	commitFile(t, dir, "task.txt", "from the task")
+	marker := filepath.Join(t.TempDir(), "marker")
+	writeHook(t, filepath.Join(tk.Repo, ".git", "hooks", "pre-push"), "#!/bin/sh\ntouch "+marker+"\n")
+
+	err := ws.Integrate(tk)
+
+	var stopped *workspace.IntegrateError
+	if !errors.As(err, &stopped) || stopped.Step != "push the default branch" {
+		t.Fatalf("err = %v, want a failed push of the default branch", err)
+	}
+	if got := git(t, tk.PushURL, "rev-parse", base); got != ahead {
+		t.Errorf("recorded remote has %s, want %s", got, ahead)
+	}
+	if _, err := os.Lstat(marker); err == nil {
+		t.Error("the repo's pre-push hook ran")
+	}
+}
+
+func TestIntegrateMovesNothingWhenARepoWithARemoteHasNoPushURL(t *testing.T) {
+	ws, tk, dir := newWorktree(t, "t1")
+	remote, _ := withOrigin(t, tk.Repo)
+	commitFile(t, dir, "task.txt", "from the task")
+	commitFile(t, tk.Repo, "other.txt", "from main")
+	before, remoteBefore := shas(t, tk.Repo), refs(t, remote)
+
+	err := ws.Integrate(tk)
+
+	if noURL := (*workspace.NoPushURLError)(nil); !errors.As(err, &noURL) {
+		t.Fatalf("err = %v, want a *NoPushURLError", err)
+	}
+	if after := shas(t, tk.Repo); after != before {
+		t.Errorf("branches moved from %v to %v", before, after)
+	}
+	if got := refs(t, remote); got != remoteBefore {
+		t.Errorf("remote refs moved from %q to %q", remoteBefore, got)
 	}
 }
 
 func TestIntegrateStopsWhenTheRepoFolderHasAnotherBranchCheckedOut(t *testing.T) {
 	ws, tk, dir := newWorktree(t, "t1")
 	repo := tk.Repo
-	remote := t.TempDir()
-	git(t, remote, "init", "--bare")
-	git(t, repo, "remote", "add", "origin", remote)
-	base := git(t, repo, "rev-parse", "--abbrev-ref", "HEAD")
-	git(t, repo, "push", "origin", base)
+	remote, base := withOrigin(t, repo)
 	git(t, repo, "remote", "set-head", "origin", base)
 	git(t, repo, "checkout", "-b", "side")
 	commitFile(t, dir, "task.txt", "from the task")
 
-	err := ws.Integrate(task.Task{ID: "t1", Repo: repo})
+	err := ws.Integrate(task.Task{ID: "t1", Repo: repo, PushURL: remote})
 
 	var stopped *workspace.IntegrateError
 	if !errors.As(err, &stopped) {

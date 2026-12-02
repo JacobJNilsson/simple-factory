@@ -97,7 +97,8 @@ type Workspaces interface {
 	// GitFolder returns the git folder of the task's worktree after it checks the workspace's git link against the task's repo.
 	// It returns "" for a task with no repo.
 	GitFolder(task.Task) (string, error)
-	// Integrate rebases the task branch onto the repo's default branch, fast-forwards the default branch, and pushes it when the repo has a remote.
+	// Integrate rebases the task branch onto the repo's default branch, fast-forwards the default branch, and pushes it to the recorded push URL when the repo has a remote.
+	// It returns a *workspace.NoPushURLError for a repo with a remote and a task without a record, and a *safegit.GitFileError for a git link of another repo.
 	Integrate(task.Task) error
 }
 

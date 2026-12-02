@@ -26,13 +26,22 @@ func (e *IntegrateError) Unwrap() error { return e.Reason }
 
 // Integrate brings the task branch into the default branch of the repo folder. It forces nothing.
 // It stops before a branch moves when the task's worktree holds uncommitted work or a git link of another repo.
-// With a remote it fetches first, catches the default branch up to its remote copy, and pushes the default branch at the end.
+// A repo with a remote but a task without a push URL gives a *NoPushURLError, and nothing moves.
+// With a remote it fetches first, catches the default branch up to its remote copy, and pushes the new sha to the push URL at the end.
 // It rebases the task branch onto the default branch, moves the task branch and its worktree, then fast-forwards the default branch.
 // The repo folder must have the default branch checked out.
 func (w *Workspaces) Integrate(t task.Task) error {
 	repo, err := safegit.Find(w.RepoFolder(t.Repo))
 	if err != nil {
 		return &IntegrateError{Step: "find the repo", Reason: err}
+	}
+	remote, err := w.git.Shared(repo, safegit.Offline, "remote")
+	if err != nil {
+		return &IntegrateError{Step: "git remote", Reason: err}
+	}
+	hasRemote := remote != ""
+	if hasRemote && t.PushURL == "" {
+		return &NoPushURLError{Task: t.ID}
 	}
 	branch := w.BranchOf(t)
 	old, err := branchTip(w.git, repo, branch)
@@ -46,7 +55,7 @@ func (w *Workspaces) Integrate(t task.Task) error {
 	if err := w.checkWork(repo, dir, old); err != nil {
 		return err
 	}
-	base, hasRemote, err := w.catchUp(repo)
+	base, err := w.catchUp(repo, hasRemote)
 	if err != nil {
 		return err
 	}
@@ -67,36 +76,31 @@ func (w *Workspaces) Integrate(t task.Task) error {
 		return &IntegrateError{Step: "git merge --ff-only " + branch, Reason: err}
 	}
 	if hasRemote {
-		if _, err := toRemote(w.git, repo, "origin", "push", "origin", "refs/heads/"+base); err != nil {
-			return &IntegrateError{Step: "git push origin " + base, Reason: err}
+		if err := w.git.Push(repo, safegit.Push{URL: t.PushURL, SHA: next, Branch: base, Plain: true}); err != nil {
+			return &IntegrateError{Step: "push the default branch", Reason: err}
 		}
 	}
 	return nil
 }
 
-// catchUp returns the name of the default branch and whether the repo has a remote.
+// catchUp returns the name of the default branch.
 // With a remote, it fetches origin and fast-forwards the default branch to its remote copy.
-func (w *Workspaces) catchUp(repo safegit.Repo) (base string, hasRemote bool, err error) {
-	remote, err := w.git.Shared(repo, safegit.Offline, "remote")
-	if err != nil {
-		return "", false, &IntegrateError{Step: "git remote", Reason: err}
-	}
-	hasRemote = remote != ""
+func (w *Workspaces) catchUp(repo safegit.Repo, hasRemote bool) (string, error) {
 	if hasRemote {
 		if _, err := fromRemote(w.git, repo, "origin", "fetch", "origin"); err != nil {
-			return "", true, &IntegrateError{Step: "git fetch origin", Reason: err}
+			return "", &IntegrateError{Step: "git fetch origin", Reason: err}
 		}
 	}
-	base, err = defaultBranch(w.git, repo, hasRemote)
+	base, err := defaultBranch(w.git, repo, hasRemote)
 	if err != nil {
-		return "", hasRemote, &IntegrateError{Step: "find the default branch", Reason: err}
+		return "", &IntegrateError{Step: "find the default branch", Reason: err}
 	}
 	if hasRemote {
 		if err := w.git.Merge(repo, "refs/remotes/origin/"+base); err != nil {
-			return "", true, &IntegrateError{Step: "git merge --ff-only origin/" + base, Reason: err}
+			return "", &IntegrateError{Step: "git merge --ff-only origin/" + base, Reason: err}
 		}
 	}
-	return base, hasRemote, nil
+	return base, nil
 }
 
 // checkWork stops integration when the worktree dir differs from the commit tip. A folder that is not a worktree passes.

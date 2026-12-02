@@ -58,19 +58,31 @@ func TestIntegrateRefusesWhenTheRepoConfigCannotBeRead(t *testing.T) {
 	}
 }
 
-func TestAGitLinkMismatchEscalatesTheIntegrationAndAResumeReturnsToApproved(t *testing.T) {
-	v := newEnv(t)
-	v.ws.integrateErr = &workspace.IntegrateError{Step: "check for uncommitted work", Reason: &safegit.GitFileError{Dir: "/work/t1"}}
-	v.approvedRepoTask(t)
-
-	mustFail(t, v.run("lead", "", "task integrate", "", "t1"), mismatchReason)
-
-	if tk := v.state(t, "t1"); tk.State != task.Escalated || tk.Reason != mismatchReason {
-		t.Fatalf("state %s with reason %q, want escalated with %q", tk.State, tk.Reason, mismatchReason)
+func TestAnIntegrationThatSfyCannotCheckEscalatesAndAResumeReturnsToApproved(t *testing.T) {
+	tests := []struct {
+		name   string
+		err    error
+		reason string
+	}{
+		{"git link mismatch", &workspace.IntegrateError{Step: "check for uncommitted work", Reason: &safegit.GitFileError{Dir: "/work/t1"}}, mismatchReason},
+		{"no push URL", &workspace.NoPushURLError{Task: "t1"}, "Task t1 has no recorded push URL. Ask the operator for the URL, run sfy task remote t1 <url>, then run sfy task resume t1."},
 	}
-	mustOK(t, v.run("", "", "task resume", "", "t1"))
-	if got := v.state(t, "t1").State; got != task.Approved {
-		t.Errorf("state after the resume = %s, want approved", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := newEnv(t)
+			v.ws.integrateErr = tt.err
+			v.approvedRepoTask(t)
+
+			mustFail(t, v.run("lead", "", "task integrate", "", "t1"), tt.reason)
+
+			if tk := v.state(t, "t1"); tk.State != task.Escalated || tk.Reason != tt.reason {
+				t.Fatalf("state %s with reason %q, want escalated with %q", tk.State, tk.Reason, tt.reason)
+			}
+			mustOK(t, v.run("", "", "task resume", "", "t1"))
+			if got := v.state(t, "t1").State; got != task.Approved {
+				t.Errorf("state after the resume = %s, want approved", got)
+			}
+		})
 	}
 }
 

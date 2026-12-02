@@ -292,17 +292,7 @@ func addExistingWorktree(g *safegit.Runner, repo safegit.Repo, dir, branch strin
 
 // fromRemote runs a git call that reads from remote. It may read a local path only when the remote's fetch URL is one.
 func fromRemote(g *safegit.Runner, repo safegit.Repo, remote string, args ...string) (string, error) {
-	return atURL(g, repo, []string{"remote", "get-url", remote}, args)
-}
-
-// toRemote runs a git call that writes to remote. It may write to a local path only when the remote's push URL is one.
-func toRemote(g *safegit.Runner, repo safegit.Repo, remote string, args ...string) (string, error) {
-	return atURL(g, repo, []string{"remote", "get-url", "--push", remote}, args)
-}
-
-// atURL reads a remote's URL with the call getURL and then runs args with the network that the URL allows.
-func atURL(g *safegit.Runner, repo safegit.Repo, getURL, args []string) (string, error) {
-	url, err := g.Shared(repo, safegit.Offline, getURL...)
+	url, err := g.Shared(repo, safegit.Offline, "remote", "get-url", remote)
 	if err != nil {
 		return "", err
 	}

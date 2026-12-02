@@ -13,6 +13,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/safegit"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
+	"github.com/JacobJNilsson/simple-factory/internal/workspace"
 )
 
 var errEmptyVerdict = errors.New("a verdict needs the file body, and the body is empty")
@@ -345,7 +346,8 @@ func (e *NoMergeError) Error() string {
 
 // taskIntegrate brings the branch of an approved task into the default branch, then completes the task.
 // A repo with no_merge set refuses, and so does a repo whose per-repo files cannot be read or are not safe to read.
-// A workspace whose git link does not match its repo escalates the task, and a resume returns it to approved.
+// A workspace whose git link does not match its repo escalates the task, and so does a repo with a remote but no recorded push URL.
+// A resume returns the task to approved.
 func (e *Engine) taskIntegrate(req protocol.Request) (string, error) {
 	t, err := e.load(req)
 	if err != nil {
@@ -371,6 +373,10 @@ func (e *Engine) taskIntegrate(req protocol.Request) (string, error) {
 		if gitErr := (*safegit.GitFileError)(nil); errors.As(err, &gitErr) {
 			e.logf("integrate task %s: %v", t.ID, err)
 			why := mismatchNote(t.ID)
+			return "", errors.Join(errors.New(why), e.escalateTask(t, why, false))
+		}
+		if noURL := (*workspace.NoPushURLError)(nil); errors.As(err, &noURL) {
+			why := noPushURLNote(t.ID)
 			return "", errors.Join(errors.New(why), e.escalateTask(t, why, false))
 		}
 		return "", err
