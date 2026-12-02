@@ -23,6 +23,9 @@ func (e *Engine) waitOf(t task.Task, all []task.Task) store.StatusWait {
 	if t.State == task.Escalated {
 		return store.StatusWait{Kind: "escalated", Text: t.Reason}
 	}
+	if !t.SlotWait.IsZero() {
+		return store.StatusWait{Kind: "slot"}
+	}
 	if t.Blocked != (task.Block{}) && e.live(t.Blocked.Agent) == nil {
 		return store.StatusWait{Kind: "blocked", Text: t.Blocked.Text}
 	}
