@@ -1,6 +1,9 @@
 package task
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // Active reports whether a task in this state is active: a worker or a reviewer works on the task.
 //
@@ -12,6 +15,7 @@ import "fmt"
 //  5. Round grows only in StartReview, FailCheck and CountRound.
 //  6. Reason is not empty only in escalated.
 //  7. Blocked is zero in escalated and cancelled.
+//  8. SlotWait is zero outside working, review and feedback.
 //
 // The methods do no I/O and do not check the source state. The engine guards each command before it calls one.
 func (s State) Active() bool {
@@ -20,20 +24,20 @@ func (s State) Active() bool {
 
 // HoldsSlot reports whether the task counts toward max_workers and max_workers_machine.
 // State.Active decides everything else about an active task.
-func (t Task) HoldsSlot() bool { return t.State.Active() }
+func (t Task) HoldsSlot() bool { return t.State.Active() && t.SlotWait.IsZero() }
 
 // Queue moves a new task to queued.
 func (t *Task) Queue() { t.State = Queued }
 
 // StartWork moves a queued task to working in the workspace dir. The new worker reads the pending feedback, so it empties.
 func (t *Task) StartWork(dir string) {
-	t.State, t.Dir, t.Pending = Working, dir, nil
+	t.State, t.Dir, t.Pending, t.SlotWait = Working, dir, nil, time.Time{}
 }
 
 // RequeueAfterFailedStart moves a task whose worker did not start back to queued, with the feedback that the worker did not read.
 // It also forgets the workspace when removed is true. It keeps Branch and Lease.
 func (t *Task) RequeueAfterFailedStart(pending []string, removed bool) {
-	t.State, t.Pending = Queued, pending
+	t.State, t.Pending, t.SlotWait = Queued, pending, time.Time{}
 	if removed {
 		t.Dir = ""
 	}
@@ -65,7 +69,7 @@ func (t *Task) AwaitPush() { t.Pushing = true }
 
 // PlaceOnHold moves a task in review to held, since the push waits for the operator.
 func (t *Task) PlaceOnHold() {
-	t.State, t.Pushing = Held, false
+	t.State, t.Pushing, t.SlotWait = Held, false, time.Time{}
 }
 
 // ReleasePush moves a held task back to review, with the push flag and the release set.
@@ -75,7 +79,7 @@ func (t *Task) ReleasePush() {
 
 // Approve moves a task in review to approved. A task that waited for a push no longer waits.
 func (t *Task) Approve() {
-	t.State, t.Pushing = Approved, false
+	t.State, t.Pushing, t.SlotWait = Approved, false, time.Time{}
 }
 
 // Complete moves an approved task to done.
@@ -84,7 +88,7 @@ func (t *Task) Complete() { t.State = Done }
 // Cancel moves any task that is not done or cancelled to cancelled.
 func (t *Task) Cancel() {
 	t.State, t.Before, t.Pushing, t.Released = Cancelled, "", false, false
-	t.Reason, t.Blocked = "", Block{}
+	t.Reason, t.Blocked, t.SlotWait = "", Block{}, time.Time{}
 }
 
 // Archive hides a done or cancelled task from the default views.
@@ -92,7 +96,7 @@ func (t *Task) Archive() { t.Archived = true }
 
 // Escalate moves a task to escalated and records the state that it left and why. The operator answers now, so no agent waits for the lead.
 func (t *Task) Escalate(why string) {
-	t.Before, t.State, t.Reason, t.Blocked = t.State, Escalated, why, Block{}
+	t.Before, t.State, t.Reason, t.Blocked, t.SlotWait = t.State, Escalated, why, Block{}, time.Time{}
 }
 
 // Resume returns an escalated task to the state it had before.
@@ -164,7 +168,7 @@ func (t *Task) TakeFeedbackAs(body string, mode FeedbackMode) FeedbackEffect {
 	case t.State == Done || t.State == Cancelled:
 		mode = ModeReopen
 	case t.State == Review && t.Released:
-		t.State, t.Pushing, t.Released, t.Reopened = Queued, false, false, true
+		t.State, t.Pushing, t.Released, t.Reopened, t.SlotWait = Queued, false, false, true, time.Time{}
 		t.Pending = append(t.Pending, body)
 		return FeedbackEndsSessions
 	}
@@ -176,7 +180,7 @@ func (t *Task) TakeFeedbackAs(body string, mode FeedbackMode) FeedbackEffect {
 		return FeedbackStopsReviewer
 	}
 	active := t.State.Active()
-	t.State, t.Archived, t.Reopened, t.Pushing, t.Released = Queued, false, true, false, false
+	t.State, t.Archived, t.Reopened, t.Pushing, t.Released, t.SlotWait = Queued, false, true, false, false, time.Time{}
 	t.Pending = append(t.Pending, body)
 	if active {
 		return FeedbackEndsSessions

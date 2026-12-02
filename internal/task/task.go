@@ -76,6 +76,8 @@ type Task struct {
 	Pushed string
 	// Blocked is the blocked report of the task's worker or reviewer that waits for an answer. It is zero when no agent waits.
 	Blocked Block
+	// SlotWait is when the task asked to go on and found no free slot. It is zero when the task waits for no slot.
+	SlotWait time.Time
 	// Reason is why the task escalated, as the lead or sfy gave it. It is empty in every state but escalated.
 	Reason string
 	// Pending holds feedback that no worker has read yet. The next worker's first message carries it.

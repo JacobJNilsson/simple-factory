@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -272,5 +273,107 @@ func TestAQueuedTaskThatWaitsForADependencyGetsNoSlotNote(t *testing.T) {
 		if strings.Contains(n, "Task t3 has waited") {
 			t.Fatalf("the lead got %q", n)
 		}
+	}
+}
+
+// waitLine is what sfy task resume prints for task t1 when it finds no free slot.
+const waitLine = "Task t1 waits for a free worker slot. It goes on when one frees."
+
+// escalatedWorkers adds the working tasks t1 to t<n>, lets each worker wait for input, then escalates the tasks in ids.
+func (v env) escalatedWorkers(t *testing.T, n int, ids ...string) {
+	t.Helper()
+	v.create(t, 1, n, task.Working)
+	for i := 1; i <= n; i++ {
+		id := fmt.Sprintf("t%d", i)
+		mustOK(t, v.run("worker-"+id, id, "report progress", "", "half"))
+		mustOK(t, v.run("worker-"+id, id, "hook turn-ended", ""))
+	}
+	for _, id := range ids {
+		mustOK(t, v.run("lead", "", "escalate", "", id, "stuck"))
+	}
+	v.l.sent = nil
+}
+
+func TestAResumeWithoutAFreeSlotWaits(t *testing.T) {
+	v := newEnv(t)
+	v.oneSlot(0)
+	v.escalatedWorkers(t, 2, "t1")
+
+	a := v.run("lead", "", "task resume", "", "t1")
+
+	mustOK(t, a)
+	if a.Text != waitLine {
+		t.Errorf("resume printed %q, want %q", a.Text, waitLine)
+	}
+	if tk := v.state(t, "t1"); tk.State != task.Working || !tk.SlotWait.Equal(v.clock.now) {
+		t.Errorf("t1 is %s with the slot wait %v", tk.State, tk.SlotWait)
+	}
+	if len(v.inbox(t, "worker-t1")) != 1 || len(v.l.sent) != 0 {
+		t.Errorf("worker-t1 has %d unread messages, and sfy typed %q", len(v.inbox(t, "worker-t1")), v.l.sent)
+	}
+}
+
+func TestAWaiterGoesOnBeforeAQueuedTask(t *testing.T) {
+	v := newEnv(t)
+	v.oneSlot(0)
+	v.escalatedWorkers(t, 2, "t1")
+	v.create(t, 3, 1, task.Queued)
+	mustOK(t, v.run("lead", "", "task resume", "", "t1"))
+
+	v.setState(t, "t2", task.Done)
+	v.tick(t)
+
+	if tk := v.state(t, "t1"); !tk.SlotWait.IsZero() {
+		t.Errorf("t1 still waits since %v", tk.SlotWait)
+	}
+	if got := v.state(t, "t3").State; got != task.Queued {
+		t.Errorf("t3 is %s, want queued", got)
+	}
+	if want := []string{"worker-t1: " + note}; !slices.Equal(v.l.sent, want) {
+		t.Errorf("sfy typed %q, want %q", v.l.sent, want)
+	}
+}
+
+func TestTheOlderSlotWaitGoesOnFirst(t *testing.T) {
+	v := newEnv(t)
+	v.oneSlot(0)
+	v.escalatedWorkers(t, 3, "t1", "t2")
+	mustOK(t, v.run("lead", "", "task resume", "", "t2"))
+	v.clock.now = v.clock.now.Add(time.Minute)
+	mustOK(t, v.run("lead", "", "task resume", "", "t1"))
+
+	v.setState(t, "t3", task.Done)
+	v.tick(t)
+
+	if v.state(t, "t1").SlotWait.IsZero() || !v.state(t, "t2").SlotWait.IsZero() {
+		t.Errorf("t1 waits since %v and t2 since %v, want only t1 to wait", v.state(t, "t1").SlotWait, v.state(t, "t2").SlotWait)
+	}
+}
+
+func TestAResumeBelowTheCapsTakesASlot(t *testing.T) {
+	v := newEnv(t)
+	v.escalatedWorkers(t, 1, "t1")
+
+	a := v.run("lead", "", "task resume", "", "t1")
+
+	mustOK(t, a)
+	if a.Text != "" || !v.state(t, "t1").SlotWait.IsZero() {
+		t.Errorf("resume printed %q, and t1 waits since %v", a.Text, v.state(t, "t1").SlotWait)
+	}
+	if want := []string{"worker-t1: " + note}; !slices.Equal(v.l.sent, want) {
+		t.Errorf("sfy typed %q, want %q", v.l.sent, want)
+	}
+}
+
+func TestAResumeWaitsWhileAnotherFactoryHoldsTheMachineClaim(t *testing.T) {
+	v := newEnv(t)
+	v.withMachine(3, 6, &fakeMachineSlots{busy: true})
+	v.escalatedWorkers(t, 1, "t1")
+
+	a := v.run("lead", "", "task resume", "", "t1")
+
+	mustOK(t, a)
+	if a.Text != waitLine || v.state(t, "t1").SlotWait.IsZero() {
+		t.Errorf("resume printed %q, and t1 waits since %v", a.Text, v.state(t, "t1").SlotWait)
 	}
 }

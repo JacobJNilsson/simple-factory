@@ -61,6 +61,9 @@ func escalate(t *task.Task) { t.Escalate("Needs a decision.") }
 // block is an open blocked report that the rows below start from.
 var block = task.Block{Agent: "worker-t1", Text: "Which branch?", Since: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)}
 
+// waited is a slot wait that the rows below start from, so a transition out of the active states must clear it.
+var waited = time.Date(2026, 11, 15, 12, 5, 0, 0, time.UTC)
+
 func TestEscalateResumeAndCancelSetTheReasonAndTheBlock(t *testing.T) {
 	resume := func(t *task.Task) { _, _ = t.Resume() }
 	tests := []struct {
@@ -209,9 +212,20 @@ func TestActiveAndHoldsSlot(t *testing.T) {
 	}
 }
 
-// checkReasonAndBlock fails when tk breaks invariants 6 or 7 of the lifecycle methods.
+func TestATaskThatWaitsForASlotHoldsNone(t *testing.T) {
+	tk := task.Task{State: task.Working, SlotWait: waited}
+
+	if tk.HoldsSlot() {
+		t.Error("HoldsSlot is true for a task with a slot wait")
+	}
+}
+
+// checkReasonAndBlock fails when tk breaks invariants 6, 7 or 8 of the lifecycle methods.
 func checkReasonAndBlock(t *testing.T, tk task.Task) {
 	t.Helper()
+	if !tk.SlotWait.IsZero() && !tk.State.Active() {
+		t.Errorf("SlotWait is set in %s", tk.State)
+	}
 	if tk.Reason != "" && tk.State != task.Escalated {
 		t.Errorf("Reason is %q in %s", tk.Reason, tk.State)
 	}
@@ -252,22 +266,24 @@ func TestTransitionsKeepTheInvariants(t *testing.T) {
 	}
 	sources := map[string][]task.Task{
 		"queue":    {{State: task.New}},
-		"start":    {{State: task.Queued, Pending: []string{"a"}}},
-		"requeue":  {{State: task.Working, Dir: "/w"}},
+		"start":    {{State: task.Queued, Pending: []string{"a"}, SlotWait: waited}},
+		"requeue":  {{State: task.Working, Dir: "/w", SlotWait: waited}},
 		"review":   {{State: task.Working}, {State: task.Feedback}},
 		"check":    {{State: task.Working}, {State: task.Feedback}},
 		"fail":     {{State: task.Review}},
 		"await":    {{State: task.Review}},
-		"hold":     {{State: task.Review, Pushing: true}},
+		"hold":     {{State: task.Review, Pushing: true, SlotWait: waited}},
 		"release":  {{State: task.Held}},
-		"approve":  {{State: task.Review, Pushing: true}},
+		"approve":  {{State: task.Review, Pushing: true, SlotWait: waited}},
 		"complete": {{State: task.Approved}},
-		"cancel": {{State: task.New}, {State: task.Escalated, Before: task.Working, Reason: "x"}, {State: task.Review, Pushing: true, Released: true, Blocked: block},
+		"cancel": {{State: task.New}, {State: task.Escalated, Before: task.Working, Reason: "x"}, {State: task.Review, Pushing: true, Released: true, Blocked: block, SlotWait: waited},
 			{State: task.Escalated, Before: task.Review, Pushing: true}},
-		"archive":  {{State: task.Done}, {State: task.Cancelled}},
-		"escalate": {{State: task.New}, {State: task.Queued}, {State: task.Working, Blocked: block}, {State: task.Review, Pushing: true}, {State: task.Feedback}},
-		"resume":   {{State: task.Escalated, Before: task.Review, Pushing: true, Reason: "x"}, {State: task.Escalated, Before: task.Working, Pending: []string{"a"}}},
-		"feedback": {{State: task.New}, {State: task.Queued}, {State: task.Working}, {State: task.Review, Pushing: true}, {State: task.Review, Pushing: true, Released: true, Reopened: true},
+		"archive": {{State: task.Done}, {State: task.Cancelled}},
+		"escalate": {{State: task.New}, {State: task.Queued}, {State: task.Working, Blocked: block, SlotWait: waited}, {State: task.Review, Pushing: true},
+			{State: task.Feedback, SlotWait: waited}},
+		"resume": {{State: task.Escalated, Before: task.Review, Pushing: true, Reason: "x"}, {State: task.Escalated, Before: task.Working, Pending: []string{"a"}}},
+		"feedback": {{State: task.New}, {State: task.Queued}, {State: task.Working, SlotWait: waited}, {State: task.Review, Pushing: true},
+			{State: task.Review, Pushing: true, Released: true, Reopened: true, SlotWait: waited},
 			{State: task.Feedback}, {State: task.Held, Hold: true}, {State: task.Approved}, {State: task.Done}, {State: task.Escalated, Before: task.Review, Pushing: true}, {State: task.Cancelled}},
 	}
 	for name, call := range calls {

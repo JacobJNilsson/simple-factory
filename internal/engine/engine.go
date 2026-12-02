@@ -276,7 +276,7 @@ func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg conf
 	e.notes = delivery.New(delivery.Deps{
 		Panes: l, Channel: ch, Mailbox: st, Now: func() time.Time { return c.Now() },
 		Logf:       e.logf,
-		Registered: e.registeredLead, Runs: e.runs, Gone: e.sess.isGone, Probe: e.sess.probeGone,
+		Registered: e.registeredLead, Runs: e.runs, Gone: e.sess.isGone, Probe: e.sess.probeGone, Holds: e.holdsNotes,
 		Resend: time.Duration(cfg.ResendMinutes) * time.Minute, Grace: grace,
 	})
 	return e

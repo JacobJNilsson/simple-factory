@@ -101,6 +101,8 @@ type rig struct {
 	seq    int
 	norun  map[string]bool
 	regist bool
+	// held lists the sessions for which Holds answers true.
+	held map[string]bool
 }
 
 // newRig builds a Delivery with a resend of five minutes and a grace of four seconds.
@@ -112,13 +114,14 @@ func newRig(t *testing.T) *rig {
 func newRigWith(t *testing.T, grace time.Duration, withChannel bool) *rig {
 	t.Helper()
 	st := store.Files(t.TempDir())
-	r := &rig{t: t, st: st, panes: &fakePanes{}, now: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC), norun: map[string]bool{}}
+	r := &rig{t: t, st: st, panes: &fakePanes{}, now: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC), norun: map[string]bool{}, held: map[string]bool{}}
 	r.ch = &fakeChannel{mb: st, pending: map[string][]string{}}
 	deps := delivery.Deps{
 		Panes: r.panes, Mailbox: st, Now: func() time.Time { return r.now },
 		Logf:       func(format string, args ...any) { fmt.Fprintf(&r.log, format+"\n", args...) },
 		Registered: func() bool { return r.regist },
 		Runs:       func(name string) bool { return !r.norun[name] },
+		Holds:      func(name string) bool { return r.held[name] },
 		Resend:     5 * time.Minute, Grace: grace,
 	}
 	if withChannel {
@@ -927,4 +930,22 @@ func TestForgetMakesASessionBusyAgain(t *testing.T) {
 	r.message(worker, "hi")
 
 	r.wantNothingTyped()
+}
+
+// A session that Holds names gets no new-message note, so its messages wait in the inbox until the hold ends.
+func TestAHeldSessionGetsNoNewMessageNote(t *testing.T) {
+	r := newRigWith(t, time.Second, false)
+	r.held[worker] = true
+	r.turnEnded(worker)
+
+	r.message(worker, "Go on.")
+	r.advance(10 * time.Minute)
+	r.tick(worker)
+	r.turnEnded(worker)
+	r.idle(worker)
+
+	r.wantNothingTyped()
+	if got := r.unread(worker); len(got) != 1 {
+		t.Fatalf("unread %+v", got)
+	}
 }

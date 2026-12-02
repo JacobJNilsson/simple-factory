@@ -499,6 +499,12 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	admitted := true
+	if t.HoldsSlot() {
+		if admitted, err = e.admit(&t); err != nil {
+			return "", err
+		}
+	}
 	if err := e.save(t); err != nil {
 		return "", err
 	}
@@ -523,6 +529,9 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 			continue
 		}
 		errs = append(errs, e.notes.Message(name, "new message"))
+	}
+	if !admitted {
+		return fmt.Sprintf("Task %s waits for a free worker slot. It goes on when one frees.", t.ID), errors.Join(errs...)
 	}
 	return "", errors.Join(errs...)
 }

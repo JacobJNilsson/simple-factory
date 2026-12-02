@@ -23,22 +23,26 @@ func (e *Engine) Tick() error {
 	return errors.Join(errs...)
 }
 
-// startQueued starts workers for the oldest ready queued tasks while a slot is free under max_workers and max_workers_machine.
-// It counts the machine only when a ready task could start. When it cannot count, it starts nothing and keeps the slot waits as they are.
+// startQueued gives the free slots under max_workers and max_workers_machine to the tasks that wait for a slot, oldest wait first.
+// It then starts workers for the oldest ready queued tasks while a slot stays free.
+// It counts the machine only when a task could go on or start. When it cannot count, it starts nothing and keeps the slot waits as they are.
 func (e *Engine) startQueued() error {
 	tasks, err := e.st.Tasks()
 	if err != nil {
 		return err
 	}
 	running, ready := slotsAndReady(tasks)
+	waiters := slotWaiters(tasks)
 	errs := []error{e.noteCancelledDeps(tasks)}
-	claim, ok, err := e.claimMachine(len(ready) > 0 && running < e.cfg.MaxWorkers)
+	claim, ok, err := e.claimMachine(len(waiters)+len(ready) > 0 && running < e.cfg.MaxWorkers)
 	if !ok {
 		return errors.Join(append(errs, err)...)
 	}
 	if claim != nil {
 		defer claim.Release()
 	}
+	running, err = e.grantSlots(waiters, claim, running)
+	errs = append(errs, err)
 	started := map[string]bool{}
 	for _, t := range ready {
 		if running >= e.cfg.MaxWorkers || e.machineFull(claim, running) != nil {
