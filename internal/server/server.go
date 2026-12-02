@@ -48,25 +48,39 @@ const (
 	acceptPause = 50 * time.Millisecond
 )
 
+// HeldLock is the lock of one socket folder. The sfy process that serves the folder holds it until the process ends.
+type HeldLock struct {
+	file *os.File
+	dir  string
+}
+
+// Lock makes the socket folder dir one that only the user can open, and takes its lock.
+// It fails with ErrAlreadyRunning while another process holds the lock, and with ErrNotOwner for a folder of another user.
+func Lock(dir string) (*HeldLock, error) {
+	if err := secureDir(dir); err != nil {
+		return nil, err
+	}
+	f, err := takeLock(filepath.Join(dir, "sfy.lock"))
+	if err != nil {
+		return nil, err
+	}
+	return &HeldLock{file: f, dir: dir}, nil
+}
+
+// Close releases the lock.
+func (l *HeldLock) Close() error { return l.file.Close() }
+
 // Serve answers requests on the Unix socket until ctx ends, and calls eng.Tick every tick.
-func Serve(ctx context.Context, socket string, eng *engine.Engine, tick time.Duration, log io.Writer) error {
-	return serve(ctx, socket, eng, tick, log, defaultMaxLine, nil)
+// The caller holds lock, the lock of the socket's folder, and closes it after Serve returns.
+func Serve(ctx context.Context, lock *HeldLock, socket string, eng *engine.Engine, tick time.Duration, log io.Writer) error {
+	return serve(ctx, lock, socket, eng, tick, log, defaultMaxLine, nil)
 }
 
 // serve is Serve with a seam for tests. It sets the request size limit. A non-nil wrap replaces the listener after it starts.
-func serve(ctx context.Context, socket string, eng *engine.Engine, tick time.Duration, log io.Writer, maxLine int, wrap func(net.Listener) net.Listener) error {
+func serve(ctx context.Context, lock *HeldLock, socket string, eng *engine.Engine, tick time.Duration, log io.Writer, maxLine int, wrap func(net.Listener) net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	dir := filepath.Dir(socket)
-	if err := secureDir(dir); err != nil {
-		return err
-	}
-	lock, err := takeLock(filepath.Join(dir, "sfy.lock"))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	pidPath := filepath.Join(dir, pidName)
+	pidPath := filepath.Join(lock.dir, pidName)
 	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
 		return err
 	}

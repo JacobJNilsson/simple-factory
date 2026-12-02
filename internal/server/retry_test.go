@@ -46,8 +46,15 @@ func TestFatalAcceptErrorEndsServe(t *testing.T) {
 	eng := engine.New(nil, nil, nil, nil, config.Config{}, nil)
 	wrap := func(ln net.Listener) net.Listener { return failingListener{ln, boom} }
 
+	held, err := Lock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Close() })
 	done := make(chan error, 1)
-	go func() { done <- serve(context.Background(), socket, eng, time.Hour, io.Discard, defaultMaxLine, wrap) }()
+	go func() {
+		done <- serve(context.Background(), held, socket, eng, time.Hour, io.Discard, defaultMaxLine, wrap)
+	}()
 	select {
 	case err = <-done:
 	case <-time.After(5 * time.Second):
@@ -59,9 +66,4 @@ func TestFatalAcceptErrorEndsServe(t *testing.T) {
 	if _, err := os.Lstat(socket); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("socket file remains: %v", err)
 	}
-	lock, err := takeLock(filepath.Join(dir, "sfy.lock"))
-	if err != nil {
-		t.Fatalf("lock still held: %v", err)
-	}
-	_ = lock.Close()
 }

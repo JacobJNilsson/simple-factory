@@ -177,12 +177,17 @@ func liveServerWith(t *testing.T, l engine.Launcher, ws engine.Workspaces) func(
 	eng := engine.New(store.Files(t.TempDir()), l, nil, ws, config.Config{}, fixedClock{})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- server.Serve(ctx, filepath.Join(home, "sfy.sock"), eng, time.Hour, io.Discard) }()
+	lock, err := server.Lock(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { done <- server.Serve(ctx, lock, filepath.Join(home, "sfy.sock"), eng, time.Hour, io.Discard) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
 			t.Error(err)
 		}
+		_ = lock.Close()
 	})
 	env := envOf(map[string]string{"SFY_HOME": home})
 	for i := 0; i < 1000; i++ {

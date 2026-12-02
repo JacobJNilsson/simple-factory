@@ -83,7 +83,7 @@ func TestCheckerHidesThePrivateFolderOfEveryFactory(t *testing.T) {
 	}
 }
 
-func TestEnsurePrivateLeavesAFolderThatOnlyTheUserCanOpen(t *testing.T) {
+func TestEnsureFolderLeavesAFolderThatOnlyTheUserCanOpen(t *testing.T) {
 	tests := []struct {
 		name    string
 		prepare func(t *testing.T, dir string)
@@ -115,12 +115,12 @@ func TestEnsurePrivateLeavesAFolderThatOnlyTheUserCanOpen(t *testing.T) {
 			dir := filepath.Join(home, "private")
 			tt.prepare(t, dir)
 
-			err := ensurePrivate(home)
+			err := ensureFolder(dir)
 
-			var perr *privateFolderError
+			var perr *ownFolderError
 			if tt.wantErr {
 				if !errors.As(err, &perr) {
-					t.Fatalf("ensurePrivate = %v, want a privateFolderError", err)
+					t.Fatalf("ensureFolder = %v, want an ownFolderError", err)
 				}
 				return
 			}
@@ -138,26 +138,51 @@ func TestEnsurePrivateLeavesAFolderThatOnlyTheUserCanOpen(t *testing.T) {
 	}
 }
 
-func TestServeStopsWhenThePrivateFolderIsALink(t *testing.T) {
+func TestServeStopsWhenItsOwnFolderIsALink(t *testing.T) {
+	for _, name := range []string{"private", "git"} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.Symlink(t.TempDir(), filepath.Join(home, name)); err != nil {
+				t.Fatal(err)
+			}
+			env := func(k string) string {
+				if k == "SFY_HOME" {
+					return home
+				}
+				return ""
+			}
+
+			err := Serve(context.Background(), env, &bytes.Buffer{})
+
+			var perr *ownFolderError
+			if !errors.As(err, &perr) {
+				t.Fatalf("Serve = %v, want an ownFolderError", err)
+			}
+			if _, serr := os.Stat(socket(home)); serr == nil {
+				t.Error("Serve opened the socket")
+			}
+		})
+	}
+}
+
+func TestClearGitFolderRemovesWhatAnEarlierProcessLeft(t *testing.T) {
 	home := t.TempDir()
-	if err := os.Symlink(t.TempDir(), filepath.Join(home, "private")); err != nil {
+	old := filepath.Join(home, "git", "old", "file")
+	if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	env := func(k string) string {
-		if k == "SFY_HOME" {
-			return home
-		}
-		return ""
+	if err := os.WriteFile(old, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 
-	err := Serve(context.Background(), env, &bytes.Buffer{})
+	err := clearGitFolder(home)
 
-	var perr *privateFolderError
-	if !errors.As(err, &perr) {
-		t.Fatalf("Serve = %v, want a privateFolderError", err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, serr := os.Stat(socket(home)); serr == nil {
-		t.Error("Serve opened the socket")
+	entries, err := os.ReadDir(filepath.Join(home, "git"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("git folder holds %v, %v, want no entries", entries, err)
 	}
 }
 

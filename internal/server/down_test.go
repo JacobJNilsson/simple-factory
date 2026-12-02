@@ -16,7 +16,7 @@ func TestDownAnswersThenEndsServeAndRemovesSocket(t *testing.T) {
 	eng, _, _ := newEngine(t)
 	socket := newSocket(t)
 	done := make(chan error, 1)
-	go func() { done <- server.Serve(context.Background(), socket, eng, time.Hour, io.Discard) }()
+	go func() { done <- serveLocked(context.Background(), socket, eng, time.Hour, io.Discard) }()
 	waitForSocket(t, socket)
 
 	ans, err := server.Call(socket, protocol.Request{Command: "down"})

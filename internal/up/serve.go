@@ -27,6 +27,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
+	"github.com/JacobJNilsson/simple-factory/internal/safegit"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/taskcheck"
@@ -224,10 +225,12 @@ func Serve(ctx context.Context, env func(string) string, stderr io.Writer) error
 }
 
 func serve(ctx context.Context, env func(string) string, log io.Writer) error {
-	// sfy checks the private folder before it starts anything, so a link stops sfy before any session or check runs.
-	if err := ensurePrivate(config.Home(env)); err != nil {
+	// sfy checks its own folders before it starts anything, so a link stops sfy before any session or check runs.
+	lock, err := lockFolders(config.Home(env))
+	if err != nil {
 		return err
 	}
+	defer func() { _ = lock.Close() }()
 	p, err := newParts(env)
 	if err != nil {
 		return err
@@ -272,7 +275,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer) error {
 	if err := startDrops(eng, drop.Folder{Home: p.home}, log); err != nil {
 		return err
 	}
-	return server.Serve(ctx, socket(p.home), eng, tickEvery, log)
+	return server.Serve(ctx, lock, socket(p.home), eng, tickEvery, log)
 }
 
 // startDrops creates the folders that senders write, removes old records, and takes the drops that arrived while sfy was down.
@@ -290,17 +293,16 @@ func startDrops(eng *engine.Engine, f drop.Folder, log io.Writer) error {
 	return nil
 }
 
-// privateFolderError reports a private folder path that holds a link or a file, so sfy cannot trust it to hide its files.
-type privateFolderError struct{ path string }
+// ownFolderError reports a path of one of sfy's own folders that holds a link or a file, so sfy cannot trust the folder.
+type ownFolderError struct{ path string }
 
-func (e *privateFolderError) Error() string {
+func (e *ownFolderError) Error() string {
 	return fmt.Sprintf("%s must be a folder, not a link or a file. Move it away and start sfy again", e.path)
 }
 
-// ensurePrivate creates the private folder of the factory folder home with mode 0700, or sets an existing folder to that mode.
-// A link could point the hidden path away from the files that the lead keeps there, so a link or a file stops sfy.
-func ensurePrivate(home string) error {
-	dir := filepath.Join(home, config.PrivateFolder)
+// ensureFolder creates the folder dir with mode 0700, or sets an existing folder to that mode.
+// A link could point the path at a folder that agents can write or read, so a link or a file stops sfy.
+func ensureFolder(dir string) error {
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
@@ -309,9 +311,44 @@ func ensurePrivate(home string) error {
 		return err
 	}
 	if !st.IsDir() {
-		return &privateFolderError{path: dir}
+		return &ownFolderError{path: dir}
 	}
 	return os.Chmod(dir, 0o700)
+}
+
+// lockFolders checks the private folder of the factory folder home, takes the lock of home, and then clears sfy's git folder.
+// The lock comes before the clear, so a second sfy process cannot clear the git folder that the running one uses.
+func lockFolders(home string) (*server.HeldLock, error) {
+	if err := ensureFolder(filepath.Join(home, config.PrivateFolder)); err != nil {
+		return nil, err
+	}
+	lock, err := server.Lock(home)
+	if err != nil {
+		return nil, err
+	}
+	if err := clearGitFolder(home); err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	return lock, nil
+}
+
+// clearGitFolder makes sfy's own git folder as ensureFolder does, and removes everything that an earlier sfy process left in it.
+func clearGitFolder(home string) error {
+	dir := safegit.Folder(home)
+	if err := ensureFolder(dir); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checker returns the runner of task checks. It has the sandbox paths of a worker, and it also hides the sfy socket.

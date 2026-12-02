@@ -120,12 +120,22 @@ func dial(socket string) (net.Conn, error) {
 	return d.DialContext(context.Background(), "unix", socket)
 }
 
+// serveLocked takes the lock of the socket's folder, as the sfy process does, and runs Serve with it until Serve returns.
+func serveLocked(ctx context.Context, socket string, eng *engine.Engine, tick time.Duration, log io.Writer) error {
+	lock, err := server.Lock(filepath.Dir(socket))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	return server.Serve(ctx, lock, socket, eng, tick, log)
+}
+
 // start runs Serve in the background and returns when the socket accepts connections.
 func start(t *testing.T, socket string, eng *engine.Engine, tick time.Duration, log io.Writer) *running {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &running{cancel: cancel, done: make(chan error, 1)}
-	go func() { r.done <- server.Serve(ctx, socket, eng, tick, log) }()
+	go func() { r.done <- serveLocked(ctx, socket, eng, tick, log) }()
 	t.Cleanup(r.stop)
 	waitForSocket(t, socket)
 	return r
@@ -153,7 +163,7 @@ func TestSecondServeFailsWhileFirstRuns(t *testing.T) {
 	eng, _, _ := newEngine(t)
 	socket := newSocket(t)
 	start(t, socket, eng, time.Hour, io.Discard)
-	err := server.Serve(context.Background(), socket, eng, time.Hour, io.Discard)
+	_, err := server.Lock(filepath.Dir(socket))
 	if !errors.Is(err, server.ErrAlreadyRunning) {
 		t.Fatalf("want ErrAlreadyRunning, got %v", err)
 	}
@@ -212,7 +222,7 @@ func TestRegularFileAtSocketPathFails(t *testing.T) {
 	if err := os.WriteFile(socket, []byte("mine"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := server.Serve(context.Background(), socket, eng, time.Hour, io.Discard)
+	err := serveLocked(context.Background(), socket, eng, time.Hour, io.Discard)
 	if err == nil {
 		t.Fatal("want an error")
 	}
@@ -264,7 +274,7 @@ func TestFolderOfAnotherOwnerFails(t *testing.T) {
 	}
 	eng, _, _ := newEngine(t)
 	socket := "/tmp/sfy-owner-test.sock"
-	err := server.Serve(context.Background(), socket, eng, time.Hour, io.Discard)
+	err := serveLocked(context.Background(), socket, eng, time.Hour, io.Discard)
 	if !errors.Is(err, server.ErrNotOwner) {
 		t.Fatalf("want ErrNotOwner, got %v", err)
 	}
@@ -369,9 +379,14 @@ func TestPanicInTickIsLoggedAndTicksContinue(t *testing.T) {
 func TestRequestOverTheLimitIsRefused(t *testing.T) {
 	eng, _, _ := newEngine(t)
 	socket := newSocket(t)
+	lock, err := server.Lock(filepath.Dir(socket))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lock.Close() })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- server.ServeWithMaxLine(ctx, socket, eng, time.Hour, io.Discard, 1024) }()
+	go func() { done <- server.ServeWithMaxLine(ctx, lock, socket, eng, time.Hour, io.Discard, 1024) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
