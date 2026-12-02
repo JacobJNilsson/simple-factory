@@ -97,6 +97,7 @@ func (e *Engine) cleanup(t task.Task) error {
 	if err := e.endSessions(t); err != nil {
 		return err
 	}
+
 	holds, err := e.w.HoldsWork(t)
 	if err != nil {
 		return err
@@ -106,6 +107,7 @@ func (e *Engine) cleanup(t task.Task) error {
 			return err
 		}
 	}
+
 	dir := t.Dir
 	t.Dir = ""
 	// The save comes first, so a failed save retries the whole cleanup and the lead hears of a kept workspace once.
@@ -113,7 +115,12 @@ func (e *Engine) cleanup(t task.Task) error {
 		return err
 	}
 	if holds {
-		return e.message("lead", "sfy", fmt.Sprintf("Task %s is %s, but its workspace %s still holds work, so sfy kept it.", t.ID, t.State, dir))
+		return e.message("lead", "sfy", keptNote(t, dir))
 	}
 	return nil
+}
+
+// keptNote tells the lead that sfy kept the workspace dir of the finished task t, because it holds work.
+func keptNote(t task.Task, dir string) string {
+	return fmt.Sprintf("Task %s is %s, but its workspace %s still holds work, so sfy kept it.", t.ID, t.State, dir)
 }
