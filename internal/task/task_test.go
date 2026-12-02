@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -252,5 +253,28 @@ func TestShownTitleNamesTheLeadOfAnotherFactory(t *testing.T) {
 
 	if got != "Fix it (from a/lead)" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestLabelNamesWhatTheTaskWaitsFor(t *testing.T) {
+	dep := task.Task{ID: "t6", State: task.Working}
+	tests := []struct {
+		name string
+		task task.Task
+		want string
+	}{
+		{"a queued task after another", task.Task{ID: "t7", State: task.Queued, After: []string{"t6"}}, "queued (after t6)"},
+		{"a running check", task.Task{ID: "t7", State: task.Review, Checking: true}, "review (check runs)"},
+		{"a slot wait", task.Task{ID: "t7", State: task.Working, SlotWait: time.Unix(100, 0)}, "working (waits for a slot)"},
+		{"no wait", task.Task{ID: "t7", State: task.Working}, "working"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			all := []task.Task{dep, tt.task}
+
+			if got := tt.task.Label(all); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

@@ -48,12 +48,13 @@ func slotWaiters(tasks []task.Task) []task.Task {
 	return out
 }
 
-// grantSlots lets the waiters go on in their order while a slot is free, and returns the new number of slot holders.
-func (e *Engine) grantSlots(waiters []task.Task, claim *MachineClaim, running int) (int, error) {
+// grantSlots lets the waiters go on in their order while a slot is free.
+// It returns the new number of slot holders and the waiters that found no free slot.
+func (e *Engine) grantSlots(waiters []task.Task, claim *MachineClaim, running int) (int, []task.Task, error) {
 	var errs []error
-	for _, t := range waiters {
+	for i, t := range waiters {
 		if running >= e.cfg.MaxWorkers || e.machineFull(claim, running) != nil {
-			break
+			return running, waiters[i:], errors.Join(errs...)
 		}
 		granted, err := e.goOn(t)
 		errs = append(errs, err)
@@ -61,7 +62,7 @@ func (e *Engine) grantSlots(waiters []task.Task, claim *MachineClaim, running in
 			running++
 		}
 	}
-	return running, errors.Join(errs...)
+	return running, nil, errors.Join(errs...)
 }
 
 // goOn gives a slot to a task that waits for one, and sends the new-message notes that the wait held.

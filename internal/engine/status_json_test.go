@@ -59,30 +59,34 @@ func TestStatusJSONGivesTheFirstWaitThatMatches(t *testing.T) {
 		after  []string
 		// pushing marks a task in review whose review passed.
 		pushing bool
+		// slotWait marks a task that waits for a slot to go on.
+		slotWait bool
 		// working is the number of other tasks that work, out of max_workers 2.
 		working int
 		want    statusWait
 	}{
-		{"an escalation beats a block", task.Escalated, 1, "worker-t5", "Stuck.", nil, false, 0,
+		{"an escalation beats a block", task.Escalated, 1, "worker-t5", "Stuck.", nil, false, false, 0,
 			statusWait{Kind: "escalated", Text: "Stuck.", Tasks: []string{}}},
-		{"a running worker's block", task.Working, 1, "worker-t5", "", nil, false, 0,
+		{"a running worker's block", task.Working, 1, "worker-t5", "", nil, false, false, 0,
 			statusWait{Kind: "blocked", Text: "Which branch?", Tasks: []string{}}},
-		{"a running reviewer's block beats the review", task.Review, 1, "review-t5-1", "", nil, false, 0,
+		{"a running reviewer's block beats the review", task.Review, 1, "review-t5-1", "", nil, false, false, 0,
 			statusWait{Kind: "blocked", Text: "Which branch?", Tasks: []string{}}},
-		{"the block of an earlier reviewer leaves the review", task.Review, 2, "review-t5-1", "", nil, false, 0,
+		{"the block of an earlier reviewer leaves the review", task.Review, 2, "review-t5-1", "", nil, false, false, 0,
 			statusWait{Kind: "review", Tasks: []string{}}},
-		{"a held task", task.Held, 1, "", "", nil, false, 0,
+		{"a held task", task.Held, 1, "", "", nil, false, false, 0,
 			statusWait{Kind: "held", Tasks: []string{}}},
-		{"other tasks beat a full slot", task.Queued, 0, "", "", []string{"t9"}, false, 2,
+		{"other tasks beat a full slot", task.Queued, 0, "", "", []string{"t9"}, false, false, 2,
 			statusWait{Kind: "after", Tasks: []string{"t9"}}},
-		{"a full slot", task.Queued, 0, "", "", nil, false, 2,
+		{"a full slot", task.Queued, 0, "", "", nil, false, false, 2,
 			statusWait{Kind: "slot", Tasks: []string{}}},
-		{"a free slot", task.Queued, 0, "", "", nil, false, 1,
+		{"a free slot", task.Queued, 0, "", "", nil, false, false, 1,
 			statusWait{Tasks: []string{}}},
-		{"a passed review waits for the push", task.Review, 1, "", "", nil, true, 0,
+		{"a passed review waits for the push", task.Review, 1, "", "", nil, true, false, 0,
 			statusWait{Kind: "push", Tasks: []string{}}},
-		{"a working task", task.Working, 1, "", "", nil, false, 0,
+		{"a working task", task.Working, 1, "", "", nil, false, false, 0,
 			statusWait{Tasks: []string{}}},
+		{"a slot wait beats a block", task.Feedback, 1, "worker-t5", "", nil, false, true, 0,
+			statusWait{Kind: "slot", Tasks: []string{}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,6 +94,9 @@ func TestStatusJSONGivesTheFirstWaitThatMatches(t *testing.T) {
 			v.create(t, 6, tt.working, task.Working)
 			tk := task.Task{ID: "t5", Title: "Title", Description: "Do it.", Goal: "Done.", Source: "lead",
 				State: tt.state, Round: tt.round, Reason: tt.reason, After: tt.after, Pushing: tt.pushing, Dir: "/work/t5"}
+			if tt.slotWait {
+				tk.SlotWait = v.clock.now
+			}
 			if tt.block != "" {
 				tk.Blocked = task.Block{Agent: tt.block, Text: "Which branch?", Since: v.clock.now}
 			}

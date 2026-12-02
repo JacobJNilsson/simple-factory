@@ -350,6 +350,22 @@ func TestTheOlderSlotWaitGoesOnFirst(t *testing.T) {
 	}
 }
 
+func TestASlotNoteNamesATaskThatWaitsToGoOn(t *testing.T) {
+	v := newEnv(t)
+	v.oneSlot(10 * time.Minute)
+	v.escalatedWorkers(t, 2, "t1")
+	mustOK(t, v.run("lead", "", "task resume", "", "t1"))
+	v.create(t, 3, 1, task.Queued)
+	v.tick(t)
+
+	v.after(t, 10*time.Minute)
+
+	want := []string{"Task t3 has waited 10 minutes for a worker slot. Task t1 has waited 10 minutes for a slot to go on."}
+	if got := v.slotNotes(t); !slices.Equal(got, want) {
+		t.Errorf("the lead got %q, want %q", got, want)
+	}
+}
+
 func TestAResumeBelowTheCapsTakesASlot(t *testing.T) {
 	v := newEnv(t)
 	v.escalatedWorkers(t, 1, "t1")

@@ -368,9 +368,13 @@ func (t Task) ShownTitle() string {
 }
 
 // Label returns the state for a list or a table. A queued task that waits on others shows them, as in "queued (after t6, t8)".
+// A task that waits for a slot to go on shows it, as in "working (waits for a slot)".
 func (t Task) Label(all []Task) string {
 	if waiting := t.WaitingOn(all); t.State == Queued && len(waiting) > 0 {
 		return fmt.Sprintf("%s (after %s)", t.State, strings.Join(waiting, ", "))
+	}
+	if !t.SlotWait.IsZero() {
+		return fmt.Sprintf("%s (waits for a slot)", t.State)
 	}
 	if t.Checking {
 		return fmt.Sprintf("%s (check runs)", t.State)
