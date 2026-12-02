@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
@@ -88,8 +89,8 @@ func (e *Engine) endApproved(t task.Task) error {
 	return nil
 }
 
-// cleanup ends the sessions of a task that ran, then removes its workspace unless the workspace holds work, and clears Dir.
-// Tick retries it for done and cancelled tasks that still have a Dir.
+// cleanup ends a task's sessions, calls RemoveClones when the task has no repo, and removes the workspace unless it holds work.
+// It clears Dir and names the kept clones in the note, and Tick retries it for done and cancelled tasks that still have a Dir.
 func (e *Engine) cleanup(t task.Task) error {
 	if t.Dir == "" {
 		return nil
@@ -98,6 +99,13 @@ func (e *Engine) cleanup(t task.Task) error {
 		return err
 	}
 
+	var clones []string
+	if t.Repo == "" {
+		var err error
+		if clones, err = e.w.RemoveClones(t); err != nil {
+			return err
+		}
+	}
 	holds, err := e.w.HoldsWork(t)
 	if err != nil {
 		return err
@@ -115,12 +123,17 @@ func (e *Engine) cleanup(t task.Task) error {
 		return err
 	}
 	if holds {
-		return e.message("lead", "sfy", keptNote(t, dir))
+		return e.message("lead", "sfy", keptNote(t, dir, clones))
 	}
 	return nil
 }
 
 // keptNote tells the lead that sfy kept the workspace dir of the finished task t, because it holds work.
-func keptNote(t task.Task, dir string) string {
-	return fmt.Sprintf("Task %s is %s, but its workspace %s still holds work, so sfy kept it.", t.ID, t.State, dir)
+// It names the clones that sfy kept in that workspace, and it names none when clones is empty.
+func keptNote(t task.Task, dir string, clones []string) string {
+	note := fmt.Sprintf("Task %s is %s, but its workspace %s still holds work, so sfy kept it.", t.ID, t.State, dir)
+	if len(clones) > 0 {
+		note += " sfy kept these clones, because they may hold work: " + strings.Join(clones, ", ") + "."
+	}
+	return note
 }
