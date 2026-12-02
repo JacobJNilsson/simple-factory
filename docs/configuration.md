@@ -353,7 +353,7 @@ Set `worker` or `reviewer` to `false` to turn waking off for that kind. Then a `
 
 ## Notes about queued tasks
 
-A task in `working`, `review` or `feedback` holds its worker slot, also while its worker waits for an answer or for a push. When a queued task has waited `queue_wait_note` for a slot, sfy tells the lead once. The note names each active task whose worker reported blocked or that waits for a push, with how long it has waited. sfy sends no note while every slot holds running work.
+A task in `working`, `review` or `feedback` holds its worker slot. It frees the slot while its worker waits for an answer or for a push. When a queued task has waited `queue_wait_note` for a slot, sfy tells the lead once. The note names each task that waits for a slot to go on, with how long it has waited. sfy sends no note while every slot holds running work.
 
 When `max_workers_machine` holds the task back and `max_workers` does not, the note also counts the active tasks on the machine. sfy then sends the note even when no task in this factory waits. The lead still gets one note per wait.
 

@@ -401,6 +401,7 @@ func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
 	}
 	// Every session ended at an operator or a lead agent, so feedback that sends the task back there starts a new worker.
 	ended := t.State == task.Held || t.State == task.Approved
+	pushing := t.Pushing
 	switch t.TakeFeedbackAs(body, mode) {
 	case task.FeedbackToWorker:
 		if err := e.save(t); err != nil {
@@ -416,6 +417,12 @@ func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
 		// The review judges a result that the feedback may change, so it ends without a verdict.
 		t.MoveTo(back)
 		to = e.sess.nameOf(t, back.Agent)
+		// A task that waited for a push held no slot. Without a free slot, holdsNotes keeps the feedback unread.
+		if pushing {
+			if _, err := e.admit(&t); err != nil {
+				return "", err
+			}
+		}
 		if err := e.save(t); err != nil {
 			return "", err
 		}

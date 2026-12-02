@@ -78,7 +78,7 @@ func slotsAndReady(tasks []task.Task) (holders int, ready []task.Task) {
 }
 
 // noteSlotWaits tells the lead once when a ready queued task has waited queue_wait_note for a slot.
-// It needs a local task that waits or a slot waiter, unless machine is set, which means that only max_workers_machine holds the task back.
+// It needs a slot waiter, unless machine is set, which means that only max_workers_machine holds the task back.
 // A task that starts, or a free slot, ends the wait, so a later wait gets its own note.
 func (e *Engine) noteSlotWaits(tasks, waiters []task.Task, started map[string]bool, localFull bool, machine *machineLoad) error {
 	ready := map[string]bool{}
@@ -110,11 +110,10 @@ func (e *Engine) noteSlotWaits(tasks, waiters []task.Task, started map[string]bo
 		if !ok || e.slotNoted[t.ID] || now.Sub(since) < e.cfg.QueueWaitNote {
 			continue
 		}
-		holders := e.waitingTasks(tasks)
-		if len(holders) == 0 && len(waiters) == 0 && machine == nil {
+		if len(waiters) == 0 && machine == nil {
 			continue
 		}
-		if err := e.message("lead", "sfy", e.slotWaitNote(t.ID, now.Sub(since), machine, waiters, holders, now)); err != nil {
+		if err := e.message("lead", "sfy", e.slotWaitNote(t.ID, now.Sub(since), machine, waiters, now)); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -123,28 +122,9 @@ func (e *Engine) noteSlotWaits(tasks, waiters []task.Task, started map[string]bo
 	return errors.Join(errs...)
 }
 
-// slotHolder is an active task that holds a slot while it waits for its worker to push.
-type slotHolder struct {
-	id    string
-	since time.Time
-}
-
-// waitingTasks returns the active tasks that hold a slot while they wait for a push.
-// A push wait counts from the task's last save, which askPush makes. An edit of the task by the lead starts the count again.
-func (e *Engine) waitingTasks(tasks []task.Task) []slotHolder {
-	var out []slotHolder
-	for _, t := range tasks {
-		if t.HoldsSlot() && t.State == task.Review && t.Pushing {
-			out = append(out, slotHolder{id: t.ID, since: t.Updated})
-		}
-	}
-	return out
-}
-
 // slotWaitNote builds the note that tells the lead why a queued task waits for a slot.
 // It counts the machine's active tasks when machine is set, and names the slot waiters that go on first.
-// It then names the waiting tasks that hold a local slot.
-func (e *Engine) slotWaitNote(queued string, waited time.Duration, machine *machineLoad, waiters []task.Task, holders []slotHolder, now time.Time) string {
+func (e *Engine) slotWaitNote(queued string, waited time.Duration, machine *machineLoad, waiters []task.Task, now time.Time) string {
 	parts := []string{fmt.Sprintf("Task %s has waited %s for a worker slot.", queued, minutes(waited))}
 	if machine != nil {
 		parts = append(parts, machine.sentences(e.cfg.MaxWorkersMachine))
@@ -152,13 +132,6 @@ func (e *Engine) slotWaitNote(queued string, waited time.Duration, machine *mach
 	for _, w := range waiters {
 		parts = append(parts, fmt.Sprintf("Task %s has waited %s for a slot to go on.", w.ID, minutes(now.Sub(w.SlotWait))))
 	}
-	if len(holders) == 0 {
-		return strings.Join(parts, " ")
-	}
-	for _, h := range holders {
-		parts = append(parts, fmt.Sprintf("Task %s holds a slot and has waited %s for its worker to push.", h.id, minutes(now.Sub(h.since))))
-	}
-	parts = append(parts, "Answer, escalate or cancel one of these tasks to free a slot.")
 	return strings.Join(parts, " ")
 }
 
