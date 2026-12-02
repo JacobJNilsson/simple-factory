@@ -92,7 +92,7 @@ func TestTheLeadSeesMessagesFromTheOperatorAndSfyWithoutABlock(t *testing.T) {
 	r.storeFrom("operator", "lead", "Ship t4 today.")
 	r.storeFrom("sfy", "lead", "Task t4 is approved.")
 
-	want := "From operator:\nShip t4 today.\n\nFrom sfy:\nTask t4 is approved.\n\n"
+	want := "From operator:\nShip t4 today.\nEnd of the message from operator.\n\nFrom sfy:\nTask t4 is approved.\n\n"
 	if got := r.inbox("lead"); got != want {
 		t.Fatalf("inbox shows %q, want %q", got, want)
 	}

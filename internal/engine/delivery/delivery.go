@@ -529,6 +529,7 @@ func (d *Delivery) reachable(name string) bool {
 
 // formatMessages renders the messages for receiver, as sfy inbox prints them.
 // The lead gets each message from a sender other than the operator and sfy as a block of data.
+// An end line closes each operator message, so a reader of joined notes finds where the message ends.
 func formatMessages(receiver string, msgs []store.Message) string {
 	var b strings.Builder
 	for _, m := range msgs {
@@ -536,7 +537,11 @@ func formatMessages(receiver string, msgs []store.Message) string {
 			b.WriteString(block(m))
 			continue
 		}
-		fmt.Fprintf(&b, "From %s:\n%s\n\n", m.From, m.Body)
+		fmt.Fprintf(&b, "From %s:\n%s\n", m.From, m.Body)
+		if m.From == operator {
+			fmt.Fprintf(&b, "End of the message from %s.\n", operator)
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }
