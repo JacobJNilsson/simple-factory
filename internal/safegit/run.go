@@ -1,0 +1,178 @@
+package safegit
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// gitTimeout bounds one git call, so that a stuck remote cannot hold sfy without end.
+const gitTimeout = 5 * time.Minute
+
+// Network says whether a git call may reach a remote, and whether that remote may be a local path.
+type Network int
+
+const (
+	// Offline is a call that reaches no remote.
+	Offline Network = iota
+	// Remote is a call that reaches a remote with the operator's login settings. It refuses a local path as the remote.
+	Remote
+	// LocalRemote is a call whose remote is a local path or a file:// URL, as LocalURL decides.
+	LocalRemote
+)
+
+// setting is one config key and value that a git call gets with the scope of a -c option.
+type setting struct{ key, value string }
+
+// Runner runs git with settings that no repo can change.
+// It holds sfy's own git folder and the operator's login settings, which it reads once in New.
+type Runner struct {
+	folder string
+	login  []setting
+	// loginErr is the error from reading the login settings, or nil. Every call that reaches a remote returns it.
+	loginErr error
+}
+
+// Folder returns sfy's own git folder in the factory folder home. No task workspace is inside it.
+func Folder(home string) string {
+	return filepath.Join(home, "git")
+}
+
+// New returns a Runner whose own git folder is Folder(home). It makes that folder.
+func New(home string) *Runner {
+	return newRunner(Folder(home), configFiles{})
+}
+
+func newRunner(folder string, files configFiles) *Runner {
+	r := &Runner{folder: folder}
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		r.loginErr = err
+		return r
+	}
+	r.login, r.loginErr = readLogin(folder, files)
+	return r
+}
+
+// LocalURL reports whether url is an absolute path or a file:// URL.
+func LocalURL(url string) bool {
+	return filepath.IsAbs(url) || strings.HasPrefix(url, "file://")
+}
+
+// Clone clones url into dir. It may read a local path only when url passes LocalURL.
+func (r *Runner) Clone(url, dir string) error {
+	n := Remote
+	if LocalURL(url) {
+		n = LocalRemote
+	}
+	_, err := r.run(r.folder, n, "clone", "--", url, dir)
+	return err
+}
+
+// Run runs git in dir and returns its trimmed output.
+func (r *Runner) Run(dir string, n Network, args ...string) (string, error) {
+	return r.run(dir, n, args...)
+}
+
+// run starts git with the settings of n. A failed git process gives an *Error.
+// After a failed read of the login settings, a call that reaches a remote starts no git and returns the read's error.
+func (r *Runner) run(dir string, n Network, args ...string) (string, error) {
+	if n != Offline && r.loginErr != nil {
+		return "", fmt.Errorf("git %s: read the login settings: %w", subcommand(args), r.loginErr)
+	}
+	out, err := start(dir, environment(os.Environ(), r.settings(n)), args)
+	return strings.TrimSpace(out), err
+}
+
+// settings returns the config that every call of network n gets. The login settings come last.
+func (r *Runner) settings(n Network) []setting {
+	fileAccess := "never"
+	if n == LocalRemote {
+		fileAccess = "always"
+	}
+	fixed := []setting{
+		{"core.hooksPath", "/dev/null"},
+		{"core.fsmonitor", "false"},
+		{"protocol.ext.allow", "never"},
+		{"protocol.file.allow", fileAccess},
+		{"gc.auto", "0"},
+		{"maintenance.auto", "false"},
+		{"submodule.recurse", "false"},
+		{"fetch.recurseSubmodules", "false"},
+		{"push.recurseSubmodules", "no"},
+	}
+	return append(fixed, r.login...)
+}
+
+// environment returns the inherited environment without git's variables, plus the settings in git's GIT_CONFIG_COUNT form.
+// That form allows an = in a key, which a credential URL may hold, and keeps the values out of the arguments.
+func environment(inherited []string, settings []setting) []string {
+	env := append(baseEnv(inherited), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT="+strconv.Itoa(len(settings)))
+	for i, s := range settings {
+		n := strconv.Itoa(i)
+		env = append(env, "GIT_CONFIG_KEY_"+n+"="+s.key, "GIT_CONFIG_VALUE_"+n+"="+s.value)
+	}
+	return env
+}
+
+// baseEnv drops each GIT_ variable apart from the identity in GIT_AUTHOR_ and GIT_COMMITTER_.
+// It also drops SSH_ASKPASS, because it names a program.
+func baseEnv(inherited []string) []string {
+	return slices.DeleteFunc(slices.Clone(inherited), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		if name == "SSH_ASKPASS" {
+			return true
+		}
+		identity := strings.HasPrefix(name, "GIT_AUTHOR_") || strings.HasPrefix(name, "GIT_COMMITTER_")
+		return strings.HasPrefix(name, "GIT_") && !identity
+	})
+}
+
+// start runs git in dir with env and returns its output as it is.
+func start(dir string, env, args []string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	// WaitDelay stops a git child that ignores the kill from holding the call open.
+	cmd.WaitDelay = 10 * time.Second
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return "", &Error{Subcommand: subcommand(args), Stderr: strings.TrimSpace(stderr.String()), Err: err}
+	}
+	return stdout.String(), nil
+}
+
+// Error reports a failed git call. It holds no other argument than the subcommand, because a URL may hold a login.
+type Error struct {
+	// Subcommand is the git subcommand, such as fetch, or "" when the call had none.
+	Subcommand string
+	// Stderr is what git wrote to its error output.
+	Stderr string
+	// Err is the error of the process, such as an *exec.ExitError.
+	Err error
+}
+
+func (e *Error) Error() string {
+	return fmt.Sprintf("git %s: %v: %s", e.Subcommand, e.Err, e.Stderr)
+}
+
+func (e *Error) Unwrap() error { return e.Err }
+
+// subcommand returns the first argument that is not an option, or "" when there is none.
+func subcommand(args []string) string {
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			return a
+		}
+	}
+	return ""
+}

@@ -1,4 +1,4 @@
-// Package safegit finds a repo and checks a worktree's git link by reading files, without running git.
+// Package safegit finds a repo and checks a worktree's git link by reading files, and runs git with settings that no repo can change.
 package safegit
 
 import (
