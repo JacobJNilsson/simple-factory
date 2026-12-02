@@ -136,6 +136,8 @@ func TestARepoFileRefusesAGlobalOnlyKey(t *testing.T) {
 		{"[multiplexers.x]\nstart = \"y\"", "multiplexers.x"},
 		{"[wake]\nworker = false", "wake"},
 		{"agent_prefix = [\"nice\"]", "agent_prefix"},
+		{"headless = true", "headless"},
+		{"[agents.tester]\nprompt = \"tester.md\"", "agents.tester"},
 	} {
 		home := t.TempDir()
 		writeRepoFile(t, home, c.body+"\n")
@@ -233,8 +235,8 @@ func TestASfyFolderInAWorktreeOrAParentFolderIsIgnored(t *testing.T) {
 	}
 }
 
-func TestTheSfyFolderRejectsUnknownKeysGlobalKeysAndBrokenTOML(t *testing.T) {
-	for _, body := range []string{"nope = 1\n", "max_workers = 3\n", "no_merge = \n"} {
+func TestTheSfyFolderRejectsUnknownKeysAndBrokenTOML(t *testing.T) {
+	for _, body := range []string{"nope = 1\n", "no_merge = \n"} {
 		home := t.TempDir()
 		repo := filepath.Join(home, "repo")
 		writeSfyFolder(t, repo, body)

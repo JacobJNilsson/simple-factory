@@ -51,18 +51,51 @@ func TestForRepoStopsBeforeTheFirstFolderOfTheWalk(t *testing.T) {
 	}
 }
 
-func TestForRepoFailsOnAGlobalKeyOfAPerRepoOverride(t *testing.T) {
-	home := userHome(t)
-	work := mkdir(t, home, "Developer", "acme")
-	repo := mkdir(t, home, "elsewhere", "web")
-	file := filepath.Join(repo, config.OverrideDir, "config.toml")
-	writeFile(t, file, "max_workers = 3\n")
+// A per-repo override is often the factory layer of another factory, so it reads its repo settings and skips the global ones.
+func TestForRepoReadsOnlyTheRepoSettingsOfAPerRepoOverride(t *testing.T) {
+	for _, c := range []struct {
+		name, body  string
+		wantNoMerge bool
+		// wantUnknown names the setting of the expected RepoFileError. It is empty when ForRepo must succeed.
+		wantUnknown string
+	}{
+		{
+			name:        "global settings are skipped",
+			body:        "headless = true\ndeny_read = [\"/secret\"]\nmax_workers = 3\nno_merge = true\n[session_rules.lead]\nallow = [\"Bash(ls)\"]\n",
+			wantNoMerge: true,
+		},
+		{
+			name:        "process tables are skipped",
+			body:        "no_merge = true\n[agents.tester]\nprompt = \"tester.md\"\n",
+			wantNoMerge: true,
+		},
+		{
+			name:        "an unknown key fails",
+			body:        "no_merge = true\nmade_up = 1\n",
+			wantUnknown: "made_up",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := userHome(t)
+			work := mkdir(t, home, "Developer", "acme")
+			repo := mkdir(t, home, "elsewhere", "web")
+			file := filepath.Join(repo, config.OverrideDir, "config.toml")
+			writeFile(t, file, c.body)
 
-	_, err := config.ForRepo(config.Config{}, home, work, repo)
+			got, err := config.ForRepo(config.Config{}, home, work, repo)
 
-	var bad *config.RepoFileError
-	if !errors.As(err, &bad) || !bad.GlobalOnly || bad.Setting != "max_workers" || bad.File != file {
-		t.Fatalf("got %v, want a RepoFileError for max_workers in %s", err, file)
+			if c.wantUnknown == "" {
+				if err != nil || got.NoMerge != c.wantNoMerge {
+					t.Fatalf("NoMerge = %v, err = %v, want NoMerge %v and no error", got.NoMerge, err, c.wantNoMerge)
+				}
+				return
+			}
+			var bad *config.RepoFileError
+			want := config.RepoFileError{File: file, Setting: c.wantUnknown}
+			if !errors.As(err, &bad) || *bad != want {
+				t.Fatalf("got %v, want %+v", err, want)
+			}
+		})
 	}
 }
 

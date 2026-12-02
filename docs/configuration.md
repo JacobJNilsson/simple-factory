@@ -288,7 +288,7 @@ With `no_merge = true`, `sfy task integrate` refuses, and the approval note tell
 no_merge = true
 ```
 
-A key that sfy does not know, and a global-only key such as `max_workers` or `multiplexer`, is an error that names the file. In a no-merge repo, a hook in the lead's settings also blocks a hand `git push`, `git merge`, `git rebase` and `gh pr merge`. Other repos get no extra rule. To let the lead run `gh pr merge` where it may merge, add `allow = ["Bash(gh pr merge *)"]` to `[session_rules.lead]`. The hook does not follow a subshell, a script, `eval`, `bash -c`, an alias or `gh --repo`. SPEC.md lists what it misses.
+A key that sfy does not know is an error that names the file. A `.sfy/config.toml` may hold global settings, such as `headless` or `[session_rules.lead]`, because it is often the factory folder of another factory. sfy skips them there. In a `.sfy.toml`, a global-only key such as `max_workers` or `multiplexer` is an error that names the file. In a no-merge repo, a hook in the lead's settings also blocks a hand `git push`, `git merge`, `git rebase` and `gh pr merge`. Other repos get no extra rule. To let the lead run `gh pr merge` where it may merge, add `allow = ["Bash(gh pr merge *)"]` to `[session_rules.lead]`. The hook does not follow a subshell, a script, `eval`, `bash -c`, an alias or `gh --repo`. SPEC.md lists what it misses.
 
 ## Hold the push of a task
 

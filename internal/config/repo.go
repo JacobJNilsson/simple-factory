@@ -45,11 +45,11 @@ func (s repoSettings) apply(c *Config) {
 	}
 }
 
-// globalOnly lists the top-level settings that only ~/.sfy/config.toml accepts.
+// globalOnly lists the top-level settings that only the factory's layers accept. The process package reads agents, lists and start.
 var globalOnly = []string{
 	"review_rounds", "max_workers", "max_workers_machine", "resend_minutes", "note_fallback_after", "check_timeout", "lead_start_timeout", "queue_wait_note", "provider", "multiplexer", "models", "allow",
-	"deny_read", "allow_write", "pass_env", "multiplexers", "session_settings", "session_rules", "wake",
-	"agent_prefix",
+	"headless", "deny_read", "allow_write", "pass_env", "multiplexers", "session_settings", "session_rules", "wake",
+	"agent_prefix", "agents", "lists", "start",
 }
 
 // RepoFileError reports a .sfy.toml setting that sfy refuses. File names the file.
@@ -79,6 +79,7 @@ func (e *OverrideError) Error() string {
 // base holds the settings of the factory's layers, so the overrides on the walk of workFolder already reach it.
 // The files .sfy/config.toml in folder and in each parent folder up to userHome come first, nearest first.
 // The parent folders stop before the first folder on the walk of workFolder. An override that sfy does not trust fails with an OverrideError.
+// ForRepo skips the global settings of an override, but a global setting in a .sfy.toml fails.
 // Then come the .sfy.toml files in folder and in each parent folder up to userHome, nearest first.
 // A folder outside userHome counts alone, with no parent folder. Each setting comes from the first file that sets it.
 func ForRepo(base Config, userHome, workFolder, folder string) (Config, error) {
@@ -87,16 +88,20 @@ func ForRepo(base Config, userHome, workFolder, folder string) (Config, error) {
 
 func forRepo(base Config, userHome, workFolder, folder string, uid int) (Config, error) {
 	folders := repoFolders(userHome, folder)
-	files, err := repoOverrideFiles(folders, walkFolders(workFolder, userHome), uid)
+	overrides, err := repoOverrideFiles(folders, walkFolders(workFolder, userHome), uid)
 	if err != nil {
 		return Config{}, err
 	}
-	for _, dir := range folders {
-		files = append(files, filepath.Join(dir, RepoFile))
-	}
 	merged := repoSettings{}
-	for _, file := range files {
-		s, err := readRepoFile(file)
+	for _, file := range overrides {
+		s, err := readRepoFile(file, true)
+		if err != nil {
+			return Config{}, err
+		}
+		merged.fill(s)
+	}
+	for _, dir := range folders {
+		s, err := readRepoFile(filepath.Join(dir, RepoFile), false)
 		if err != nil {
 			return Config{}, err
 		}
@@ -135,7 +140,8 @@ func repoOverrideFiles(folders, walk []string, uid int) ([]string, error) {
 }
 
 // readRepoFile decodes one per-repo file. A missing file gives empty settings.
-func readRepoFile(file string) (repoSettings, error) {
+// skipGlobal skips the global settings, because a per-repo override is often the factory layer of another factory.
+func readRepoFile(file string, skipGlobal bool) (repoSettings, error) {
 	var s repoSettings
 	md, err := toml.DecodeFile(file, &s)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -144,8 +150,12 @@ func readRepoFile(file string) (repoSettings, error) {
 	if err != nil {
 		return repoSettings{}, fmt.Errorf("config: %s: %w", file, err)
 	}
-	if keys := md.Undecoded(); len(keys) > 0 {
-		return repoSettings{}, &RepoFileError{File: file, Setting: keys[0].String(), GlobalOnly: slices.Contains(globalOnly, keys[0][0])}
+	for _, key := range md.Undecoded() {
+		global := slices.Contains(globalOnly, key[0])
+		if global && skipGlobal {
+			continue
+		}
+		return repoSettings{}, &RepoFileError{File: file, Setting: key.String(), GlobalOnly: global}
 	}
 	return s, nil
 }
