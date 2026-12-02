@@ -109,6 +109,8 @@ type Block struct {
 	Text string
 	// Since is when the agent first reported blocked. A repeat by the same agent keeps it.
 	Since time.Time
+	// Worker is true when the task's worker reported the block. A blocked worker holds no slot.
+	Worker bool
 }
 
 // MissingError reports a required part of a task file that is absent or empty.

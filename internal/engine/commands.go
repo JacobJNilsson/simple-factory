@@ -709,6 +709,7 @@ func (e *Engine) reportBlocked(req protocol.Request) (string, error) {
 		t.Blocked.Since = e.c.Now()
 	}
 	t.Blocked.Agent, t.Blocked.Text = req.Caller.Agent, question
+	t.Blocked.Worker = req.Caller.Agent == e.workerOf(t)
 	// The block is saved before the message, so an agent whose message failed sees the error and reports again.
 	if err := e.saveUnstamped(t); err != nil {
 		return "", err

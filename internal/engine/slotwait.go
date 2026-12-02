@@ -92,11 +92,15 @@ func (e *Engine) goOn(t task.Task) (bool, error) {
 }
 
 // holdsNotes reports whether sfy holds the new-message notes of a session, because its task waits for a slot.
+// It also holds them for a blocked worker, so the answer waits in the inbox until the worker gets a slot.
 func (e *Engine) holdsNotes(name string) bool {
 	id, ok := e.sess.parse(name)
 	if !ok {
 		return false
 	}
 	t, err := e.st.Task(id.task)
-	return err == nil && !t.SlotWait.IsZero()
+	if err != nil {
+		return false
+	}
+	return !t.SlotWait.IsZero() || (t.Blocked.Worker && t.Blocked.Agent == name)
 }

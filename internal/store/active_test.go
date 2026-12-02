@@ -47,12 +47,17 @@ func TestActiveListsTheActiveTasksByTheirStateFiles(t *testing.T) {
 	}
 }
 
-func TestActiveLeavesOutATaskThatWaitsForASlot(t *testing.T) {
+// A blocked reviewer keeps the slot of its task, so only the slot wait and the blocked worker leave a task out.
+func TestActiveLeavesOutATaskThatHoldsNoSlot(t *testing.T) {
 	dir := t.TempDir()
 	s := store.Files(dir)
 	waiter := sample("t1", task.Working)
 	waiter.SlotWait = noon
-	for _, tk := range []task.Task{waiter, sample("t2", task.Working)} {
+	blockedWorker := sample("t3", task.Working)
+	blockedWorker.Blocked = task.Block{Agent: "worker-t3", Text: "Which branch?", Since: noon, Worker: true}
+	blockedReviewer := sample("t4", task.Review)
+	blockedReviewer.Blocked = task.Block{Agent: "review-t4-1", Text: "Which branch?", Since: noon}
+	for _, tk := range []task.Task{waiter, sample("t2", task.Working), blockedWorker, blockedReviewer} {
 		if err := s.Create(tk); err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +68,7 @@ func TestActiveLeavesOutATaskThatWaitsForASlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"t2"}; !slices.Equal(got, want) {
+	if want := []string{"t2", "t4"}; !slices.Equal(got, want) {
 		t.Errorf("Active = %v, want %v", got, want)
 	}
 }
