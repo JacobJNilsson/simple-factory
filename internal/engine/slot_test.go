@@ -51,8 +51,8 @@ func (v env) blockedFirst(t *testing.T) {
 	v.l.sent = nil
 }
 
-// pushingFirst runs t1 to a passed review, so it holds a slot while it waits for its worker to push.
-// It then adds the queued task t2 and ticks once.
+// pushingFirst runs t1 to a passed review, so it waits for its worker to push and holds no slot.
+// It then adds the queued task t2 and ticks once, so t2 takes the slot.
 func (v env) pushingFirst(t *testing.T) {
 	t.Helper()
 	v.firstReview(t)
@@ -72,18 +72,30 @@ func (v env) twoWorkingThenQueued(t *testing.T, queued int) {
 	v.tick(t)
 }
 
-func TestABlockedWorkerFreesItsSlot(t *testing.T) {
-	v := newEnv(t)
-	v.oneSlot(10 * time.Minute)
-	v.blockedFirst(t)
-
-	v.after(t, 10*time.Minute)
-
-	if got := v.state(t, "t2").State; got != task.Working {
-		t.Errorf("t2 is %s, want working", got)
+// The worker of t1 waits for an answer or for a push, so the queued t2 takes the one slot and the lead gets no slot note.
+func TestAWaitingWorkerFreesItsSlot(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(env, *testing.T)
+	}{
+		{"blocked", env.blockedFirst},
+		{"pushing", env.pushingFirst},
 	}
-	if got := v.slotNotes(t); len(got) != 0 {
-		t.Errorf("the lead got %q", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := newEnv(t)
+			v.oneSlot(10 * time.Minute)
+			tt.setup(v, t)
+
+			v.after(t, 10*time.Minute)
+
+			if got := v.state(t, "t2").State; got != task.Working {
+				t.Errorf("t2 is %s, want working", got)
+			}
+			if got := v.slotNotes(t); len(got) != 0 {
+				t.Errorf("the lead got %q", got)
+			}
+		})
 	}
 }
 
@@ -184,25 +196,24 @@ func TestABlockedWorkerThatReportsDoneGoesOnWithoutASlotWait(t *testing.T) {
 	}
 }
 
-func TestALeadHearsWhenAQueuedTaskWaitsBehindAPush(t *testing.T) {
+func TestFeedbackWhileTheWorkerPushesWaitsForAFreeSlot(t *testing.T) {
 	v := newEnv(t)
-	v.oneSlot(10 * time.Minute)
+	v.oneSlot(0)
 	v.pushingFirst(t)
+	v.l.sent = nil
 
-	v.after(t, 10*time.Minute)
+	v.feedback(t, "One more thing.")
 
-	got := v.slotNotes(t)
-	if len(got) != 1 || !strings.Contains(got[0], "Task t1 holds a slot and has waited 10 minutes for its worker to push.") {
-		t.Fatalf("the lead got %q", got)
+	if tk := v.state(t, "t1"); tk.State != task.Feedback || !tk.SlotWait.Equal(v.clock.now) {
+		t.Errorf("t1 is %s with the slot wait %v", tk.State, tk.SlotWait)
 	}
-	for _, s := range v.l.started {
-		if s.Name == "worker-t2" {
-			t.Fatal("the worker of t2 started")
-		}
+	unread := slices.ContainsFunc(v.workerBodies(t), func(b string) bool { return strings.Contains(b, "One more thing.") })
+	if !unread || len(v.l.sent) != 0 {
+		t.Errorf("worker-t1 has the feedback unread: %v, and sfy typed %q", unread, v.l.sent)
 	}
 }
 
-func TestNoNoteWhenTheSlotsHoldOnlyRunningWork(t *testing.T) {
+func TestNoNoteWithoutASlotWaiterOrAFullMachine(t *testing.T) {
 	v := newEnv(t)
 	v.oneSlot(10 * time.Minute)
 	mustOK(t, v.run("lead", "", "task new", taskFile))
@@ -219,7 +230,9 @@ func TestNoNoteWhenTheSlotsHoldOnlyRunningWork(t *testing.T) {
 func TestAQueueWaitNoteOfZeroSendsNoNote(t *testing.T) {
 	v := newEnv(t)
 	v.oneSlot(0)
-	v.pushingFirst(t)
+	v.escalatedWorkers(t, 2, "t1")
+	mustOK(t, v.run("lead", "", "task resume", "", "t1"))
+	v.create(t, 3, 1, task.Queued)
 
 	v.after(t, time.Hour)
 
@@ -237,19 +250,6 @@ func TestALeadHearsOnceWhenAQueuedTaskWaitsForAMachineSlot(t *testing.T) {
 	v.after(t, 10*time.Minute)
 
 	want := []string{"Task t3 has waited 10 minutes for a worker slot. This machine has 6 active tasks and max_workers_machine is 6. This factory has 2, api has 1, and web has 3."}
-	if got := v.slotNotes(t); !slices.Equal(got, want) {
-		t.Errorf("the lead got %q, want %q", got, want)
-	}
-}
-
-func TestAMachineSlotNoteNamesAPushingLocalWorker(t *testing.T) {
-	v := newEnv(t)
-	v.withMachine(3, 2, &fakeMachineSlots{others: map[string]int{"web": 1}})
-	v.pushingFirst(t)
-
-	v.after(t, 10*time.Minute)
-
-	want := []string{"Task t2 has waited 10 minutes for a worker slot. This machine has 2 active tasks and max_workers_machine is 2. This factory has 1, and web has 1. Task t1 holds a slot and has waited 10 minutes for its worker to push. Answer, escalate or cancel one of these tasks to free a slot."}
 	if got := v.slotNotes(t); !slices.Equal(got, want) {
 		t.Errorf("the lead got %q, want %q", got, want)
 	}

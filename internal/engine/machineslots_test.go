@@ -154,19 +154,19 @@ func TestTheTickClaimsNothingWithoutAReadyTaskOrALocalSlot(t *testing.T) {
 func TestABusyLockStartsNothingAndKeepsTheWaitTime(t *testing.T) {
 	v := newEnv(t)
 	m := &fakeMachineSlots{others: map[string]int{"web": 1}}
-	log := v.withMachine(2, 2, m)
-	v.pushingFirst(t)
+	log := v.withMachine(3, 3, m)
+	v.twoWorkingThenQueued(t, 1)
 
 	m.busy = true
 	v.after(t, 5*time.Minute)
 	m.busy = false
 	v.after(t, 5*time.Minute)
 
-	if got := countPrefix(*log, "start worker-"); got != 1 {
-		t.Errorf("started %d workers, want 1: %v", got, *log)
+	if got := countPrefix(*log, "start worker-"); got != 0 {
+		t.Errorf("started %d workers, want 0: %v", got, *log)
 	}
-	if got := v.slotNotes(t); len(got) != 1 || !strings.Contains(got[0], "Task t2 has waited 10 minutes") {
-		t.Errorf("the lead got %q, want one note that t2 waited 10 minutes", got)
+	if got := v.slotNotes(t); len(got) != 1 || !strings.Contains(got[0], "Task t3 has waited 10 minutes") {
+		t.Errorf("the lead got %q, want one note that t3 waited 10 minutes", got)
 	}
 }
 
