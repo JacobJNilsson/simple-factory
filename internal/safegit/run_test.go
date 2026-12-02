@@ -16,13 +16,14 @@ func TestALocalRemoteNeedsLocalRemote(t *testing.T) {
 	remote := tempDir(t)
 	git(t, remote, "init", "--bare")
 	r := safegit.New(tempDir(t))
+	repo := find(t, newRepo(t))
 	for _, url := range []string{remote, "file://" + remote} {
 		t.Run(url, func(t *testing.T) {
-			if _, err := r.Run(tempDir(t), safegit.LocalRemote, "ls-remote", url); err != nil {
+			if _, err := r.Shared(repo, safegit.LocalRemote, "ls-remote", url); err != nil {
 				t.Fatalf("LocalRemote: %v", err)
 			}
 
-			_, err := r.Run(tempDir(t), safegit.Remote, "ls-remote", url)
+			_, err := r.Shared(repo, safegit.Remote, "ls-remote", url)
 
 			// The error names the failed subcommand, and neither of its text fields holds the URL.
 			var gitErr *safegit.Error

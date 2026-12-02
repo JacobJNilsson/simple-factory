@@ -88,11 +88,11 @@ func TestReadLoginReturnsTheOperatorsLoginSettingsInOrder(t *testing.T) {
 func TestABrokenLoginFileFailsOnlyCallsThatReachARemote(t *testing.T) {
 	remote := t.TempDir()
 	r := newRunner(t.TempDir(), loginFiles(t, "", "[credential\n"))
-	if _, err := r.Run(remote, Offline, "init", "--bare"); err != nil {
+	if _, err := r.run(remote, Offline, nil, "init", "--bare"); err != nil {
 		t.Fatalf("offline call: %v", err)
 	}
 
-	_, err := r.Run(t.TempDir(), LocalRemote, "ls-remote", remote)
+	_, err := r.run(t.TempDir(), LocalRemote, nil, "ls-remote", remote)
 
 	if err == nil {
 		t.Fatal("a call that reaches a remote ran with a broken login file")
@@ -109,16 +109,16 @@ func TestAReposLoginSettingsComeBeforeTheOperators(t *testing.T) {
 		{"config", "core.sshCommand", "repo-ssh"},
 		{"config", "credential.helper", "repo-helper"},
 	} {
-		if _, err := r.Run(repo, Offline, args...); err != nil {
+		if _, err := r.run(repo, Offline, nil, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	ssh, err := r.Run(repo, Offline, "config", "--get", "core.sshCommand")
+	ssh, err := r.run(repo, Offline, nil, "config", "--get", "core.sshCommand")
 	if err != nil {
 		t.Fatal(err)
 	}
-	helpers, err := r.Run(repo, Offline, "config", "--get-all", "credential.helper")
+	helpers, err := r.run(repo, Offline, nil, "config", "--get-all", "credential.helper")
 	if err != nil {
 		t.Fatal(err)
 	}

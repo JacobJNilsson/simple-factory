@@ -71,22 +71,22 @@ func (r *Runner) Clone(url, dir string) error {
 	if LocalURL(url) {
 		n = LocalRemote
 	}
-	_, err := r.run(r.folder, n, "clone", "--", url, dir)
+	_, err := r.run(r.folder, n, nil, "clone", "--", url, dir)
 	return err
 }
 
 // Run runs git in dir and returns its trimmed output.
 func (r *Runner) Run(dir string, n Network, args ...string) (string, error) {
-	return r.run(dir, n, args...)
+	return r.run(dir, n, nil, args...)
 }
 
-// run starts git with the settings of n. A failed git process gives an *Error.
+// run starts git in dir with the settings of n and the variables in vars, such as GIT_DIR. A failed git process gives an *Error.
 // After a failed read of the login settings, a call that reaches a remote starts no git and returns the read's error.
-func (r *Runner) run(dir string, n Network, args ...string) (string, error) {
+func (r *Runner) run(dir string, n Network, vars []string, args ...string) (string, error) {
 	if n != Offline && r.loginErr != nil {
 		return "", fmt.Errorf("git %s: read the login settings: %w", subcommand(args), r.loginErr)
 	}
-	out, err := start(dir, environment(os.Environ(), r.settings(n)), args)
+	out, err := start(dir, append(environment(os.Environ(), r.settings(n)), vars...), args)
 	return strings.TrimSpace(out), err
 }
 

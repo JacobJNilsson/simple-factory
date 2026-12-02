@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// maxLinkSize is the largest .git or gitdir file that sfy reads. Git writes one short line, so a larger file is not git's.
+// maxLinkSize is the largest .git, gitdir or HEAD file that sfy reads. Git writes one short line, so a larger file is not git's.
 const maxLinkSize = 4 << 10
 
 // ErrNoRepo says that neither a folder nor any folder above it holds a repo.
@@ -170,6 +170,31 @@ func checkBackLink(gitDir, root string) error {
 // readLink returns the path that a .git or gitdir file names, cleaned and made absolute from base.
 // A .git file holds one "gitdir: <path>" line, and a gitdir file holds one path line.
 func readLink(file, base string) (string, error) {
+	line, err := readLine(file)
+	if err != nil {
+		return "", err
+	}
+	ok := true
+	if filepath.Base(file) == ".git" {
+		line, ok = strings.CutPrefix(line, "gitdir: ")
+	}
+	if !ok || line == "" || strings.ContainsAny(line, "\r\n") {
+		return "", fmt.Errorf("%s does not hold one path line", file)
+	}
+	if !filepath.IsAbs(line) {
+		line = filepath.Join(base, line)
+	}
+	return filepath.Clean(line), nil
+}
+
+// Head returns the content of the HEAD file in gitDir without its final newline, such as "ref: refs/heads/main".
+// HEAD must be a regular file of at most 4 KiB.
+func Head(gitDir string) (string, error) {
+	return readLine(filepath.Join(gitDir, "HEAD"))
+}
+
+// readLine returns the content of a regular file of at most maxLinkSize bytes, without its final newline.
+func readLine(file string) (string, error) {
 	info, err := os.Lstat(file)
 	if err != nil {
 		return "", err
@@ -181,15 +206,5 @@ func readLink(file, base string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	line, ok := strings.TrimSuffix(string(b), "\n"), true
-	if filepath.Base(file) == ".git" {
-		line, ok = strings.CutPrefix(line, "gitdir: ")
-	}
-	if !ok || line == "" || strings.ContainsAny(line, "\r\n") {
-		return "", fmt.Errorf("%s does not hold one path line", file)
-	}
-	if !filepath.IsAbs(line) {
-		line = filepath.Join(base, line)
-	}
-	return filepath.Clean(line), nil
+	return strings.TrimSuffix(string(b), "\n"), nil
 }
