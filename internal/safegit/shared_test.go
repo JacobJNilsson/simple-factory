@@ -170,12 +170,16 @@ func TestSharedAndMergeRefuseARepoWithReftable(t *testing.T) {
 	}
 }
 
-func TestRunInWorktreeRefusesASubcommandOtherThanStatusOrRebase(t *testing.T) {
+func TestRunInWorktreeRefusesASubcommandOtherThanRebase(t *testing.T) {
 	r := runner(t)
 	main := newRepo(t)
 
+	_, statusErr := r.RunInWorktree(main, safegit.Offline, "status", "--porcelain")
 	_, err := r.RunInWorktree(main, safegit.Offline, "config", "sfy.probe", "set")
 
+	if statusErr == nil {
+		t.Error("RunInWorktree ran git status")
+	}
 	if err == nil {
 		t.Fatal("RunInWorktree ran git config")
 	}

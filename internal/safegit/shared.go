@@ -6,20 +6,16 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 )
 
 // ErrReftable says that a repo keeps its refs in git's reftable format, which the anchor does not support.
 var ErrReftable = errors.New("the repo uses reftable refs, which sfy does not support")
 
-// worktreeSubcommands are the git subcommands that RunInWorktree allows.
-var worktreeSubcommands = []string{"status", "rebase"}
-
-// RunInWorktree runs git status or git rebase in dir, with the git folder and config that git finds from dir.
+// RunInWorktree runs git rebase in dir, with the git folder and config that git finds from dir.
 // It refuses every other subcommand.
 func (r *Runner) RunInWorktree(dir string, n Network, args ...string) (string, error) {
-	if sub := subcommand(args); !slices.Contains(worktreeSubcommands, sub) {
-		return "", fmt.Errorf("git %s: sfy runs only status and rebase in a worktree", sub)
+	if sub := subcommand(args); sub != "rebase" {
+		return "", fmt.Errorf("git %s: sfy runs only rebase in a worktree", sub)
 	}
 	return r.run(dir, n, nil, args...)
 }

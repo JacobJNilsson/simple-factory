@@ -592,19 +592,45 @@ func cloneName(repo string) string {
 	return last + "-" + hex.EncodeToString(sum[:])[:8]
 }
 
-// HoldsWork reports whether a task's workspace holds work that Remove would delete.
-// A worktree holds work when git status shows changes or untracked files. A plain folder holds work when it is not empty.
+// HoldsWork reports whether a task's workspace holds work that Remove would delete, such as files in a plain folder.
+// A worktree holds work when it differs from the task branch, when that branch is gone, or when its git link is wrong.
 func (w *Workspaces) HoldsWork(t task.Task) (bool, error) {
 	dir := w.dir(t.ID)
-	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-		out, err := w.git.RunInWorktree(dir, safegit.Offline, "status", "--porcelain")
-		return out != "", err
-	}
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
-	return len(entries) > 0, err
+	if err != nil || t.Repo == "" {
+		return len(entries) > 0, err
+	}
+	repo, err := safegit.Find(w.RepoFolder(t.Repo))
+	if err != nil {
+		return false, err
+	}
+	tip, err := branchTip(w.git, repo, w.BranchOf(t))
+	if err != nil || tip == "" {
+		return tip == "", err
+	}
+	dirty, err := w.git.Status(repo, dir, tip)
+	if gitErr := (*safegit.GitFileError)(nil); errors.As(err, &gitErr) {
+		return true, nil
+	}
+	return dirty, err
+}
+
+// branchTip returns the sha of the local branch, or "" when the repo has no such branch.
+func branchTip(g *safegit.Runner, repo safegit.Repo, branch string) (string, error) {
+	ref := "refs/heads/" + branch
+	out, err := g.Shared(repo, safegit.Offline, "for-each-ref", "--format=%(objectname) %(refname)", ref)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if sha, name, _ := strings.Cut(line, " "); name == ref {
+			return sha, nil
+		}
+	}
+	return "", nil
 }
 
 // HasRemote reports whether the task's repo has a remote. A repo that exists only locally has none.

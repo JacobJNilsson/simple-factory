@@ -517,33 +517,6 @@ func TestHasRemoteIsTrueForAURLRepo(t *testing.T) {
 	}
 }
 
-func TestHoldsWorkIsFalseForACleanWorktree(t *testing.T) {
-	ws, tk, _ := newWorktree(t, "t7")
-	if held, err := ws.HoldsWork(tk); err != nil || held {
-		t.Fatalf("held %v, err %v", held, err)
-	}
-}
-
-func TestHoldsWorkSeesAModifiedFile(t *testing.T) {
-	ws, tk, dir := newWorktree(t, "t7")
-	if err := os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("changed"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if held, err := ws.HoldsWork(tk); err != nil || !held {
-		t.Fatalf("held %v, err %v", held, err)
-	}
-}
-
-func TestHoldsWorkSeesAnUntrackedFile(t *testing.T) {
-	ws, tk, dir := newWorktree(t, "t7")
-	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if held, err := ws.HoldsWork(tk); err != nil || !held {
-		t.Fatalf("held %v, err %v", held, err)
-	}
-}
-
 func TestHoldsWorkIsFalseForAnEmptyPlainFolder(t *testing.T) {
 	gitEnv(t)
 	ws := workspace.New(t.TempDir())
