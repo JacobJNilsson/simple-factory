@@ -18,7 +18,7 @@ type Sandbox struct {
 // Wrap returns the argv that runs argv in dir under the sandbox. tmp is the one temp folder that the command may write.
 // It uses bwrap on Linux and sandbox-exec on macOS. The command has no network limit.
 func (s Sandbox) Wrap(goos, dir, tmp string, argv []string) ([]string, error) {
-	write := existing(append([]string{dir, tmp, worktreeGitDir(dir)}, s.AllowWrite...))
+	write := existing(append([]string{dir, tmp}, s.AllowWrite...))
 	deny := existing(s.DenyRead)
 	switch goos {
 	case "linux":
@@ -83,21 +83,4 @@ func existing(paths []string) []string {
 		}
 	}
 	return out
-}
-
-// worktreeGitDir returns the git folder that a linked worktree names in its .git file, or "" for any other folder.
-// It reads the file and runs no git, because the worker controls the repo's git settings.
-func worktreeGitDir(dir string) string {
-	b, err := os.ReadFile(filepath.Join(dir, ".git"))
-	if err != nil {
-		return ""
-	}
-	path, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
-	if !ok {
-		return ""
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
-	}
-	return path
 }

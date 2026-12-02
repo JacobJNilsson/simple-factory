@@ -92,6 +92,9 @@ type Workspaces interface {
 	HasRemote(task.Task) (bool, error)
 	// RepoFolder returns the folder that a task on repo belongs to, which exists after the first clone.
 	RepoFolder(repo string) string
+	// GitFolder returns the git folder of the task's worktree after it checks the workspace's git link against the task's repo.
+	// It returns "" for a task with no repo.
+	GitFolder(task.Task) (string, error)
 	// Integrate rebases the task branch onto the repo's default branch, fast-forwards the default branch, and pushes it when the repo has a remote.
 	Integrate(task.Task) error
 }

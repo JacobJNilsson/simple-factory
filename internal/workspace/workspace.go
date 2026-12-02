@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/safegit"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -598,6 +599,19 @@ func (w *Workspaces) RepoFolder(repo string) string {
 		return local
 	}
 	return filepath.Join(w.home, "repos", cloneName(repo))
+}
+
+// GitFolder returns the git folder of a task's worktree, or "" for a task with no repo.
+// It reads files and runs no git, and a git link that does not lead into the task's repo gives a *safegit.GitFileError.
+func (w *Workspaces) GitFolder(t task.Task) (string, error) {
+	if t.Repo == "" {
+		return "", nil
+	}
+	repo, err := safegit.Find(w.RepoFolder(t.Repo))
+	if err != nil {
+		return "", err
+	}
+	return repo.Worktree(t.Dir)
 }
 
 // Remove deletes the folder of a task. A worktree's branch stays.

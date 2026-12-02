@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/taskcheck"
 )
 
@@ -52,7 +53,7 @@ func TestWrapOnMacOSWritesTheProfileForSandboxExec(t *testing.T) {
 	}
 }
 
-func TestWrapLetsAWorktreeWriteItsGitFolder(t *testing.T) {
+func TestWrapIgnoresTheGitFileOfTheWorkspace(t *testing.T) {
 	dir, tmp, gitDir := t.TempDir(), t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: "+gitDir+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -60,8 +61,21 @@ func TestWrapLetsAWorktreeWriteItsGitFolder(t *testing.T) {
 
 	argv, err := taskcheck.Sandbox{}.Wrap("linux", dir, tmp, []string{"true"})
 
-	if err != nil || !strings.Contains(strings.Join(argv, " "), " --bind "+realPath(t, gitDir)+" ") {
-		t.Fatalf("argv = %v, err = %v", argv, err)
+	if err != nil || strings.Contains(strings.Join(argv, " "), realPath(t, gitDir)) {
+		t.Fatalf("argv = %v, err = %v, want no write rule for the folder that .git names", argv, err)
+	}
+}
+
+func TestStartShellLetsTheCommandWriteTheGivenGitFolder(t *testing.T) {
+	prefix, log := recordingPrefix(t)
+	r := taskcheck.Runner{Ctx: context.Background(), Timeout: time.Minute, Prefix: prefix}
+	gitDir := t.TempDir()
+
+	startShell(r, engine.ShellSpec{Dir: t.TempDir(), Command: "true", Sandbox: true, TaskCheck: true, GitDir: gitDir})
+
+	// The prefix logs the sandbox's argv, which names each write path, whether or not the sandbox can run here.
+	if lines := logged(t, log); !strings.Contains(strings.Join(lines, "\n"), realPath(t, gitDir)) {
+		t.Fatalf("prefix log %q, want a write rule for %s", lines, gitDir)
 	}
 }
 

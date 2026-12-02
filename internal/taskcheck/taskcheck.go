@@ -79,6 +79,9 @@ func (r Runner) StartShell(spec engine.ShellSpec, done func(engine.CheckResult))
 		mkErr = os.MkdirAll(spec.Drop, 0o700)
 		box.AllowWrite = append(box.AllowWrite, spec.Drop)
 	}
+	if spec.GitDir != "" {
+		box.AllowWrite = append(box.AllowWrite, spec.GitDir)
+	}
 	wrap := func(dir, tmp string, argv []string) ([]string, error) {
 		if mkErr != nil {
 			return nil, mkErr

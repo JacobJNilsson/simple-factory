@@ -13,6 +13,8 @@ const (
 	CauseSandboxBlocked PreflightCause = "sandbox-blocked"
 	// CausePrefixFailed means agent_prefix cannot run a command, or does not keep the command's process id.
 	CausePrefixFailed PreflightCause = "prefix-failed"
+	// CauseWorkspaceMismatch means the git link of a task's workspace does not lead into the task's repo.
+	CauseWorkspaceMismatch PreflightCause = "workspace-mismatch"
 )
 
 // PreflightError says that a session cannot start until the operator fixes the machine.

@@ -150,6 +150,9 @@ type fakeWorkspaces struct {
 	clonesErr error
 	// clonesAsked lists the tasks that RemoveClones ran for.
 	clonesAsked []string
+	// gitFolder is the git folder that GitFolder returns. gitFolderErr makes it fail.
+	gitFolder    string
+	gitFolderErr error
 }
 
 func (f *fakeWorkspaces) RemoveClones(t task.Task) ([]string, error) {
@@ -221,6 +224,9 @@ func (f *fakeWorkspaces) HoldsWork(t task.Task) (bool, error) {
 	return f.dirty[t.ID], nil
 }
 func (f *fakeWorkspaces) RepoFolder(repo string) string { return "/folder/" + repo }
+func (f *fakeWorkspaces) GitFolder(task.Task) (string, error) {
+	return f.gitFolder, f.gitFolderErr
+}
 func (f *fakeWorkspaces) Integrate(t task.Task) error {
 	f.integrated = append(f.integrated, t.ID)
 	return f.integrateErr

@@ -50,6 +50,8 @@ type ShellSpec struct {
 	PassEnv *[]string
 	// TaskCheck is true when the command runs the task's check, so it runs behind agent_prefix.
 	TaskCheck bool
+	// GitDir is the checked git folder of the task's worktree, which the sandbox lets the command write. It is empty for a task with no repo.
+	GitDir string
 }
 
 // ShellChecker is a Checker that runs a command with a shell agent's permissions and reads its drop folder.
@@ -181,23 +183,31 @@ func (e *Engine) runAgent(t task.Task, run checkRun, a process.Agent) (string, e
 		lines[i] = c.Line
 	}
 	e.checking[t.ID] = run
-	e.runShell(t.ID, t.Dir, run, a)
+	e.runShell(t, run, a)
 	if err := e.refreshStatus(); err != nil {
 		e.logf("status of task %s not written: %v", t.ID, err)
 	}
 	return fmt.Sprintf("sfy runs the %s now: %s. Its result comes as a message. When it passes, the review starts.", run.at.Agent, strings.Join(lines, "; ")), nil
 }
 
-// runShell starts the command of run that comes next.
-func (e *Engine) runShell(id, dir string, run checkRun, a process.Agent) {
-	done := func(r CheckResult) { e.checkDone(id, run.seq, r) }
+// runShell starts the command of run that comes next, after it checks the task's git link.
+// A failed check starts no command and gives done a *PreflightError on a new goroutine, because done takes the engine's lock.
+func (e *Engine) runShell(t task.Task, run checkRun, a process.Agent) {
+	done := func(r CheckResult) { e.checkDone(t.ID, run.seq, r) }
+	gitDir, err := e.w.GitFolder(t)
+	if err != nil {
+		e.logf("git link of task %s: %v", t.ID, err)
+		msg := fmt.Sprintf("The workspace of task %s does not match its repo. Check the workspace, then run sfy task resume %s.", t.ID, t.ID)
+		go done(CheckResult{Err: &PreflightError{Cause: CauseWorkspaceMismatch, Msg: msg}})
+		return
+	}
 	command := run.cmds[run.next]
 	if sc, ok := e.ck.(ShellChecker); ok {
 		p := a.Permissions
-		sc.StartShell(ShellSpec{Dir: dir, Command: command.Line, Sandbox: p.Sandbox, AllowWrite: p.AllowWrite, DenyRead: p.DenyRead, Drop: run.drop, PassEnv: p.PassEnv, TaskCheck: command.TaskCheck}, done)
+		sc.StartShell(ShellSpec{Dir: t.Dir, Command: command.Line, Sandbox: p.Sandbox, AllowWrite: p.AllowWrite, DenyRead: p.DenyRead, Drop: run.drop, PassEnv: p.PassEnv, TaskCheck: command.TaskCheck, GitDir: gitDir}, done)
 		return
 	}
-	e.ck.Start(dir, command.Line, done)
+	e.ck.Start(t.Dir, command.Line, done)
 }
 
 // checkDone takes the result of a command. It ignores a run that endSessions or startWorker dropped.
@@ -242,7 +252,7 @@ func (e *Engine) applyCheck(id string, run checkRun, r CheckResult) error {
 	if r.Err == nil && run.next+1 < len(run.cmds) {
 		run.next++
 		e.checking[id] = run
-		e.runShell(id, t.Dir, run, e.proc.Agents[run.at.Agent])
+		e.runShell(t, run, e.proc.Agents[run.at.Agent])
 		return nil
 	}
 	e.record(id, run.at.Agent, r.Output)
@@ -267,13 +277,16 @@ func (e *Engine) endAgent(t task.Task, run checkRun, r CheckResult) error {
 	return e.failAt(t, run.at, failure{from: "sfy", note: note, why: why})
 }
 
-// checkCannotStart escalates a task whose command never ran, because agent_prefix failed.
-// The fix is on the machine, so sfy counts no round, and the resumed task waits at its worker.
+// checkCannotStart escalates a task whose command never ran, because agent_prefix failed or the workspace does not match its repo.
+// The fix is outside the task's work, so sfy counts no round, and the resumed task waits at its worker.
 func (e *Engine) checkCannotStart(t task.Task, at process.Position, pre *PreflightError) error {
 	note := func(t task.Task) string {
 		return fmt.Sprintf("The check of task %s cannot start, so no review started: %s\n\nThe task is escalated. Run sfy report done again after the task resumes.", t.ID, pre.Msg)
 	}
 	why := func(t task.Task) string {
+		if pre.Cause == CauseWorkspaceMismatch {
+			return pre.Msg
+		}
 		return fmt.Sprintf("Its check cannot start. Fix this, then run sfy task resume %s: %s", t.ID, pre.Msg)
 	}
 	return e.failTo(t, at, process.Target{List: process.Escalated}, failure{from: "sfy", note: note, why: why})
