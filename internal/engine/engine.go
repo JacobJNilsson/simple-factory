@@ -34,11 +34,6 @@ type SessionSpec struct {
 	HasRepo bool
 	// Branch is the git branch of the task. It is empty for a task with no repo.
 	Branch string
-	// Lease is the sha that the remote branch of a task with an existing branch had at checkout or at the last push.
-	// A worker may force-push with a lease on that sha, and on no other.
-	Lease string
-	// NoPush is true while the operator holds the push of the task. The session gets no push permission.
-	NoPush bool
 	// ResumePrompt is the first message of any session whose recorded conversation the provider resumes.
 	ResumePrompt string
 	// Resume continues the recorded conversation of a worker or a reviewer. The start then fails rather than begin a new conversation.

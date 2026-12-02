@@ -36,11 +36,11 @@ func TestAPassedReviewOfAHeldTaskAsksForNoPushAndTellsLead(t *testing.T) {
 	}
 }
 
-func TestTheWorkerOfAHeldTaskStartsWithoutPushPermission(t *testing.T) {
+func TestTheWorkerOfAHeldTaskLearnsThatTheOperatorHoldsThePush(t *testing.T) {
 	v := newEnv(t)
 	v.heldReview(t)
 
-	if s := v.l.started[0]; !s.NoPush || !strings.Contains(s.Prompt, "holds the push") {
+	if s := v.l.started[0]; !strings.Contains(s.Prompt, "holds the push") {
 		t.Fatalf("started %+v", s)
 	}
 }
@@ -55,7 +55,7 @@ func TestTaskPushReleasesTheHoldAndStartsAWorkerThatMayPush(t *testing.T) {
 		t.Fatalf("got %+v", tk)
 	}
 	last := v.l.started[len(v.l.started)-1]
-	if last.Name != "worker-t1" || last.NoPush || !strings.Contains(last.Prompt, "Push the branch now") {
+	if last.Name != "worker-t1" || !strings.Contains(last.Prompt, "Run sfy push.") || strings.Contains(last.Prompt, "holds the push") {
 		t.Fatalf("started %+v", last)
 	}
 	mustOK(t, v.run("worker-t1", "t1", "report pushed", "Pushed."))
@@ -72,11 +72,7 @@ func TestThePushWorkerStartsWithTheSpecOfTheFirstWorker(t *testing.T) {
 	mustOK(t, v.run("lead", "", "task push", "", "t1"))
 
 	last := v.l.started[len(v.l.started)-1]
-	if !first.NoPush || last.NoPush {
-		t.Fatalf("NoPush of the first worker %v and the push worker %v", first.NoPush, last.NoPush)
-	}
 	first.Prompt, last.Prompt = "", ""
-	first.NoPush = false
 	if !reflect.DeepEqual(first, last) {
 		t.Fatalf("first worker %+v, push worker %+v", first, last)
 	}
@@ -100,7 +96,7 @@ func TestFeedbackOnAHeldTaskKeepsTheHold(t *testing.T) {
 		t.Fatalf("got %+v", tk)
 	}
 	v.tick(t)
-	if last := v.l.started[len(v.l.started)-1]; !last.NoPush {
+	if last := v.l.started[len(v.l.started)-1]; !strings.Contains(last.Prompt, "holds the push") {
 		t.Fatalf("started %+v", last)
 	}
 }
@@ -116,7 +112,7 @@ func TestFeedbackAfterTheReleaseRestartsTheWorkerWithoutPush(t *testing.T) {
 		t.Fatalf("got %+v", tk)
 	}
 	v.tick(t)
-	if last := v.l.started[len(v.l.started)-1]; !last.NoPush {
+	if last := v.l.started[len(v.l.started)-1]; !strings.Contains(last.Prompt, "holds the push") {
 		t.Fatalf("started %+v", last)
 	}
 }
@@ -129,7 +125,7 @@ func TestATaskWithoutThePushSectionPushesAsBefore(t *testing.T) {
 	if got := v.pushNotes(t); len(got) != 1 {
 		t.Fatalf("worker got %v", v.workerBodies(t))
 	}
-	if v.l.started[0].NoPush {
+	if strings.Contains(v.l.started[0].Prompt, "holds the push") {
 		t.Fatalf("started %+v", v.l.started[0])
 	}
 }

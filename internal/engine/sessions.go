@@ -243,7 +243,7 @@ func (s *sessions) specFor(t task.Task, agent, prompt string) SessionSpec {
 	if s.isStartAgent(t, o.Name) {
 		spec.Model = t.WorkerModel(spec.Model)
 	}
-	spec.HasRepo, spec.Branch, spec.Lease, spec.NoPush = t.Repo != "", s.branchOf(t), t.Lease, t.HoldsPush() || !perm.Push
+	spec.HasRepo, spec.Branch = t.Repo != "", s.branchOf(t)
 	return spec
 }
 

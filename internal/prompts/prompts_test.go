@@ -199,7 +199,7 @@ func TestForRejectsAnUnknownKind(t *testing.T) {
 
 // allowed lists the commands that each kind may run, from the spec's command table.
 var allowed = map[string][]string{
-	"worker":   {"report done", "report blocked", "report progress", "report pushed", "inbox", "task list", "task show", "status"},
+	"worker":   {"report done", "report blocked", "report progress", "report pushed", "push", "inbox", "task list", "task show", "status"},
 	"reviewer": {"verdict pass", "verdict fail", "report blocked", "inbox", "task list", "task show", "status"},
 	"lead": {"task new", "task edit", "task queue", "task list", "task show", "task cancel", "task resume", "task feedback", "task complete", "task integrate", "task push", "task archive", "task remote",
 		"send", "escalate", "unstick", "inbox", "status", "restart", "factories", "label"},
@@ -301,10 +301,13 @@ func TestWorkerPromptWithARepoHasBothParts(t *testing.T) {
 	if !strings.HasPrefix(text, strings.TrimRight(base, "\n")) {
 		t.Error("repo prompt does not start with the common part")
 	}
-	for _, want := range []string{"git push -u origin", "`sfy report pushed", "no remote"} {
+	for _, want := range []string{"`sfy push`", "`sfy report pushed", "no remote"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("repo prompt lacks %q", want)
 		}
+	}
+	if regexp.MustCompile("git push [-a-z]").MatchString(text) {
+		t.Error("repo prompt gives a git push command")
 	}
 }
 

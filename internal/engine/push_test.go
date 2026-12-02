@@ -41,7 +41,7 @@ func (v env) pushNotes(t *testing.T) []string {
 	t.Helper()
 	var out []string
 	for _, b := range v.workerBodies(t) {
-		if strings.Contains(b, "Push the branch now") {
+		if strings.Contains(b, "Run sfy push.") {
 			out = append(out, b)
 		}
 	}

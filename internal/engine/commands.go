@@ -794,7 +794,7 @@ func (e *Engine) askPush(t task.Task, at process.Position, from string) error {
 	if err := e.save(t); err != nil {
 		return err
 	}
-	note := fmt.Sprintf("Review round %d of task %s passed. %s", t.Round, t.ID, pushNow(t))
+	note := fmt.Sprintf("Review round %d of task %s passed. %s", t.Round, t.ID, pushNow)
 	// A repo whose config cannot be read gets no draft rule, because the worker opens no PR unless the task asks.
 	if cfg, err := e.configFor(t); err == nil && cfg.DraftPR {
 		note += " Any PR you open must be a draft. Use gh pr create --draft."
@@ -827,12 +827,6 @@ func (e *Engine) reportPushed(req protocol.Request) (string, error) {
 	if run, ok := e.checking[t.ID]; ok {
 		return "", fmt.Errorf("task %s already reported its push, and sfy runs the %s now", t.ID, run.at.Agent)
 	}
-	if t.Existing != "" {
-		// A later round must lease on the sha that this push left on the remote. A failed lookup keeps the old sha, so a push fails safe.
-		if sha, err := e.w.RemoteBranch(t); err == nil {
-			t.Lease = sha
-		}
-	}
 	report := text(req, req.Args)
 	if keepNote(&t, report) {
 		t.Pushed = report
@@ -845,13 +839,8 @@ func (e *Engine) reportPushed(req protocol.Request) (string, error) {
 	return e.passFrom(t, at, handoff{from: req.Caller.Agent, pushed: true})
 }
 
-// pushNow tells a worker to push. A task with an existing branch gets the one lease form that its settings allow.
-func pushNow(t task.Task) string {
-	if t.Existing == "" {
-		return "Push the branch now, then run sfy report pushed <summary>."
-	}
-	return fmt.Sprintf("Push the existing branch now with exactly `git push --force-with-lease=%s:%s origin HEAD:%s`, then run sfy report pushed <summary>. The lease makes git refuse the push when the remote branch moved since checkout. In that case run sfy report blocked.", t.Existing, t.Lease, t.Existing)
-}
+// pushNow tells a worker to push the task branch through sfy, which pushes with the task's lease.
+const pushNow = "Run sfy push. Then run sfy report pushed <summary>. If sfy push fails, run sfy report blocked <error>."
 
 // approve moves a task to the lead agent at at and tells the lead, as sfy, to integrate it. pushed is true when the worker pushed the branch.
 // A lead agent with a prompt key gives that text as the note instead, and its message key follows the note.
@@ -954,7 +943,7 @@ func (e *Engine) releasePush(t task.Task, at process.Position) error {
 	if err := e.save(t); err != nil {
 		return err
 	}
-	prompt := fmt.Sprintf("Task %s passed its review, and the operator released the push.\n\n%s\n%s\n", t.ID, t.Markdown(), pushNow(t))
+	prompt := fmt.Sprintf("Task %s passed its review, and the operator released the push.\n\n%s\n%s\n", t.ID, t.Markdown(), pushNow)
 	if a := e.proc.Agents[at.Agent]; a.Message != "" {
 		prompt += "\n" + a.Message + "\n"
 	}

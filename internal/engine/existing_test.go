@@ -54,7 +54,7 @@ func TestTheWorkerOfAnExistingBranchStartsOnThatBranchWithTheRemoteSha(t *testin
 	v.tick(t)
 
 	s := v.l.started[0]
-	if s.Branch != "chore/pr-branch" || s.Lease != "23da1c9" || v.ws.branchesMade != 0 {
+	if s.Branch != "chore/pr-branch" || v.ws.branchesMade != 0 {
 		t.Fatalf("started %+v, new branches %d", s, v.ws.branchesMade)
 	}
 	if tk := v.state(t, "t1"); tk.Branch != "chore/pr-branch" || tk.Lease != "23da1c9" {
@@ -108,7 +108,7 @@ func TestEditChecksANewBranchBeforeTheTaskHasAWorkspace(t *testing.T) {
 	mustFail(t, a, "no such branch")
 }
 
-func TestAPassedReviewOfAnExistingBranchTellsTheWorkerTheLeaseCommand(t *testing.T) {
+func TestAPassedReviewOfAnExistingBranchTellsTheWorkerToRunSfyPush(t *testing.T) {
 	v := newEnv(t)
 	v.ws.remoteSHA = "23da1c9"
 	v.seedExisting(t, false)
@@ -118,19 +118,21 @@ func TestAPassedReviewOfAnExistingBranchTellsTheWorkerTheLeaseCommand(t *testing
 	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
 
 	got := v.inbox(t, "worker-t1")
-	want := "git push --force-with-lease=chore/pr-branch:23da1c9 origin HEAD:chore/pr-branch"
-	if len(got) != 1 || !strings.Contains(got[0].Body, want) {
+	if len(got) != 1 || !strings.Contains(got[0].Body, "Run sfy push.") || strings.Contains(got[0].Body, "git push") {
 		t.Fatalf("worker got %v", got)
 	}
 }
 
-func TestPushedToAnExistingBranchTellsLeadToCompleteAndRefreshesTheLease(t *testing.T) {
+func TestPushedToAnExistingBranchTellsLeadToCompleteAndKeepsThePushedLease(t *testing.T) {
 	v := newEnv(t)
+	v.ws.origin = recordedURL
 	v.seedExisting(t, false)
 	v.tick(t)
 	mustOK(t, v.run("worker-t1", "t1", "report done", "Rebased."))
 	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
-	v.ws.remoteSHA = "pushed1"
+	v.ws.pushSHA = "pushed1"
+	mustOK(t, v.run("worker-t1", "t1", "push", ""))
+	v.ws.remoteSHA = "remote2"
 
 	mustOK(t, v.run("worker-t1", "t1", "report pushed", "Pushed."))
 
@@ -160,14 +162,11 @@ func TestIntegrateRefusesATaskOnAnExistingBranchAndPointsToComplete(t *testing.T
 	mustOK(t, v.run("lead", "", "task complete", "", "t1"))
 }
 
-func TestAHeldTaskOnAnExistingBranchWaitsAndThenPushesWithTheLease(t *testing.T) {
+func TestAHeldTaskOnAnExistingBranchWaitsAndThenAsksForSfyPush(t *testing.T) {
 	v := newEnv(t)
 	v.ws.remoteSHA = "23da1c9"
 	v.seedExisting(t, true)
 	v.tick(t)
-	if s := v.l.started[0]; !s.NoPush || s.Lease != "23da1c9" {
-		t.Fatalf("started %+v", s)
-	}
 	mustOK(t, v.run("worker-t1", "t1", "report done", "Rebased."))
 	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
 	if tk := v.state(t, "t1"); tk.State != task.Held {
@@ -177,8 +176,7 @@ func TestAHeldTaskOnAnExistingBranchWaitsAndThenPushesWithTheLease(t *testing.T)
 	mustOK(t, v.run("lead", "", "task push", "", "t1"))
 
 	last := v.l.started[len(v.l.started)-1]
-	want := "git push --force-with-lease=chore/pr-branch:23da1c9 origin HEAD:chore/pr-branch"
-	if last.NoPush || last.Lease != "23da1c9" || last.Branch != "chore/pr-branch" || !strings.Contains(last.Prompt, want) {
+	if last.Branch != "chore/pr-branch" || !strings.Contains(last.Prompt, "Run sfy push.") || strings.Contains(last.Prompt, "git push") {
 		t.Fatalf("started %+v", last)
 	}
 }

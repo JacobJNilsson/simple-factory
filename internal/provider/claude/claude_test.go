@@ -451,83 +451,85 @@ func TestArgvAddsTheRepoPartOnlyForATaskWithARepo(t *testing.T) {
 	got := flagValue(t, command(t, p, plain), "--append-system-prompt")
 	gotRepo := flagValue(t, command(t, p, withRepo), "--append-system-prompt")
 
-	if strings.Contains(got, "git push") {
-		t.Error("a task with no repo gets git steps")
+	if strings.Contains(got, "sfy push") {
+		t.Error("a task with no repo gets push steps")
 	}
-	if !strings.Contains(gotRepo, "git push") {
-		t.Error("a task with a repo lacks git steps")
+	if !strings.Contains(gotRepo, "sfy push") {
+		t.Error("a task with a repo lacks push steps")
 	}
 }
 
-func TestWorkerPromptAndPushRulesNameTheTaskBranch(t *testing.T) {
-	p, home := setup(t, bin)
+func TestWorkerPromptNamesTheTaskBranchAndNoGitPushCommand(t *testing.T) {
+	p, _ := setup(t, bin)
 	spec := worker()
 	spec.HasRepo, spec.Branch = true, "fix/refuse-packaging-writes"
 
 	prompt := flagValue(t, command(t, p, spec), "--append-system-prompt")
 
-	if !strings.Contains(prompt, "git push -u origin fix/refuse-packaging-writes`") || strings.Contains(prompt, "<branch>") {
+	if !strings.Contains(prompt, "`fix/refuse-packaging-writes`") || strings.Contains(prompt, "<branch>") {
 		t.Errorf("the prompt does not name the branch:\n%s", prompt)
 	}
-	rules := bashRules(readSettings(t, home, spec.Name).Permissions.Allow)
-	for _, want := range []string{"Bash(git push -u origin fix/refuse-packaging-writes)", "Bash(git push --force-with-lease origin fix/refuse-packaging-writes)"} {
-		if !slices.Contains(rules, want) {
-			t.Errorf("missing rule %s in %q", want, rules)
-		}
+	if strings.Contains(prompt, "git push -") || strings.Contains(prompt, "git push origin") {
+		t.Errorf("the prompt gives a git push command:\n%s", prompt)
 	}
 }
 
-func TestAWorkerOnAnExistingBranchMayPushOnlyWithALeaseOnTheCheckoutSha(t *testing.T) {
-	p, home := setup(t, bin)
-	spec := worker()
-	spec.HasRepo, spec.Branch, spec.Lease = true, "chore/pr", "23da1c9"
-
-	command(t, p, spec)
-
-	rules := bashRules(readSettings(t, home, spec.Name).Permissions.Allow)
-	for _, want := range []string{"Bash(git push -u origin chore/pr)", "Bash(git push --force-with-lease=chore/pr:23da1c9 origin HEAD:chore/pr)"} {
-		if !slices.Contains(rules, want) {
-			t.Errorf("missing rule %s in %q", want, rules)
-		}
-	}
-	if slices.Contains(rules, "Bash(git push --force-with-lease origin chore/pr)") {
-		t.Errorf("a push with a bare lease is allowed: %q", rules)
-	}
-}
-
-func TestAHeldWorkerOnAnExistingBranchHasNoPushAllowRule(t *testing.T) {
-	p, home := setup(t, bin)
-	spec := worker()
-	spec.HasRepo, spec.Branch, spec.Lease, spec.NoPush = true, "chore/pr", "23da1c9", true
-
-	command(t, p, spec)
-
-	perms := readSettings(t, home, spec.Name).Permissions
-	for _, r := range perms.Allow {
-		if strings.Contains(r, "git push") {
-			t.Errorf("held worker allows %s", r)
-		}
-	}
-	if !slices.Contains(perms.Deny, "Bash(git push*)") {
-		t.Errorf("deny rules %q lack the push rule", perms.Deny)
+// pushAgents lists the worker and reviewer sessions whose settings must deny every git push.
+// The engine decides whether a task may push, so a held task or an existing branch gives the same session settings.
+func pushAgents() map[string]engine.SessionSpec {
+	unsandboxed := worker()
+	unsandboxed.Unsandboxed = true
+	custom := worker()
+	custom.Name, custom.Agent = "loader-t1", "loader"
+	editReviewer := reviewerSpec()
+	editReviewer.Agent = "checker"
+	unsandboxedReviewer := reviewerSpec()
+	unsandboxedReviewer.Unsandboxed = true
+	return map[string]engine.SessionSpec{
+		"sandboxed worker": worker(), "unsandboxed worker": unsandboxed, "custom push agent": custom,
+		"reviewer": reviewerSpec(), "reviewer with edit": editReviewer, "unsandboxed reviewer": unsandboxedReviewer,
 	}
 }
 
-func TestAHeldWorkerHasNoPushAllowRuleAndEveryPushIsDenied(t *testing.T) {
-	p, home := setup(t, bin)
-	spec := worker()
-	spec.HasRepo, spec.Branch, spec.NoPush = true, "fix/hold", true
+func TestWorkersAndReviewersDenyEveryGitPush(t *testing.T) {
+	for name, spec := range pushAgents() {
+		t.Run(name, func(t *testing.T) {
+			p, home := setupSandbox(t)
+			command(t, p, spec)
 
-	command(t, p, spec)
+			perms := readSettings(t, home, spec.Name).Permissions
 
-	perms := readSettings(t, home, spec.Name).Permissions
-	for _, r := range perms.Allow {
-		if strings.Contains(r, "git push") {
-			t.Errorf("held worker allows %s", r)
-		}
+			for _, want := range []string{"Bash(git push*)", "Bash(git -* push*)"} {
+				if !slices.Contains(perms.Deny, want) {
+					t.Errorf("deny rules %q lack %s", perms.Deny, want)
+				}
+			}
+			for _, r := range perms.Allow {
+				if strings.Contains(r, "git push") {
+					t.Errorf("allow rule %s", r)
+				}
+			}
+		})
 	}
-	if !slices.Contains(perms.Deny, "Bash(git push*)") {
-		t.Errorf("deny rules %q lack the push rule", perms.Deny)
+}
+
+func TestConfigPushRulesKeepTheDenyRules(t *testing.T) {
+	for name, spec := range pushAgents() {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			home := t.TempDir()
+			extra := config.SessionRule{Allow: []string{"Bash(git push *)"}, ExcludedCommands: []string{"git push *"}}
+			cfg := config.Config{SessionRules: map[string]config.SessionRule{"worker": extra, "reviewer": extra, "loader": extra, "checker": extra}}
+			command(t, claude.New(cfg, home, bin, []string{home}), spec)
+
+			perms := readSettings(t, home, spec.Name).Permissions
+
+			for _, want := range []string{"Bash(git push*)", "Bash(git -* push*)"} {
+				if !slices.Contains(perms.Deny, want) {
+					t.Errorf("deny rules %q lack %s", perms.Deny, want)
+				}
+			}
+		})
 	}
 }
 
@@ -870,9 +872,9 @@ func bashRules(allow []string) []string {
 }
 
 // TestWorkerAndReviewerBashRulesAreExact pins the whole Bash allow set. A broad git rule, a rule from config allow,
-// or a second push form would fail it.
+// or a git push rule would fail it.
 func TestWorkerAndReviewerBashRulesAreExact(t *testing.T) {
-	workerWant := []string{"Bash(sfy report *)", "Bash(sfy inbox)", "Bash(git push -u origin sfy/t1)", "Bash(git push --force-with-lease origin sfy/t1)"}
+	workerWant := []string{"Bash(sfy report *)", "Bash(sfy inbox)", "Bash(sfy push)"}
 	reviewerWant := []string{"Bash(sfy verdict *)", "Bash(sfy report blocked *)", "Bash(sfy inbox)"}
 	cases := map[string]struct {
 		spec engine.SessionSpec
@@ -899,11 +901,11 @@ func TestWorkerAndReviewerBashRulesAreExact(t *testing.T) {
 	}
 }
 
-func TestWorkerAndReviewerSandboxExcludesGitPushAndSfy(t *testing.T) {
+func TestWorkerAndReviewerSandboxExcludesOnlyTheirSfyCommands(t *testing.T) {
 	for name, s := range sandboxed(t) {
-		want := []string{"git push *", "sfy report *", "sfy inbox"}
+		want := []string{"sfy report *", "sfy inbox", "sfy push"}
 		if name == "review-t1-1" {
-			want = []string{"git push *", "sfy verdict *", "sfy report blocked *", "sfy inbox"}
+			want = []string{"sfy verdict *", "sfy report blocked *", "sfy inbox"}
 		}
 		if got := s.Sandbox.ExcludedCommands; !slices.Equal(got, want) {
 			t.Errorf("%s excludedCommands = %v, want %v", name, got, want)
@@ -976,34 +978,11 @@ func TestSessionRulesAddAllowRulesAndExcludedCommandsForOneKind(t *testing.T) {
 	if !slices.Contains(ws.Permissions.Allow, "Bash(tool open *)") {
 		t.Errorf("worker allow lacks the extra rule: %v", ws.Permissions.Allow)
 	}
-	if got := ws.Sandbox.ExcludedCommands; !slices.Equal(got, []string{"git push *", "sfy report *", "sfy inbox", "tool *"}) {
+	if got := ws.Sandbox.ExcludedCommands; !slices.Equal(got, []string{"sfy report *", "sfy inbox", "sfy push", "tool *"}) {
 		t.Errorf("worker excludedCommands = %v", got)
 	}
 	if slices.Contains(rs.Permissions.Allow, "Bash(tool open *)") || slices.Contains(rs.Sandbox.ExcludedCommands, "tool *") {
 		t.Errorf("reviewer got the worker rules: %+v", rs)
-	}
-}
-
-// A push with a git option before the subcommand, such as git -C . push or git -c a=b push, is not an
-// excluded command. It stays sandboxed and auto-approved unless a deny rule matches it.
-func TestWorkerAndReviewerDenyAPushThatStartsWithAGitOption(t *testing.T) {
-	for name, s := range sandboxed(t) {
-		if !slices.Contains(s.Permissions.Deny, "Bash(git -* push*)") {
-			t.Errorf("%s deny lacks the git-option push rule: %v", name, s.Permissions.Deny)
-		}
-		for _, r := range s.Permissions.Allow {
-			if strings.Contains(r, "git -") {
-				t.Errorf("%s allows %s, which the deny rule would override", name, r)
-			}
-		}
-	}
-}
-
-func TestReviewerHasNoPushAllowRule(t *testing.T) {
-	for _, r := range sandboxed(t)["review-t1-1"].Permissions.Allow {
-		if strings.Contains(r, "push") {
-			t.Errorf("reviewer allows %s", r)
-		}
 	}
 }
 

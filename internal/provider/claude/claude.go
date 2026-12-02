@@ -199,7 +199,7 @@ func own(list *[]string, factory []string) []string {
 
 // inherited returns the variables that a clean worker or reviewer keeps from sfy's environment.
 // CLAUDE_CONFIG_DIR is the only variable that a subscription login needs, and only when it is set.
-// SSH_AUTH_SOCK stays because git push runs outside the sandbox and may use SSH.
+// SSH_AUTH_SOCK stays because git commands of the session, such as a fetch, may use SSH.
 func (a adapter) inherited(passEnv []string) []string {
 	names := append([]string{
 		"HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "TMPDIR", "CLAUDE_CONFIG_DIR", "SSH_AUTH_SOCK",
@@ -364,7 +364,7 @@ func (a adapter) sandboxFor(s *settings, spec engine.SessionSpec, excluded []str
 			AllowWrite: append([]string{}, allowWrite...),
 		},
 	}
-	// git push fails inside the macOS sandbox, and the sandbox blocks the sfy socket. The allow rules keep the excluded calls narrow.
+	// Go programs on macOS verify certificates through a system service that the full network isolation blocks.
 	s.Sandbox.WeakerNetworkIsolation = a.goos == "darwin"
 	if a.goos == "darwin" {
 		// Go tests bind sockets in their temp folder. allowUnixSockets takes a folder as a prefix and stays narrower than allowAllUnixSockets.
@@ -372,7 +372,8 @@ func (a adapter) sandboxFor(s *settings, spec engine.SessionSpec, excluded []str
 			fmt.Sprintf("/tmp/claude-%d", a.uid), fmt.Sprintf("/private/tmp/claude-%d", a.uid),
 		}}
 	}
-	s.Sandbox.ExcludedCommands = append(append([]string{"git push *"}, sfyRules(spec.Kind)...), excluded...)
+	// The sandbox blocks the sfy socket, so the sfy commands run outside it. The allow rules keep the excluded calls narrow.
+	s.Sandbox.ExcludedCommands = append(sfyRules(spec.Kind), excluded...)
 	s.Permissions.DefaultMode = "acceptEdits"
 	s.Permissions.Allow = append(s.Permissions.Allow, "WebFetch(domain:*)")
 	return nil
@@ -429,19 +430,9 @@ func shellWord(s string) string {
 
 func (a adapter) allow(spec engine.SessionSpec) []string {
 	rules := []string{}
-	switch spec.Kind {
-	case "lead":
+	if spec.Kind == "lead" {
 		for _, c := range a.cfg.Allow {
 			rules = append(rules, "Bash("+c+" *)")
-		}
-	case "worker":
-		// A rule with no wildcard matches that command only, so no second branch, force flag or refspec passes.
-		if !spec.NoPush && spec.Lease != "" {
-			// An existing branch gets a lease on the sha seen at checkout. A bare lease would trust a fetched ref, so it stays denied.
-			rules = append(rules, "Bash(git push -u origin "+spec.Branch+")",
-				"Bash(git push --force-with-lease="+spec.Branch+":"+spec.Lease+" origin HEAD:"+spec.Branch+")")
-		} else if !spec.NoPush {
-			rules = append(rules, "Bash(git push -u origin "+spec.Branch+")", "Bash(git push --force-with-lease origin "+spec.Branch+")")
 		}
 	}
 	rules = append(rules, a.cfg.SessionRules[rulesKey(spec)].Allow...)
@@ -466,7 +457,8 @@ func (a adapter) allow(spec engine.SessionSpec) []string {
 func sfyRules(kind string) []string {
 	switch kind {
 	case "worker":
-		return []string{"sfy report *", "sfy inbox"}
+		// sfy push takes no arguments, and the engine checks that the task may push now.
+		return []string{"sfy report *", "sfy inbox", "sfy push"}
 	case "reviewer":
 		return []string{"sfy verdict *", "sfy report blocked *", "sfy inbox"}
 	}
@@ -478,13 +470,12 @@ func (a adapter) leadReads() []string {
 	return []string{"Read(" + rulePath(a.home) + "/**)", "Bash(ls *)"}
 }
 
-// pushWithGitOptions denies a push that starts with a git option, as in git -C . push or git -c a=b push.
-// Such a call does not match the excluded git push entry, so it would stay sandboxed and auto-approved.
-// A deny rule beats the auto-approval. It cannot match the allowed exact pushes, which have no option before push.
-const pushWithGitOptions = "Bash(git -* push*)"
-
-// pushAny denies every git push. A worker of a held task gets it and has no push allow rule.
+// pushAny denies every git push, because workers push the task branch with sfy push.
+// A deny rule beats the sandbox's auto-approval and any allow rule from the config.
 const pushAny = "Bash(git push*)"
+
+// pushWithGitOptions denies a push that starts with a git option, as in git -C . push or git -c a=b push.
+const pushWithGitOptions = "Bash(git -* push*)"
 
 // deny returns the deny rules of a session. The lead gets none, and its merge guard hook limits no-merge repos.
 func deny(spec engine.SessionSpec) []string {
@@ -493,14 +484,11 @@ func deny(spec engine.SessionSpec) []string {
 	case "reviewer":
 		// A reviewer agent of the process whose permissions keep edit may edit, and any other reviewer may not.
 		if spec.Agent != "" && !spec.ReadOnly {
-			return []string{"AskUserQuestion", pushWithGitOptions}
+			return []string{"AskUserQuestion", pushAny, pushWithGitOptions}
 		}
-		return []string{"AskUserQuestion", "Edit", "Write", "NotebookEdit", pushWithGitOptions}
+		return []string{"AskUserQuestion", "Edit", "Write", "NotebookEdit", pushAny, pushWithGitOptions}
 	case "worker":
-		rules = append(rules, "AskUserQuestion", pushWithGitOptions)
-		if spec.NoPush {
-			rules = append(rules, pushAny)
-		}
+		rules = append(rules, "AskUserQuestion", pushAny, pushWithGitOptions)
 		if spec.ReadOnly {
 			rules = append(rules, "Edit", "Write", "NotebookEdit")
 		}

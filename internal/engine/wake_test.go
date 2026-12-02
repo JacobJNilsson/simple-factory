@@ -36,7 +36,7 @@ var wakeAll = config.Wake{Worker: true, Reviewer: true, MaxPerHour: 3}
 
 // permissions holds the spec fields that decide what a session may do.
 type permissions struct {
-	ReadOnly, Unsandboxed, NoPush bool
+	ReadOnly, Unsandboxed         bool
 	AllowWrite, DenyRead, PassEnv *[]string
 	Protected                     []string
 	Dir, Model, Branch, TaskFile  string
@@ -44,7 +44,7 @@ type permissions struct {
 
 func permissionsOf(s engine.SessionSpec) permissions {
 	return permissions{
-		ReadOnly: s.ReadOnly, Unsandboxed: s.Unsandboxed, NoPush: s.NoPush,
+		ReadOnly: s.ReadOnly, Unsandboxed: s.Unsandboxed,
 		AllowWrite: s.AllowWrite, DenyRead: s.DenyRead, PassEnv: s.PassEnv, Protected: s.Protected,
 		Dir: s.Dir, Model: s.Model, Branch: s.Branch, TaskFile: s.TaskFile,
 	}
@@ -62,9 +62,9 @@ func (v env) resumes() []engine.SessionSpec {
 }
 
 // startedWorker queues task t1 with a repo, starts its worker, and ends the worker's session.
-func (v env) startedWorker(t *testing.T, hold bool) engine.SessionSpec {
+func (v env) startedWorker(t *testing.T) engine.SessionSpec {
 	t.Helper()
-	tk := task.Task{ID: "t1", Title: "Title", Description: "Do it.", Goal: "Done.", Repo: "some/repo", Hold: hold, State: task.Queued, Source: "lead"}
+	tk := task.Task{ID: "t1", Title: "Title", Description: "Do it.", Goal: "Done.", Repo: "some/repo", State: task.Queued, Source: "lead"}
 	if err := v.st.Create(tk); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func (v env) moveTask(t *testing.T, state task.State, round int) {
 
 func TestAMessageWakesTheGoneWorkerWithTheSettingsOfItsFirstStart(t *testing.T) {
 	v := newWakeEnv(t, wakeAll)
-	first := v.startedWorker(t, false)
+	first := v.startedWorker(t)
 
 	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hello"))
 	if got := v.resumes(); len(got) != 0 {
@@ -122,7 +122,7 @@ func TestAMessageWakesTheGoneWorkerWithTheSettingsOfItsFirstStart(t *testing.T) 
 
 func TestAWakeStopsWhatRemainsOfTheSessionFirst(t *testing.T) {
 	v := newWakeEnv(t, wakeAll)
-	v.startedWorker(t, false)
+	v.startedWorker(t)
 	stops := len(v.l.stopped)
 
 	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hello"))
@@ -152,18 +152,6 @@ func TestTheEndOfATaskStopsAWokenWorker(t *testing.T) {
 
 	if got := v.l.stopped[stops:]; !slices.Contains(got, "worker-t1") {
 		t.Errorf("stopped after the wake %v, want worker-t1", got)
-	}
-}
-
-func TestAWokenWorkerOfAHeldTaskGetsNoPush(t *testing.T) {
-	v := newWakeEnv(t, wakeAll)
-	v.startedWorker(t, true)
-
-	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hello"))
-	v.tick(t)
-
-	if got := v.resumes(); len(got) != 1 || !got[0].NoPush {
-		t.Fatalf("resumes %+v, want NoPush", got)
 	}
 }
 
