@@ -2,7 +2,6 @@ package safegit
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,15 +9,6 @@ import (
 
 // ErrReftable says that a repo keeps its refs in git's reftable format, which the anchor does not support.
 var ErrReftable = errors.New("the repo uses reftable refs, which sfy does not support")
-
-// RunInWorktree runs git rebase in dir, with the git folder and config that git finds from dir.
-// It refuses every other subcommand.
-func (r *Runner) RunInWorktree(dir string, n Network, args ...string) (string, error) {
-	if sub := subcommand(args); sub != "rebase" {
-		return "", fmt.Errorf("git %s: sfy runs only rebase in a worktree", sub)
-	}
-	return r.run(dir, n, nil, args...)
-}
 
 // Shared runs git on the repo's shared config and refs, from an anchor in sfy's own folder, and returns its trimmed output.
 // The anchor is a git folder with a copy of the HEAD file in repo.Dir, so git reads no other file of repo.Dir.

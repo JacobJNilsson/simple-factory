@@ -190,6 +190,11 @@ func (e *Engine) runAgent(t task.Task, run checkRun, a process.Agent) (string, e
 	return fmt.Sprintf("sfy runs the %s now: %s. Its result comes as a message. When it passes, the review starts.", run.at.Agent, strings.Join(lines, "; ")), nil
 }
 
+// mismatchNote returns the reason of a task that escalates because its workspace's git link does not match its repo.
+func mismatchNote(id string) string {
+	return fmt.Sprintf("The workspace of task %s does not match its repo. Check the workspace, then run sfy task resume %s.", id, id)
+}
+
 // runShell starts the command of run that comes next, after it checks the task's git link.
 // A failed check starts no command and gives done a *PreflightError on a new goroutine, because done takes the engine's lock.
 func (e *Engine) runShell(t task.Task, run checkRun, a process.Agent) {
@@ -197,8 +202,7 @@ func (e *Engine) runShell(t task.Task, run checkRun, a process.Agent) {
 	gitDir, err := e.w.GitFolder(t)
 	if err != nil {
 		e.logf("git link of task %s: %v", t.ID, err)
-		msg := fmt.Sprintf("The workspace of task %s does not match its repo. Check the workspace, then run sfy task resume %s.", t.ID, t.ID)
-		go done(CheckResult{Err: &PreflightError{Cause: CauseWorkspaceMismatch, Msg: msg}})
+		go done(CheckResult{Err: &PreflightError{Cause: CauseWorkspaceMismatch, Msg: mismatchNote(t.ID)}})
 		return
 	}
 	command := run.cmds[run.next]

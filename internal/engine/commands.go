@@ -10,6 +10,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/safegit"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -344,6 +345,7 @@ func (e *NoMergeError) Error() string {
 
 // taskIntegrate brings the branch of an approved task into the default branch, then completes the task.
 // A repo with no_merge set refuses, and so does a repo whose per-repo files cannot be read or are not safe to read.
+// A workspace whose git link does not match its repo escalates the task, and a resume returns it to approved.
 func (e *Engine) taskIntegrate(req protocol.Request) (string, error) {
 	t, err := e.load(req)
 	if err != nil {
@@ -366,6 +368,11 @@ func (e *Engine) taskIntegrate(req protocol.Request) (string, error) {
 		return "", &NoMergeError{Task: t.ID, Branch: e.w.BranchOf(t), Repo: e.w.RepoFolder(t.Repo)}
 	}
 	if err := e.w.Integrate(t); err != nil {
+		if gitErr := (*safegit.GitFileError)(nil); errors.As(err, &gitErr) {
+			e.logf("integrate task %s: %v", t.ID, err)
+			why := mismatchNote(t.ID)
+			return "", errors.Join(errors.New(why), e.escalateTask(t, why, false))
+		}
 		return "", err
 	}
 	return e.passFrom(t, t.Position(), handoff{from: protocol.Lead})

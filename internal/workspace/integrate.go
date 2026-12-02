@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +12,7 @@ import (
 )
 
 // IntegrateError reports an integration that stopped. Step names the git step, and Reason holds git's message.
-// The repo and the branch are unchanged after a stopped rebase, because Integrate aborts it.
+// The repo and the branch are unchanged after a stopped rebase, because the rebase runs in a scratch repo.
 type IntegrateError struct {
 	Step   string
 	Reason error
@@ -24,8 +25,9 @@ func (e *IntegrateError) Error() string {
 func (e *IntegrateError) Unwrap() error { return e.Reason }
 
 // Integrate brings the task branch into the default branch of the repo folder. It forces nothing.
+// It stops before a branch moves when the task's worktree holds uncommitted work or a git link of another repo.
 // With a remote it fetches first, catches the default branch up to its remote copy, and pushes the default branch at the end.
-// It rebases the task branch onto the default branch, then fast-forwards the default branch with git merge --ff-only.
+// It rebases the task branch onto the default branch, moves the task branch and its worktree, then fast-forwards the default branch.
 // The repo folder must have the default branch checked out.
 func (w *Workspaces) Integrate(t task.Task) error {
 	repo, err := safegit.Find(w.RepoFolder(t.Repo))
@@ -33,41 +35,103 @@ func (w *Workspaces) Integrate(t task.Task) error {
 		return &IntegrateError{Step: "find the repo", Reason: err}
 	}
 	branch := w.BranchOf(t)
-	remote, err := w.git.Shared(repo, safegit.Offline, "remote")
+	old, err := branchTip(w.git, repo, branch)
+	if err == nil && old == "" {
+		err = fmt.Errorf("the repo has no branch %s", branch)
+	}
 	if err != nil {
-		return &IntegrateError{Step: "git remote", Reason: err}
+		return &IntegrateError{Step: "find the task branch", Reason: err}
 	}
-	hasRemote := remote != ""
-	if hasRemote {
-		if _, err := fromRemote(w.git, repo, "origin", "fetch", "origin"); err != nil {
-			return &IntegrateError{Step: "git fetch origin", Reason: err}
-		}
+	dir := w.dir(t.ID)
+	if err := w.checkWork(repo, dir, old); err != nil {
+		return err
 	}
-	base, err := defaultBranch(w.git, repo, hasRemote)
+	base, hasRemote, err := w.catchUp(repo)
+	if err != nil {
+		return err
+	}
+	baseSHA, err := w.git.Shared(repo, safegit.Offline, "rev-parse", "--verify", "refs/heads/"+base+"^{commit}")
 	if err != nil {
 		return &IntegrateError{Step: "find the default branch", Reason: err}
 	}
-	if hasRemote {
-		if err := w.git.Merge(repo, "refs/remotes/origin/"+base); err != nil {
-			return &IntegrateError{Step: "git merge --ff-only origin/" + base, Reason: err}
-		}
-	}
-	// The task branch is checked out in the task's worktree, so the rebase runs there when the folder exists.
-	rebaseIn := repo.Root
-	if dir := w.dir(t.ID); isWorktree(dir) {
-		rebaseIn = dir
-	}
-	if _, err := w.git.RunInWorktree(rebaseIn, safegit.Offline, "rebase", "refs/heads/"+base, branch); err != nil {
-		_, _ = w.git.RunInWorktree(rebaseIn, safegit.Offline, "rebase", "--abort")
+	next, err := w.git.Rebase(repo, old, baseSHA)
+	if err != nil {
 		return &IntegrateError{Step: "git rebase " + base, Reason: err}
 	}
-	if err := w.git.Merge(repo, "refs/heads/"+branch); err != nil {
+	if next != old {
+		if err := w.moveBranch(repo, dir, branch, old, next); err != nil {
+			return err
+		}
+	}
+	if err := w.git.Merge(repo, next); err != nil {
 		return &IntegrateError{Step: "git merge --ff-only " + branch, Reason: err}
 	}
 	if hasRemote {
 		if _, err := toRemote(w.git, repo, "origin", "push", "origin", "refs/heads/"+base); err != nil {
 			return &IntegrateError{Step: "git push origin " + base, Reason: err}
 		}
+	}
+	return nil
+}
+
+// catchUp returns the name of the default branch and whether the repo has a remote.
+// With a remote, it fetches origin and fast-forwards the default branch to its remote copy.
+func (w *Workspaces) catchUp(repo safegit.Repo) (base string, hasRemote bool, err error) {
+	remote, err := w.git.Shared(repo, safegit.Offline, "remote")
+	if err != nil {
+		return "", false, &IntegrateError{Step: "git remote", Reason: err}
+	}
+	hasRemote = remote != ""
+	if hasRemote {
+		if _, err := fromRemote(w.git, repo, "origin", "fetch", "origin"); err != nil {
+			return "", true, &IntegrateError{Step: "git fetch origin", Reason: err}
+		}
+	}
+	base, err = defaultBranch(w.git, repo, hasRemote)
+	if err != nil {
+		return "", hasRemote, &IntegrateError{Step: "find the default branch", Reason: err}
+	}
+	if hasRemote {
+		if err := w.git.Merge(repo, "refs/remotes/origin/"+base); err != nil {
+			return "", true, &IntegrateError{Step: "git merge --ff-only origin/" + base, Reason: err}
+		}
+	}
+	return base, hasRemote, nil
+}
+
+// checkWork stops integration when the worktree dir differs from the commit tip. A folder that is not a worktree passes.
+// A git link that does not belong to repo gives a *safegit.GitFileError inside the *IntegrateError.
+func (w *Workspaces) checkWork(repo safegit.Repo, dir, tip string) error {
+	if !isWorktree(dir) {
+		return nil
+	}
+	dirty, err := w.git.Status(repo, dir, tip)
+	if err == nil && dirty {
+		err = errors.New("the workspace holds uncommitted work")
+	}
+	if err != nil {
+		return &IntegrateError{Step: "check for uncommitted work", Reason: err}
+	}
+	return nil
+}
+
+// moveBranch moves the task branch from the sha old to the sha next, and updates its worktree dir when one exists.
+// It checks the worktree again first, and git refuses the move when the branch no longer points at old.
+// When the worktree update fails, the branch moves back to old, unless something else moved it since.
+func (w *Workspaces) moveBranch(repo safegit.Repo, dir, branch, old, next string) error {
+	if err := w.checkWork(repo, dir, old); err != nil {
+		return err
+	}
+	ref := "refs/heads/" + branch
+	if _, err := w.git.Shared(repo, safegit.Offline, "update-ref", ref, next, old); err != nil {
+		return &IntegrateError{Step: "move the task branch", Reason: err}
+	}
+	if !isWorktree(dir) {
+		return nil
+	}
+	if err := w.git.Update(repo, dir, old, next); err != nil {
+		_, backErr := w.git.Shared(repo, safegit.Offline, "update-ref", ref, old, next)
+		return &IntegrateError{Step: "update the task worktree", Reason: errors.Join(err, backErr)}
 	}
 	return nil
 }

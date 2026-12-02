@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/safegit"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
+	"github.com/JacobJNilsson/simple-factory/internal/workspace"
 )
 
 // approvedRepoTask runs a repo task through a passed review and a push, so it waits for the lead.
@@ -53,6 +55,22 @@ func TestIntegrateRefusesWhenTheRepoConfigCannotBeRead(t *testing.T) {
 	mustFail(t, a, "bad file")
 	if len(v.ws.integrated) != 0 {
 		t.Errorf("integrated %v", v.ws.integrated)
+	}
+}
+
+func TestAGitLinkMismatchEscalatesTheIntegrationAndAResumeReturnsToApproved(t *testing.T) {
+	v := newEnv(t)
+	v.ws.integrateErr = &workspace.IntegrateError{Step: "check for uncommitted work", Reason: &safegit.GitFileError{Dir: "/work/t1"}}
+	v.approvedRepoTask(t)
+
+	mustFail(t, v.run("lead", "", "task integrate", "", "t1"), mismatchReason)
+
+	if tk := v.state(t, "t1"); tk.State != task.Escalated || tk.Reason != mismatchReason {
+		t.Fatalf("state %s with reason %q, want escalated with %q", tk.State, tk.Reason, mismatchReason)
+	}
+	mustOK(t, v.run("", "", "task resume", "", "t1"))
+	if got := v.state(t, "t1").State; got != task.Approved {
+		t.Errorf("state after the resume = %s, want approved", got)
 	}
 }
 
