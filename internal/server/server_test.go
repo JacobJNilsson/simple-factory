@@ -58,6 +58,7 @@ func (workspaces) RemoteBranch(task.Task) (string, error)   { return "abc123", n
 func (workspaces) ConfirmRemote(task.Task, string) (string, error) {
 	return "abc123", nil
 }
+func (workspaces) Push(task.Task) (string, error)    { return "abc123", nil }
 func (workspaces) Integrate(task.Task) error         { return nil }
 func (workspaces) HasRemote(task.Task) (bool, error) { return true, nil }
 

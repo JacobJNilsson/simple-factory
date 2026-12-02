@@ -153,6 +153,10 @@ type fakeWorkspaces struct {
 	// confirmErr makes ConfirmRemote fail. confirmSHA is the sha it returns, which is "" for a remote without the branch.
 	confirmErr error
 	confirmSHA string
+	// pushes counts the calls of Push. pushErr makes Push fail, and pushSHA is the sha it returns.
+	pushes  int
+	pushErr error
+	pushSHA string
 	// origin is the push URL that Prepare records at the first start of a task with a repo. It is "" for a repo without origin.
 	origin string
 	// gitFolder is the git folder that GitFolder returns. gitFolderErr makes it fail.
@@ -180,6 +184,14 @@ func (f *fakeWorkspaces) RemoteBranch(task.Task) (string, error) {
 
 func (f *fakeWorkspaces) ConfirmRemote(task.Task, string) (string, error) {
 	return f.confirmSHA, f.confirmErr
+}
+
+func (f *fakeWorkspaces) Push(task.Task) (string, error) {
+	f.pushes++
+	if f.pushErr != nil {
+		return "", f.pushErr
+	}
+	return f.pushSHA, nil
 }
 
 func (f *fakeWorkspaces) HasRemote(task.Task) (bool, error) { return !f.localOnly, nil }
