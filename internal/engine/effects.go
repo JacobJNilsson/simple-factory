@@ -17,7 +17,11 @@ func (e *Engine) save(t task.Task) error {
 
 // saveUnstamped writes a task and rewrites status.md, but keeps Updated.
 // A blocked report and its answer use it, because the slot note counts a push wait from Updated.
+// Every state change passes here, so a task that left its push agent no longer waits for a push.
 func (e *Engine) saveUnstamped(t task.Task) error {
+	if t.Pushing && !e.atPushAgent(t) {
+		t.LeavePush()
+	}
 	if err := e.st.Save(t); err != nil {
 		return err
 	}

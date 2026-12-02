@@ -9,7 +9,7 @@ import (
 //
 // The transition methods below keep these invariants:
 //  1. Before is not empty only in escalated.
-//  2. Pushing holds only in review, or in escalated with Before set to review.
+//  2. Pushing holds only in review, or in escalated with Before set to review. The engine clears it with LeavePush when the task leaves its push agent.
 //  3. No transition clears Reopened.
 //  4. A transition that starts or resumes a worker empties Pending. Every other transition keeps or extends it.
 //  5. Round grows only in StartReview, FailCheck and CountRound.
@@ -69,6 +69,11 @@ func (t *Task) FailReview() { t.State = Feedback }
 
 // AwaitPush marks a task in review as waiting for its worker to push.
 func (t *Task) AwaitPush() { t.Pushing = true }
+
+// LeavePush marks a task that left its push step as waiting for no push. The operator's release covered that push only, so the hold returns.
+func (t *Task) LeavePush() {
+	t.Pushing, t.Released = false, false
+}
 
 // PlaceOnHold moves a task in review to held, since the push waits for the operator.
 func (t *Task) PlaceOnHold() {

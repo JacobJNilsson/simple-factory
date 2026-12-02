@@ -813,8 +813,12 @@ func (e *Engine) reportPushed(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !t.Pushing {
+	if !t.Pushing || !e.atPushAgent(t) {
 		return "", fmt.Errorf("task %s waits for no push, so sfy report pushed has nothing to report", t.ID)
+	}
+	// A shell agent after the push runs while the task keeps the push agent's position.
+	if run, ok := e.checking[t.ID]; ok {
+		return "", fmt.Errorf("task %s already reported its push, and sfy runs the %s now", t.ID, run.at.Agent)
 	}
 	if t.Existing != "" {
 		// A later round must lease on the sha that this push left on the remote. A failed lookup keeps the old sha, so a push fails safe.
