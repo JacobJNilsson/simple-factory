@@ -94,6 +94,9 @@ type Task struct {
 	Branch string
 	// Lease is the sha that the remote branch of an Existing task had at checkout or at the last push. A push may replace only this sha.
 	Lease string
+	// PushURL is the push URL of the repo's origin when sfy first prepared the workspace, or the URL that sfy task remote confirmed.
+	// It is empty for a task with no repo, for a repo without origin, and for a task that started before sfy kept the record.
+	PushURL string
 	// Dir is the task's workspace folder, empty until sfy creates it.
 	Dir     string
 	Updated time.Time

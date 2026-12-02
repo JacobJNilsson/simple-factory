@@ -150,6 +150,8 @@ type fakeWorkspaces struct {
 	clonesErr error
 	// clonesAsked lists the tasks that RemoveClones ran for.
 	clonesAsked []string
+	// origin is the push URL that Prepare records at the first start of a task with a repo. It is "" for a repo without origin.
+	origin string
 	// gitFolder is the git folder that GitFolder returns. gitFolderErr makes it fail.
 	gitFolder    string
 	gitFolderErr error
@@ -177,29 +179,17 @@ func (f *fakeWorkspaces) HasRemote(task.Task) (bool, error) { return !f.localOnl
 
 // Prepare copies a simple version of the real rules, so that tests can seed a legacy task.
 func (f *fakeWorkspaces) Prepare(t task.Task) (task.Prepared, error) {
-	p := task.Prepared{Dir: t.Dir, Branch: t.Branch, Lease: t.Lease}
+	p := task.Prepared{Dir: t.Dir, Branch: t.Branch, Lease: t.Lease, PushURL: t.PushURL}
 	if t.Repo != "" {
-		switch {
-		case t.Existing != "":
-			p.Branch = t.Existing
-			if p.Lease == "" {
-				sha, err := f.RemoteBranch(t)
-				p.Lease = sha
-				if err != nil {
-					return p, fmt.Errorf("choose branch: %w", err)
-				}
-			}
-		case f.BranchOf(t) != "":
-			p.Branch = f.BranchOf(t)
-		case f.branchErr != nil:
-			return p, fmt.Errorf("choose branch: %w", f.branchErr)
-		default:
-			f.branchesMade++
-			p.Branch = "feat/" + strings.ToLower(t.ID) + "-title"
+		if err := f.chooseBranch(t, &p); err != nil {
+			return p, fmt.Errorf("choose branch: %w", err)
 		}
 	}
 	if p.Dir != "" {
 		return p, nil
+	}
+	if t.Repo != "" && p.PushURL == "" && !t.Reopened {
+		p.PushURL = f.origin
 	}
 	if t.Reopened {
 		f.restored = append(f.restored, t.ID)
@@ -209,6 +199,27 @@ func (f *fakeWorkspaces) Prepare(t task.Task) (task.Prepared, error) {
 	}
 	p.Dir = "/work/" + t.ID
 	return p, nil
+}
+
+// chooseBranch fixes the branch and lease of a task with a repo in p, as the real Prepare does.
+func (f *fakeWorkspaces) chooseBranch(t task.Task, p *task.Prepared) error {
+	switch {
+	case t.Existing != "":
+		p.Branch = t.Existing
+		if p.Lease == "" {
+			sha, err := f.RemoteBranch(t)
+			p.Lease = sha
+			return err
+		}
+	case f.BranchOf(t) != "":
+		p.Branch = f.BranchOf(t)
+	case f.branchErr != nil:
+		return f.branchErr
+	default:
+		f.branchesMade++
+		p.Branch = "feat/" + strings.ToLower(t.ID) + "-title"
+	}
+	return nil
 }
 
 func (f *fakeWorkspaces) BranchOf(t task.Task) string {

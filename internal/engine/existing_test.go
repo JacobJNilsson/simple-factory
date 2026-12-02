@@ -72,17 +72,18 @@ func TestAWorkerThatCannotCheckOutTheBranchFailsToStart(t *testing.T) {
 	}
 }
 
-func TestAnEscalatedStartKeepsTheBranchAndLeaseThatPrepareReturned(t *testing.T) {
+func TestAnEscalatedStartKeepsTheBranchLeaseAndPushURLThatPrepareReturned(t *testing.T) {
 	v := newEnv(t)
 	v.ws.remoteSHA = "23da1c9"
 	v.ws.createErr = errors.New("disk full")
+	v.ws.origin = "/srv/git/project.git"
 	v.seedExisting(t, false)
 
 	for range 3 {
 		_ = v.e.Tick()
 	}
 
-	if tk := v.state(t, "t1"); tk.State != task.Escalated || tk.Branch != "chore/pr-branch" || tk.Lease != "23da1c9" {
+	if tk := v.state(t, "t1"); tk.State != task.Escalated || tk.Branch != "chore/pr-branch" || tk.Lease != "23da1c9" || tk.PushURL != "/srv/git/project.git" {
 		t.Fatalf("got %+v", tk)
 	}
 }

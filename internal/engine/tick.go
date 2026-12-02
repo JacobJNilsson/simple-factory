@@ -202,7 +202,7 @@ func (e *Engine) startWorker(t task.Task) error {
 		prompt += "\n" + a.Message + "\n"
 	}
 	p, err := e.w.Prepare(t)
-	t.Branch, t.Lease = p.Branch, p.Lease
+	t.Branch, t.Lease, t.PushURL = p.Branch, p.Lease, p.PushURL
 	if err != nil {
 		return e.startFailed(t, fmt.Errorf("task %s: %w", t.ID, err))
 	}

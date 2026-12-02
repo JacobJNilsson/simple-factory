@@ -106,7 +106,9 @@ type stateFile struct {
 	// Branch is the task's field of the same name.
 	Branch string `json:"branch,omitempty"`
 	// Lease is the task's field of the same name.
-	Lease   string    `json:"lease,omitempty"`
+	Lease string `json:"lease,omitempty"`
+	// PushURL is the task's field of the same name. A file from before the field has none, and the task then has an empty PushURL.
+	PushURL string    `json:"push_url,omitempty"`
 	Updated time.Time `json:"updated"`
 	// List and Agent hold a position that the state fields cannot give. They stay empty for each position of the default process.
 	List  string `json:"list,omitempty"`
@@ -327,7 +329,7 @@ func writeTask(dir string, t task.Task) error {
 	b, err := json.MarshalIndent(stateFile{
 		State: t.State, Before: t.Before, Round: t.Round, Archived: t.Archived, Source: t.Source, SourceID: t.SourceID, Progress: t.Progress,
 		Note: t.Note, Pushed: t.Pushed, Blocked: blockOf(t), SlotWait: slotWaitOf(t), Gone: t.Gone, Reason: t.Reason,
-		Dir: t.Dir, Pending: t.Pending, Reopened: t.Reopened, Pushing: t.Pushing, Released: t.Released, Branch: t.Branch, Lease: t.Lease, Updated: t.Updated,
+		Dir: t.Dir, Pending: t.Pending, Reopened: t.Reopened, Pushing: t.Pushing, Released: t.Released, Branch: t.Branch, Lease: t.Lease, PushURL: t.PushURL, Updated: t.Updated,
 		List: at.List, Agent: at.Agent,
 	}, "", "  ")
 	if err != nil {
@@ -374,6 +376,7 @@ func (st stateFile) apply(t *task.Task) {
 		t.SlotWait = *st.SlotWait
 	}
 	t.Progress, t.Dir, t.Pending, t.Reopened, t.Pushing, t.Released, t.Branch, t.Lease, t.Updated = st.Progress, st.Dir, st.Pending, st.Reopened, st.Pushing, st.Released, st.Branch, st.Lease, st.Updated
+	t.PushURL = st.PushURL
 	if st.List != "" && st.Agent != "" {
 		t.At = process.Position{List: st.List, Agent: st.Agent}
 	}

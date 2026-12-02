@@ -82,6 +82,7 @@ type taskFields struct {
 	Released bool
 	Branch   string
 	Lease    string
+	PushURL  string
 	Dir      string
 	Updated  time.Time
 	Checking bool
@@ -96,7 +97,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 		Check: "s-Check", Type: "s-Type", Protected: []string{"s-Protected"}, After: []string{"s-After"},
 		Existing: "s-Existing", Model: "s-Model", ReviewerModel: "s-RModel", List: "s-List", Extra: "s-Extra", State: "s-State", Before: "s-Before", Round: 3,
 		Archived: true, Source: "s-Source", SourceID: "s-SourceID", Progress: "s-Progress", Note: "s-Note", Pushed: "s-Pushed", Blocked: task.Block{Agent: "s-Agent"}, SlotWait: time.Unix(500, 0), Gone: "s-Gone", Reason: "s-Reason", Pending: []string{"s-Pending"},
-		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", Dir: "s-Dir", Updated: time.Unix(1000, 0),
+		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", PushURL: "s-PushURL", Dir: "s-Dir", Updated: time.Unix(1000, 0),
 		At: process.Position{List: "s-list", Agent: "s-agent"},
 	}
 	edited := task.Task{
@@ -104,7 +105,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, After: []string{"e-After"}, Hold: true,
 		Existing: "e-Existing", Model: "e-Model", ReviewerModel: "e-RModel", List: "e-List", Extra: "e-Extra", State: "e-State", Before: "e-Before", Round: 9,
 		Archived: false, Source: "e-Source", SourceID: "e-SourceID", Progress: "e-Progress", Note: "e-Note", Pushed: "e-Pushed", Blocked: task.Block{Agent: "e-Agent"}, SlotWait: time.Unix(600, 0), Gone: "e-Gone", Reason: "e-Reason", Pending: []string{"e-Pending"},
-		Reopened: false, Pushing: false, Released: false, Branch: "e-Branch", Lease: "e-Lease", Dir: "e-Dir", Updated: time.Unix(2000, 0),
+		Reopened: false, Pushing: false, Released: false, Branch: "e-Branch", Lease: "e-Lease", PushURL: "e-PushURL", Dir: "e-Dir", Updated: time.Unix(2000, 0),
 		At: process.Position{List: "e-list", Agent: "e-agent"},
 	}
 	// File fields come from edited, and every other field comes from stored.
@@ -113,7 +114,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, After: []string{"e-After"}, Hold: true,
 		Existing: "e-Existing", Model: "e-Model", ReviewerModel: "e-RModel", List: "e-List", Extra: "e-Extra", State: "s-State", Before: "s-Before", Round: 3,
 		Archived: true, Source: "s-Source", SourceID: "s-SourceID", Progress: "s-Progress", Note: "s-Note", Pushed: "s-Pushed", Blocked: task.Block{Agent: "s-Agent"}, SlotWait: time.Unix(500, 0), Gone: "s-Gone", Reason: "s-Reason", Pending: []string{"s-Pending"},
-		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", Dir: "s-Dir", Updated: time.Unix(1000, 0),
+		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", PushURL: "s-PushURL", Dir: "s-Dir", Updated: time.Unix(1000, 0),
 		At: process.Position{List: "s-list", Agent: "s-agent"},
 	}
 

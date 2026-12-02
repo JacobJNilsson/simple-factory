@@ -38,7 +38,7 @@ func (t *Task) StartWork(dir string) {
 }
 
 // RequeueAfterFailedStart moves a task whose worker did not start back to queued, with the feedback that the worker did not read.
-// It also forgets the workspace when removed is true. It keeps Branch and Lease.
+// It also forgets the workspace when removed is true. It keeps Branch, Lease and PushURL.
 func (t *Task) RequeueAfterFailedStart(pending []string, removed bool) {
 	t.State, t.Pending, t.SlotWait = Queued, pending, time.Time{}
 	if removed {

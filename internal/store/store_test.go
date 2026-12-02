@@ -54,10 +54,11 @@ func TestCreateThenTaskReturnsTheSameTask(t *testing.T) {
 	}
 }
 
-func TestTheBranchAndTheTypeSurviveASaveAndLoad(t *testing.T) {
+func TestTheBranchTheTypeAndThePushURLSurviveASaveAndLoad(t *testing.T) {
 	s := store.Files(t.TempDir())
 	in := sample("t1", task.Working)
 	in.Repo, in.Type, in.Branch = "some/repo", "fix", "fix/refuse-packaging-writes"
+	in.PushURL = "git@example.com:o/r.git"
 
 	if err := s.Create(in); err != nil {
 		t.Fatal(err)
@@ -123,7 +124,7 @@ func TestAGoneSessionSurvivesASaveAndLoadAsGone(t *testing.T) {
 	}
 }
 
-func TestAStateFileWithoutABlockOrAReasonLoads(t *testing.T) {
+func TestAStateFileWithoutABlockAReasonOrAPushURLLoads(t *testing.T) {
 	home := t.TempDir()
 	s := store.Files(home)
 	if err := s.Create(sample("t1", task.Working)); err != nil {
@@ -136,7 +137,7 @@ func TestAStateFileWithoutABlockOrAReasonLoads(t *testing.T) {
 
 	got, err := s.Task("t1")
 
-	if err != nil || got.State != task.Working || got.Blocked != (task.Block{}) || got.Reason != "" {
+	if err != nil || got.State != task.Working || got.Blocked != (task.Block{}) || got.Reason != "" || got.PushURL != "" {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }

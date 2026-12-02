@@ -46,9 +46,10 @@ func (w *Workspaces) dir(id string) string {
 }
 
 // Prepare fixes the branch and lease of a task, makes its folder unless t.Dir is set, and returns both even on an error.
+// At the first start of a task with a repo, it also records the push URL of origin. It never replaces a recorded URL.
 // It runs git and may block up to the git timeout, and a reopened task keeps a folder or branch that holds its work.
 func (w *Workspaces) Prepare(t task.Task) (task.Prepared, error) {
-	p := task.Prepared{Dir: t.Dir, Branch: t.Branch, Lease: t.Lease}
+	p := task.Prepared{Dir: t.Dir, Branch: t.Branch, Lease: t.Lease, PushURL: t.PushURL}
 	if t.Repo != "" {
 		if err := w.chooseBranch(t, &p); err != nil {
 			return p, fmt.Errorf("choose branch: %w", err)
@@ -56,6 +57,14 @@ func (w *Workspaces) Prepare(t task.Task) (task.Prepared, error) {
 	}
 	if p.Dir != "" {
 		return p, nil
+	}
+	// Agents of a reopened task ran before, and they may have changed the repo's config. The lead confirms its URL instead.
+	if t.Repo != "" && p.PushURL == "" && !t.Reopened {
+		url, err := w.originPushURL(t.Repo)
+		if err != nil {
+			return p, fmt.Errorf("record push URL: %w", err)
+		}
+		p.PushURL = url
 	}
 	t.Branch, t.Lease = p.Branch, p.Lease
 	dir, err := w.create(t, t.Reopened)
