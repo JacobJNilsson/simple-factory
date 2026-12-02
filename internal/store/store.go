@@ -90,7 +90,9 @@ type stateFile struct {
 	Note     string     `json:"note,omitempty"`
 	Pushed   string     `json:"pushed,omitempty"`
 	// Blocked is nil when the task's Blocked field is zero, so the file leaves it out.
-	Blocked  *blockFile `json:"blocked,omitempty"`
+	Blocked *blockFile `json:"blocked,omitempty"`
+	// SlotWait is nil when the task's SlotWait field is zero, so the file leaves it out.
+	SlotWait *time.Time `json:"slot_wait,omitempty"`
 	Reason   string     `json:"reason,omitempty"`
 	Dir      string     `json:"dir,omitempty"`
 	Pending  []string   `json:"pending,omitempty"`
@@ -122,6 +124,14 @@ func blockOf(t task.Task) *blockFile {
 		return nil
 	}
 	return &blockFile{Agent: t.Blocked.Agent, Text: t.Blocked.Text, Since: t.Blocked.Since}
+}
+
+// slotWaitOf returns the slot wait that state.json holds for a task, or nil when the task waits for no slot.
+func slotWaitOf(t task.Task) *time.Time {
+	if t.SlotWait.IsZero() {
+		return nil
+	}
+	return &t.SlotWait
 }
 
 // ownPosition returns the position that state.json must hold beside the state fields, or the zero position when the state fields give it.
@@ -312,7 +322,7 @@ func writeTask(dir string, t task.Task) error {
 	at := ownPosition(t)
 	b, err := json.MarshalIndent(stateFile{
 		State: t.State, Before: t.Before, Round: t.Round, Archived: t.Archived, Source: t.Source, SourceID: t.SourceID, Progress: t.Progress,
-		Note: t.Note, Pushed: t.Pushed, Blocked: blockOf(t), Reason: t.Reason,
+		Note: t.Note, Pushed: t.Pushed, Blocked: blockOf(t), SlotWait: slotWaitOf(t), Reason: t.Reason,
 		Dir: t.Dir, Pending: t.Pending, Reopened: t.Reopened, Pushing: t.Pushing, Released: t.Released, Branch: t.Branch, Lease: t.Lease, Updated: t.Updated,
 		List: at.List, Agent: at.Agent,
 	}, "", "  ")
@@ -355,6 +365,9 @@ func (st stateFile) apply(t *task.Task) {
 	t.SourceID, t.Reason, t.Note, t.Pushed = st.SourceID, st.Reason, st.Note, st.Pushed
 	if st.Blocked != nil {
 		t.Blocked = task.Block{Agent: st.Blocked.Agent, Text: st.Blocked.Text, Since: st.Blocked.Since}
+	}
+	if st.SlotWait != nil {
+		t.SlotWait = *st.SlotWait
 	}
 	t.Progress, t.Dir, t.Pending, t.Reopened, t.Pushing, t.Released, t.Branch, t.Lease, t.Updated = st.Progress, st.Dir, st.Pending, st.Reopened, st.Pushing, st.Released, st.Branch, st.Lease, st.Updated
 	if st.List != "" && st.Agent != "" {

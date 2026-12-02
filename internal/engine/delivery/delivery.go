@@ -62,6 +62,8 @@ type Deps struct {
 	Gone func(name string) bool
 	// Probe is Gone for the counted check that Tick runs for the lead. It may be nil, and Gone then answers.
 	Probe func(name string) bool
+	// Holds reports whether the session's messages wait without a new-message note. Plain notes and commands still arrive. It may be nil, and then it holds nothing.
+	Holds func(name string) bool
 	// Resend is how long an unread message waits before sfy types its note again.
 	Resend time.Duration
 	// Grace is how long the hook has to take queued messages before sfy types the note.
@@ -121,6 +123,9 @@ func New(deps Deps) *Delivery {
 	if deps.Probe == nil {
 		deps.Probe = deps.Gone
 	}
+	if deps.Holds == nil {
+		deps.Holds = func(string) bool { return false }
+	}
 	return &Delivery{d: deps, sessions: map[string]*session{}}
 }
 
@@ -142,8 +147,12 @@ func (d *Delivery) session(name string) *session {
 func (d *Delivery) Forget(name string) { delete(d.sessions, name) }
 
 // Message tells a session about a message that the caller stored for it. why goes to the log.
-// A session that is gone gets nothing and no error, because the message waits in its inbox.
+// A session that is gone or held gets nothing and no error, because the message waits in its inbox.
 func (d *Delivery) Message(name, why string) error {
+	if d.d.Holds(name) {
+		d.logf("no note for %s: sfy holds its new-message notes", name)
+		return nil
+	}
 	return d.ignoreGone(name, d.noteOrQueue(name, why))
 }
 
@@ -260,8 +269,12 @@ func (d *Delivery) Idle(name string) error {
 }
 
 // noteUnreadAfterWait gives the hook a fresh grace and types the new-message note when a message arrived after the last note.
+// A held session gets no note.
 func (d *Delivery) noteUnreadAfterWait(name string, s *session, why string) error {
 	s.restartGrace(d.d.Now())
+	if d.d.Holds(name) {
+		return nil
+	}
 	unread, err := d.d.Mailbox.Unread(name)
 	if err != nil || len(unread) == 0 || !d.noteDue(name, unread) {
 		return err
@@ -312,6 +325,9 @@ func (d *Delivery) tickOne(name string) error {
 	// A pane that no hook reported busy may take a held note after the resend wait, as it may take a new-message note.
 	if len(s.held) > 0 && !down && d.d.Now().Sub(s.heldAt) >= d.d.Resend && (s.waiting || (!s.hookSince && !s.busy)) {
 		errs = append(errs, d.typeHeld(name))
+	}
+	if d.d.Holds(name) {
+		return errors.Join(errs...)
 	}
 	unread, err := d.d.Mailbox.Unread(name)
 	if err != nil {

@@ -47,6 +47,27 @@ func TestActiveListsTheActiveTasksByTheirStateFiles(t *testing.T) {
 	}
 }
 
+func TestActiveLeavesOutATaskThatWaitsForASlot(t *testing.T) {
+	dir := t.TempDir()
+	s := store.Files(dir)
+	waiter := sample("t1", task.Working)
+	waiter.SlotWait = noon
+	for _, tk := range []task.Task{waiter, sample("t2", task.Working)} {
+		if err := s.Create(tk); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := store.Active(dir)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"t2"}; !slices.Equal(got, want) {
+		t.Errorf("Active = %v, want %v", got, want)
+	}
+}
+
 func TestActiveFailsWhenItCannotReadTheTasksFolder(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "tasks"), nil, 0o600); err != nil {

@@ -68,7 +68,7 @@ func (e *Engine) canWake(name string) (bool, error) {
 	if name == protocol.Lead && e.leadStarting {
 		return false, nil
 	}
-	if e.down.Load() || !e.wakes(name) || e.live(name) != nil || !e.needsReviewer(name) {
+	if e.down.Load() || !e.wakes(name) || !e.taskNeeds(name) {
 		return false, nil
 	}
 	if e.sess.probe(name) != sessionGone {
@@ -79,6 +79,12 @@ func (e *Engine) canWake(name string) (bool, error) {
 		return false, err
 	}
 	return e.underCap(name)
+}
+
+// taskNeeds reports whether the session's task still runs it and may go on now.
+// A session of a task that waits for a slot stays closed until the tick grants the slot.
+func (e *Engine) taskNeeds(name string) bool {
+	return e.live(name) == nil && e.needsReviewer(name) && !e.holdsNotes(name)
 }
 
 // needsReviewer reports whether a session is no reviewer, or the reviewer that its task waits for.
