@@ -183,11 +183,28 @@ func TestCancelClearsThePushFlags(t *testing.T) {
 	}
 }
 
-func TestStateActive(t *testing.T) {
-	want := map[task.State]bool{task.Working: true, task.Review: true, task.Feedback: true}
-	for _, s := range []task.State{task.New, task.Queued, task.Working, task.Review, task.Feedback, task.Held, task.Approved, task.Done, task.Escalated, task.Cancelled} {
-		if got := s.Active(); got != want[s] {
-			t.Errorf("%s: Active is %v", s, got)
+// TestActiveAndHoldsSlot checks which states are active and which tasks hold a slot. Each row maps a state to both answers.
+func TestActiveAndHoldsSlot(t *testing.T) {
+	for _, tc := range []struct {
+		state            task.State
+		active, holdSlot bool
+	}{
+		{state: task.New, active: false, holdSlot: false},
+		{state: task.Queued, active: false, holdSlot: false},
+		{state: task.Working, active: true, holdSlot: true},
+		{state: task.Review, active: true, holdSlot: true},
+		{state: task.Feedback, active: true, holdSlot: true},
+		{state: task.Held, active: false, holdSlot: false},
+		{state: task.Approved, active: false, holdSlot: false},
+		{state: task.Done, active: false, holdSlot: false},
+		{state: task.Escalated, active: false, holdSlot: false},
+		{state: task.Cancelled, active: false, holdSlot: false},
+	} {
+		if got := tc.state.Active(); got != tc.active {
+			t.Errorf("%s: Active is %v", tc.state, got)
+		}
+		if got := (task.Task{State: tc.state}).HoldsSlot(); got != tc.holdSlot {
+			t.Errorf("%s: HoldsSlot is %v", tc.state, got)
 		}
 	}
 }
