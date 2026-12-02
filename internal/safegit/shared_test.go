@@ -187,3 +187,18 @@ func TestRunInWorktreeRefusesASubcommandOtherThanRebase(t *testing.T) {
 		t.Errorf("sfy.probe = %q, want no value", value)
 	}
 }
+
+func TestSharedUpdateRefRefusesAStaleOldSha(t *testing.T) {
+	r := runner(t)
+	main, next := mergeRepo(t)
+	start := revParse(t, main, "refs/heads/main")
+
+	_, err := r.Shared(find(t, main), safegit.Offline, "update-ref", "refs/heads/next", start, start)
+
+	if err == nil {
+		t.Fatal("update-ref passed with a stale old sha")
+	}
+	if now := revParse(t, main, "refs/heads/next"); now != next {
+		t.Errorf("refs/heads/next moved to %s", now)
+	}
+}
