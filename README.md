@@ -27,7 +27,7 @@ sfy runs coding agents as interactive sessions in terminal panes. You talk to on
 ## Requirements
 
 - Claude Code, logged in.
-- git.
+- git 2.31 or newer.
 - A terminal tool. The default template set uses tmux. Other tools plug in through the config file.
 
 ### Linux sandbox

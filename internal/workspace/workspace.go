@@ -2,15 +2,12 @@
 package workspace
 
 import (
-	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -21,12 +18,11 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
-const gitTimeout = 5 * time.Minute
-
 // Workspaces creates and removes task folders under one factory folder.
 type Workspaces struct {
 	home   string
 	prefix string
+	git    *safegit.Runner
 	// log receives warnings, such as a local repo whose tasks start from HEAD. It is nil until SetLog, and sfy then logs nothing.
 	log io.Writer
 }
@@ -40,8 +36,9 @@ func New(home string) *Workspaces {
 }
 
 // NewPrefixed returns Workspaces whose legacy task branches carry prefix after sfy/, as in sfy/<prefix>t1.
+// It reads the operator's git login settings once, so a change applies at the next start of sfy.
 func NewPrefixed(home, prefix string) *Workspaces {
-	return &Workspaces{home: home, prefix: prefix}
+	return &Workspaces{home: home, prefix: prefix, git: safegit.New(home)}
 }
 
 func (w *Workspaces) dir(id string) string {
@@ -140,13 +137,13 @@ func (w *Workspaces) worktreeAdder(t task.Task, dir string, restore bool) (func(
 		if err != nil {
 			return nil, err
 		}
-		return func() error { return addExistingWorktree(repo, dir, t.Existing, restore) }, nil
+		return func() error { return addExistingWorktree(w.git, repo, dir, t.Existing, restore) }, nil
 	}
 	repo, base, err := w.source(t.Repo)
 	if err != nil {
 		return nil, err
 	}
-	return func() error { return addWorktree(repo, dir, t.Branch, base, restore) }, nil
+	return func() error { return addWorktree(w.git, repo, dir, t.Branch, base, restore) }, nil
 }
 
 // legacyBranch returns the branch name from before tasks carried their own: sfy/<prefix><id>.
@@ -160,7 +157,7 @@ func (w *Workspaces) newBranch(t task.Task) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	remotes, err := git(repo, "remote")
+	remotes, err := w.git.Run(repo, safegit.Offline, "remote")
 	if err != nil {
 		return "", err
 	}
@@ -170,7 +167,7 @@ func (w *Workspaces) newBranch(t task.Task) (string, error) {
 		if n > 1 {
 			name = fmt.Sprintf("%s-%d", base, n)
 		}
-		taken, err := branchTaken(repo, strings.Fields(remotes), name)
+		taken, err := branchTaken(w.git, repo, strings.Fields(remotes), name)
 		if err != nil || !taken {
 			return name, err
 		}
@@ -178,12 +175,12 @@ func (w *Workspaces) newBranch(t task.Task) (string, error) {
 }
 
 // branchTaken reports whether the repo or one of its remotes has a branch with this name.
-func branchTaken(repo string, remotes []string, name string) (bool, error) {
-	if _, err := git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+name); err == nil {
+func branchTaken(g *safegit.Runner, repo string, remotes []string, name string) (bool, error) {
+	if _, err := g.Run(repo, safegit.Offline, "rev-parse", "--verify", "--quiet", "refs/heads/"+name); err == nil {
 		return true, nil
 	}
 	for _, remote := range remotes {
-		out, err := git(repo, "ls-remote", "--heads", remote, "refs/heads/"+name)
+		out, err := fromRemote(g, repo, remote, "ls-remote", "--heads", remote, "refs/heads/"+name)
 		if err != nil {
 			return false, err
 		}
@@ -201,26 +198,26 @@ func (w *Workspaces) holdsTask(t task.Task) bool {
 		entries, err := os.ReadDir(dir)
 		return err == nil && len(entries) > 0
 	}
-	head, err := git(dir, "rev-parse", "--abbrev-ref", "HEAD")
+	head, err := w.git.Run(dir, safegit.Offline, "rev-parse", "--abbrev-ref", "HEAD")
 	return err == nil && head == w.BranchOf(t)
 }
 
 // addWorktree checks out branch in dir. A leftover branch that holds no work of its own moves to base.
 // With keep, the branch stays as it is, whatever work it holds.
-func addWorktree(repo, dir, branch, base string, keep bool) error {
+func addWorktree(g *safegit.Runner, repo, dir, branch, base string, keep bool) error {
 	// A task folder that someone deleted by hand must stop holding its branch.
-	if _, err := git(repo, "worktree", "prune"); err != nil {
+	if _, err := g.Run(repo, safegit.Offline, "worktree", "prune"); err != nil {
 		return err
 	}
-	baseCommit, err := git(repo, "rev-parse", "--verify", base+"^{commit}")
+	baseCommit, err := g.Run(repo, safegit.Offline, "rev-parse", "--verify", base+"^{commit}")
 	if err != nil {
 		return err
 	}
-	if _, err := git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
-		_, err := git(repo, "worktree", "add", "--no-track", "-b", branch, dir, baseCommit)
+	if _, err := g.Run(repo, safegit.Offline, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
+		_, err := g.Run(repo, safegit.Offline, "worktree", "add", "--no-track", "-b", branch, dir, baseCommit)
 		return err
 	}
-	holder, err := worktreeHolding(repo, branch)
+	holder, err := worktreeHolding(g, repo, branch)
 	if err != nil {
 		return err
 	}
@@ -228,36 +225,36 @@ func addWorktree(repo, dir, branch, base string, keep bool) error {
 		return &BranchBusyError{Branch: branch, Worktree: holder}
 	}
 	if !keep {
-		ahead, err := git(repo, "rev-list", "--count", baseCommit+".."+branch)
+		ahead, err := g.Run(repo, safegit.Offline, "rev-list", "--count", baseCommit+".."+branch)
 		if err != nil {
 			return err
 		}
 		if ahead != "0" {
 			return &BranchHasWorkError{Branch: branch}
 		}
-		if _, err := git(repo, "branch", "-f", branch, baseCommit); err != nil {
+		if _, err := g.Run(repo, safegit.Offline, "branch", "-f", branch, baseCommit); err != nil {
 			return err
 		}
 	}
-	_, err = git(repo, "worktree", "add", dir, branch)
+	_, err = g.Run(repo, safegit.Offline, "worktree", "add", dir, branch)
 	return err
 }
 
 // addExistingWorktree checks out branch of origin in dir, as a local branch that tracks origin/<branch>.
 // A leftover local branch that holds no work beyond origin/<branch> moves to it. With keep, a leftover branch stays as it is.
-func addExistingWorktree(repo, dir, branch string, keep bool) error {
-	if _, err := git(repo, "worktree", "prune"); err != nil {
+func addExistingWorktree(g *safegit.Runner, repo, dir, branch string, keep bool) error {
+	if _, err := g.Run(repo, safegit.Offline, "worktree", "prune"); err != nil {
 		return err
 	}
 	remoteRef := "refs/remotes/origin/" + branch
-	if _, err := git(repo, "fetch", "origin", "+refs/heads/"+branch+":"+remoteRef); err != nil {
+	if _, err := fromRemote(g, repo, "origin", "fetch", "origin", "+refs/heads/"+branch+":"+remoteRef); err != nil {
 		return err
 	}
-	if _, err := git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
-		_, err := git(repo, "worktree", "add", "--track", "-b", branch, dir, "origin/"+branch)
+	if _, err := g.Run(repo, safegit.Offline, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
+		_, err := g.Run(repo, safegit.Offline, "worktree", "add", "--track", "-b", branch, dir, "origin/"+branch)
 		return err
 	}
-	holder, err := worktreeHolding(repo, branch)
+	holder, err := worktreeHolding(g, repo, branch)
 	if err != nil {
 		return err
 	}
@@ -265,22 +262,45 @@ func addExistingWorktree(repo, dir, branch string, keep bool) error {
 		return &BranchBusyError{Branch: branch, Worktree: holder}
 	}
 	if !keep {
-		ahead, err := git(repo, "rev-list", "--count", "origin/"+branch+".."+branch)
+		ahead, err := g.Run(repo, safegit.Offline, "rev-list", "--count", "origin/"+branch+".."+branch)
 		if err != nil {
 			return err
 		}
 		if ahead != "0" {
 			return &BranchHasWorkError{Branch: branch}
 		}
-		if _, err := git(repo, "branch", "-f", branch, "origin/"+branch); err != nil {
+		if _, err := g.Run(repo, safegit.Offline, "branch", "-f", branch, "origin/"+branch); err != nil {
 			return err
 		}
 	}
-	if _, err := git(repo, "branch", "--set-upstream-to=origin/"+branch, branch); err != nil {
+	if _, err := g.Run(repo, safegit.Offline, "branch", "--set-upstream-to=origin/"+branch, branch); err != nil {
 		return err
 	}
-	_, err = git(repo, "worktree", "add", dir, branch)
+	_, err = g.Run(repo, safegit.Offline, "worktree", "add", dir, branch)
 	return err
+}
+
+// fromRemote runs a git call that reads from remote. It may read a local path only when the remote's fetch URL is one.
+func fromRemote(g *safegit.Runner, repo, remote string, args ...string) (string, error) {
+	return atURL(g, repo, []string{"remote", "get-url", remote}, args)
+}
+
+// toRemote runs a git call that writes to remote. It may write to a local path only when the remote's push URL is one.
+func toRemote(g *safegit.Runner, repo, remote string, args ...string) (string, error) {
+	return atURL(g, repo, []string{"remote", "get-url", "--push", remote}, args)
+}
+
+// atURL reads a remote's URL with the call getURL and then runs args with the network that the URL allows.
+func atURL(g *safegit.Runner, repo string, getURL, args []string) (string, error) {
+	url, err := g.Run(repo, safegit.Offline, getURL...)
+	if err != nil {
+		return "", err
+	}
+	n := safegit.Remote
+	if safegit.LocalURL(url) {
+		n = safegit.LocalRemote
+	}
+	return g.Run(repo, n, args...)
 }
 
 // BranchError reports a Branch section that sfy refuses.
@@ -301,12 +321,12 @@ func (w *Workspaces) RemoteBranch(t task.Task) (string, error) {
 		return "", err
 	}
 	branch := t.Existing
-	if remotes, err := git(repo, "remote"); err != nil {
+	if remotes, err := w.git.Run(repo, safegit.Offline, "remote"); err != nil {
 		return "", err
 	} else if !slices.Contains(strings.Fields(remotes), "origin") {
 		return "", &BranchError{Branch: branch, Reason: "the repo has no remote named origin"}
 	}
-	out, err := git(repo, "ls-remote", "--symref", "origin", "HEAD", "refs/heads/"+branch)
+	out, err := fromRemote(w.git, repo, "origin", "ls-remote", "--symref", "origin", "HEAD", "refs/heads/"+branch)
 	if err != nil {
 		return "", err
 	}
@@ -315,7 +335,7 @@ func (w *Workspaces) RemoteBranch(t task.Task) (string, error) {
 		return "", &BranchError{Branch: branch, Reason: "the remote has no such branch"}
 	}
 	if local, ok := localRepo(t.Repo); ok {
-		if current, err := git(local, "symbolic-ref", "--short", "HEAD"); err == nil && current == branch {
+		if current, err := w.git.Run(local, safegit.Offline, "symbolic-ref", "--short", "HEAD"); err == nil && current == branch {
 			def = branch
 		}
 	}
@@ -341,8 +361,8 @@ func parseLsRemote(out, branch string) (sha, def string) {
 }
 
 // worktreeHolding returns the path of the worktree that has branch checked out, or "".
-func worktreeHolding(repo, branch string) (string, error) {
-	out, err := git(repo, "worktree", "list", "--porcelain")
+func worktreeHolding(g *safegit.Runner, repo, branch string) (string, error) {
+	out, err := g.Run(repo, safegit.Offline, "worktree", "list", "--porcelain")
 	if err != nil {
 		return "", err
 	}
@@ -420,7 +440,7 @@ func (w *Workspaces) source(repo string) (dir, base string, err error) {
 	if _, ok := localRepo(repo); !ok {
 		return dir, "origin/HEAD", nil
 	}
-	base, err = remoteDefault(dir)
+	base, err = remoteDefault(w.git, dir)
 	if err != nil {
 		w.logf("warning: tasks of %s start from HEAD: %q", dir, err.Error())
 		return dir, "HEAD", nil
@@ -434,8 +454,8 @@ func (w *Workspaces) repository(repo string) (string, error) {
 		return local, nil
 	}
 	clone := filepath.Join(w.home, "repos", cloneName(repo))
-	if isClone(clone) {
-		if _, err := git(clone, "fetch", "origin"); err != nil {
+	if isClone(w.git, clone) {
+		if _, err := fromRemote(w.git, clone, "origin", "fetch", "origin"); err != nil {
 			return "", err
 		}
 		return clone, nil
@@ -448,26 +468,26 @@ func (w *Workspaces) repository(repo string) (string, error) {
 	if err := os.RemoveAll(clone); err != nil {
 		return "", fmt.Errorf("remove broken clone %s: %w", clone, err)
 	}
-	return clone, cloneInto(repo, clone)
+	return clone, cloneInto(w.git, repo, clone)
 }
 
 // remoteDefault fetches origin in a local repo and returns origin's default branch as a ref, such as origin/main.
 // A repo made with git init and git remote add has no origin/HEAD, so it asks origin which branch its HEAD names.
-func remoteDefault(repo string) (string, error) {
-	remotes, err := git(repo, "remote")
+func remoteDefault(g *safegit.Runner, repo string) (string, error) {
+	remotes, err := g.Run(repo, safegit.Offline, "remote")
 	if err != nil {
 		return "", err
 	}
 	if !slices.Contains(strings.Fields(remotes), "origin") {
 		return "", errors.New("the repo has no remote named origin")
 	}
-	if _, err := git(repo, "fetch", "origin"); err != nil {
+	if _, err := fromRemote(g, repo, "origin", "fetch", "origin"); err != nil {
 		return "", err
 	}
-	if _, err := git(repo, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
+	if _, err := g.Run(repo, safegit.Offline, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
 		return "origin/HEAD", nil
 	}
-	out, err := git(repo, "ls-remote", "--symref", "origin", "HEAD")
+	out, err := fromRemote(g, repo, "origin", "ls-remote", "--symref", "origin", "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -484,8 +504,8 @@ func (w *Workspaces) logf(format string, args ...any) {
 }
 
 // isClone reports whether dir is the top folder of a git repository of its own.
-func isClone(dir string) bool {
-	top, err := git(dir, "rev-parse", "--show-toplevel")
+func isClone(g *safegit.Runner, dir string) bool {
+	top, err := g.Run(dir, safegit.Offline, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return false
 	}
@@ -514,7 +534,7 @@ func (w *Workspaces) usesClone(clone string) bool {
 }
 
 // cloneInto clones under a temporary name and renames it, so a killed clone never looks like a clone.
-func cloneInto(repo, clone string) error {
+func cloneInto(g *safegit.Runner, repo, clone string) error {
 	parent := filepath.Dir(clone)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return fmt.Errorf("create folder for clones: %w", err)
@@ -523,7 +543,7 @@ func cloneInto(repo, clone string) error {
 	if err != nil {
 		return fmt.Errorf("create folder for clone: %w", err)
 	}
-	if _, err := git("", "clone", repo, tmp); err != nil {
+	if err := g.Clone(repo, tmp); err != nil {
 		_ = os.RemoveAll(tmp)
 		return err
 	}
@@ -569,7 +589,7 @@ func cloneName(repo string) string {
 func (w *Workspaces) HoldsWork(t task.Task) (bool, error) {
 	dir := w.dir(t.ID)
 	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-		out, err := git(dir, "status", "--porcelain")
+		out, err := w.git.Run(dir, safegit.Offline, "status", "--porcelain")
 		return out != "", err
 	}
 	entries, err := os.ReadDir(dir)
@@ -585,7 +605,7 @@ func (w *Workspaces) HasRemote(t task.Task) (bool, error) {
 	if _, err := os.Stat(dir); err != nil {
 		dir = w.RepoFolder(t.Repo)
 	}
-	out, err := git(dir, "remote")
+	out, err := w.git.Run(dir, safegit.Offline, "remote")
 	if err != nil {
 		return false, err
 	}
@@ -626,43 +646,13 @@ func (w *Workspaces) Remove(t task.Task) error {
 		}
 		return nil
 	}
-	common, err := git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := w.git.Run(dir, safegit.Offline, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return err
 	}
-	if _, err := git("", "--git-dir="+common, "worktree", "remove", "--force", dir); err != nil {
+	if _, err := w.git.Run("", safegit.Offline, "--git-dir="+common, "worktree", "remove", "--force", dir); err != nil {
 		return err
 	}
-	_, err = git("", "--git-dir="+common, "worktree", "prune")
+	_, err = w.git.Run("", safegit.Offline, "--git-dir="+common, "worktree", "prune")
 	return err
-}
-
-// git runs git in dir and returns its trimmed output. A failure carries git's stderr.
-func git(dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	// WaitDelay stops a git child that ignores the kill from holding the call open.
-	cmd.WaitDelay = 10 * time.Second
-	cmd.Env = cleanEnv()
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return strings.TrimSpace(stdout.String()), nil
-}
-
-// cleanEnv drops the variables that point git at another repository.
-func cleanEnv() []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		switch strings.SplitN(kv, "=", 2)[0] {
-		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX":
-		default:
-			env = append(env, kv)
-		}
-	}
-	return append(env, "GIT_TERMINAL_PROMPT=0")
 }

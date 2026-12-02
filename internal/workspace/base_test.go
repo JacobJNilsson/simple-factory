@@ -67,7 +67,7 @@ func TestCreateStartsALocalRepoAtHEADAndWarnsWhenOriginFails(t *testing.T) {
 		reason string
 	}{
 		{name: "no origin", origin: "", reason: "no remote named origin"},
-		{name: "failing fetch", origin: "missing", reason: "git fetch origin"},
+		{name: "failing fetch", origin: "missing", reason: "git fetch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			gitEnv(t)

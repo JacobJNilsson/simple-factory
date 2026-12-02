@@ -1,4 +1,5 @@
 // Package safegit finds a repo and checks a worktree's git link by reading files, and runs git with settings that no repo can change.
+// It is the only package of sfy that starts git.
 package safegit
 
 import (

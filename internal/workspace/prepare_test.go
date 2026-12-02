@@ -191,6 +191,47 @@ func TestPrepareKeepsTheFolderThatHoldsALegacyTask(t *testing.T) {
 	}
 }
 
+func TestPrepareRunsNoHookOfTheRepo(t *testing.T) {
+	tests := []struct {
+		name string
+		// hooks is the folder of the post-checkout hook, relative to the repo folder.
+		hooks string
+		// hooksPath is the repo's core.hooksPath setting, or "" for none.
+		hooksPath string
+	}{
+		{"default hooks folder", ".git/hooks", ""},
+		{"relative hooks path", "repo-hooks", "repo-hooks"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gitEnv(t)
+			repo := newRepo(t)
+			marker := filepath.Join(t.TempDir(), "marker")
+			hook := filepath.Join(repo, tt.hooks, "post-checkout")
+			if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if tt.hooksPath != "" {
+				git(t, repo, "add", ".")
+				git(t, repo, "commit", "-m", "hooks")
+				git(t, repo, "config", "core.hooksPath", tt.hooksPath)
+			}
+
+			_, err := workspace.New(t.TempDir()).Prepare(repoTask(repo))
+
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatalf("the hook ran: stat marker = %v", err)
+			}
+		})
+	}
+}
+
 func TestBranchOf(t *testing.T) {
 	tests := []struct {
 		name   string
