@@ -68,7 +68,9 @@ type sessions struct {
 	proc     process.Process
 	taskFile func(id string) (string, error)
 	branchOf func(task.Task) string
-	logf     func(format string, args ...any)
+	// repoFolder returns the folder of a task's repo, which sfy trusts for the task's sessions.
+	repoFolder func(repo string) string
+	logf       func(format string, args ...any)
 	// forgetNotes drops the delivery state of a session.
 	forgetNotes func(name string)
 	// dropEnvToken removes the env token of a session that ended, so old tokens do not stay on disk.
@@ -227,6 +229,10 @@ func (s *sessions) specFor(t task.Task, agent, prompt string) SessionSpec {
 		Name: s.nameOf(t, agent), Kind: string(s.kindOfOwner(o.Name)), Harness: o.Harness, Task: t.ID, Dir: t.Dir,
 		Prompt: prompt, Protected: t.Protected, Agent: o.Name, Role: o.Prompt, RepoRole: o.RepoPrompt,
 		ReadOnly: !perm.Edit, Unsandboxed: !perm.Sandbox, AllowWrite: perm.AllowWrite, DenyRead: perm.DenyRead, PassEnv: perm.PassEnv,
+		TrustDir: t.Dir,
+	}
+	if t.Repo != "" {
+		spec.TrustDir = s.repoFolder(t.Repo)
 	}
 	if spec.Kind == string(reviewer) {
 		spec.Model = t.ReviewerModelOr(cmp.Or(o.Model, s.cfg.ModelOf(o.Name, true)))

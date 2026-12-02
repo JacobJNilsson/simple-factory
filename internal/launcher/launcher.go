@@ -302,20 +302,20 @@ func (l launcher) command(p provider.Provider, spec engine.SessionSpec) ([]strin
 	return l.prefix.Wrap(argv), nil
 }
 
-// trust asks the provider to trust the session's folder, so the agent shows no trust dialog.
+// trust asks the provider to trust the session's TrustDir, so the agent shows no trust dialog.
 // A failure never stops the start. sfy logs each failure and tells the lead about the first one of this process.
 func (l launcher) trust(p provider.Provider, spec engine.SessionSpec) {
-	err := p.Trust(spec.Dir)
+	err := p.Trust(spec.TrustDir)
 	if err == nil {
 		return
 	}
-	l.logf("trust of %s for %s failed: %v", spec.Dir, spec.Name, err)
+	l.logf("trust of %s for %s failed: %v", spec.TrustDir, spec.Name, err)
 	if l.trustTold.Swap(true) {
 		return
 	}
-	text := fmt.Sprintf("sfy could not mark %s trusted: %v. The agent may show the trust dialog.", spec.Dir, err)
+	text := fmt.Sprintf("sfy could not mark %s trusted: %v. The agent may show the trust dialog.", spec.TrustDir, err)
 	if err := l.Notify(protocol.Lead, text); err != nil {
-		l.logf("note to the lead about the trust of %s failed: %v", spec.Dir, err)
+		l.logf("note to the lead about the trust of %s failed: %v", spec.TrustDir, err)
 	}
 }
 

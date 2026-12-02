@@ -278,11 +278,11 @@ func TestWorkerAndReviewerFoldersAreTrustedBeforeTheSessionStarts(t *testing.T) 
 		startsAtTrust := -1
 		p.onTrust = func() { startsAtTrust = len(m.starts) }
 
-		if err := New(m, p, nil).Start(engine.SessionSpec{Name: "a", Kind: kind, Dir: "/w/t1"}); err != nil {
+		if err := New(m, p, nil).Start(engine.SessionSpec{Name: "a", Kind: kind, Dir: "/w/t1", TrustDir: "/repos/r"}); err != nil {
 			t.Fatal(err)
 		}
 
-		if !reflect.DeepEqual(p.trusted, []string{"/w/t1"}) || startsAtTrust != 0 {
+		if !reflect.DeepEqual(p.trusted, []string{"/repos/r"}) || startsAtTrust != 0 {
 			t.Errorf("%s: trusted %v with %d sessions started", kind, p.trusted, startsAtTrust)
 		}
 	}
@@ -304,7 +304,7 @@ func TestFailedTrustIsLoggedAndTheLeadHearsOnce(t *testing.T) {
 	l := New(m, p, &log)
 
 	for _, name := range []string{"worker-t1", "worker-t2"} {
-		if err := l.Start(engine.SessionSpec{Name: name, Kind: "worker", Dir: "/w/" + name}); err != nil {
+		if err := l.Start(engine.SessionSpec{Name: name, Kind: "worker", Dir: "/work/" + name, TrustDir: "/w/" + name}); err != nil {
 			t.Fatalf("start failed: %v", err)
 		}
 	}

@@ -1,6 +1,6 @@
 package safegit_test
 
-// Only internal/safegit starts git, apart from the files in exceptions.
+// Only internal/safegit starts git.
 
 import (
 	"go/ast"
@@ -8,13 +8,9 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
-
-// exceptions are the files outside safegit that may still start git. Each later change that moves a file's calls removes its entry.
-var exceptions = []string{"internal/provider/claude/trust.go"}
 
 func TestOnlySafegitStartsGit(t *testing.T) {
 	root := filepath.Join("..", "..")
@@ -27,7 +23,7 @@ func TestOnlySafegitStartsGit(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if strings.HasPrefix(rel, filepath.Join("internal", "safegit")+string(filepath.Separator)) || slices.Contains(exceptions, filepath.ToSlash(rel)) {
+			if strings.HasPrefix(rel, filepath.Join("internal", "safegit")+string(filepath.Separator)) {
 				return nil
 			}
 			if startsGit(t, path) {

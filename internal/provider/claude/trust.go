@@ -2,17 +2,15 @@ package claude
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
-	"strings"
 	"time"
+
+	"github.com/JacobJNilsson/simple-factory/internal/safegit"
 )
 
 // TrustWarning returns a warning when Claude Code would show its trust dialog for dir, or when sfy cannot tell.
@@ -46,19 +44,23 @@ func trusts(dir string) (bool, error) {
 	if err != nil {
 		return false, errors.New("the folder has no absolute path")
 	}
+	if !exists(dir) {
+		// A folder that does not exist yet becomes a clone, which is a repository.
+		return accepted[dir], nil
+	}
 	keys := []string{dir}
 	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != dir {
 		keys = append(keys, resolved)
 	}
 	for _, key := range keys {
-		if root, ok := repoRoot(key); ok {
+		root, err := repoRoot(key)
+		if err == nil {
 			// Trust of a parent folder never covers a repository.
 			return accepted[root], nil
 		}
-	}
-	if !exists(dir) {
-		// A folder that does not exist yet becomes a clone, which is a repository.
-		return accepted[dir], nil
+		if !errors.Is(err, safegit.ErrNoRepo) {
+			return false, err
+		}
 	}
 	for _, key := range keys {
 		for p := key; ; p = filepath.Dir(p) {
@@ -136,16 +138,21 @@ func (a adapter) Trust(dir string) error {
 	if err != nil {
 		return err
 	}
-	return markTrusted(path, trustKey(resolved))
+	key, err := trustKey(resolved)
+	if err != nil {
+		return err
+	}
+	return markTrusted(path, key)
 }
 
 // trustKey returns the folder that Claude Code marks when the operator accepts the dialog in dir.
 // That is the main checkout for a folder in a repository, and dir itself otherwise.
-func trustKey(dir string) string {
-	if root, ok := repoRoot(dir); ok {
-		return root
+func trustKey(dir string) (string, error) {
+	root, err := repoRoot(dir)
+	if errors.Is(err, safegit.ErrNoRepo) {
+		return dir, nil
 	}
-	return dir
+	return root, err
 }
 
 // newProject is the entry that Claude Code writes for a folder with no entry when the operator accepts the dialog.
@@ -286,35 +293,16 @@ func lockConfig(path string) (unlock func(), err error) {
 }
 
 // repoRoot returns the root that Claude Code keys trust on: the main checkout of the repository that holds dir.
-// A worktree's git common dir is the main checkout's .git folder, so its parent is the root.
-func repoRoot(dir string) (string, bool) {
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return "", false
+// It reads only files and returns safegit.ErrNoRepo when no repository with a checkout holds dir.
+func repoRoot(dir string) (string, error) {
+	repo, err := safegit.Find(dir)
+	if err != nil {
+		return "", err
 	}
-	common, ok := gitOut(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if !ok {
-		return "", false
+	root := repo.MainRoot()
+	if root == repo.Dir {
+		// A bare repository has no checkout, so Claude Code keys it as a plain folder.
+		return "", safegit.ErrNoRepo
 	}
-	if filepath.Base(common) == ".git" {
-		return filepath.Dir(common), true
-	}
-	// A submodule or a bare repository has no main checkout above its git folder.
-	return gitOut(dir, "rev-parse", "--show-toplevel")
-}
-
-// gitTimeout bounds one git call, so a stuck repository cannot stall the sfy start.
-const gitTimeout = 5 * time.Second
-
-func gitOut(dir string, args ...string) (string, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	// A GIT_DIR from the host would point git at another repository.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool {
-		return strings.HasPrefix(e, "GIT_DIR=") || strings.HasPrefix(e, "GIT_WORK_TREE=")
-	})
-	out, err := cmd.Output()
-	line := strings.TrimSpace(string(out))
-	return line, err == nil && line != ""
+	return root, nil
 }

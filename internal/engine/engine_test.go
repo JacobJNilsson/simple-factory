@@ -1448,17 +1448,21 @@ const protectedTaskFile = taskFile + "\n## Protected\n\n- SPEC.md\n- internal/st
 
 func TestStartedWorkerKnowsWhetherTheTaskHasARepo(t *testing.T) {
 	for name, tc := range map[string]struct {
-		file string
-		want bool
-	}{"no repo": {taskFile, false}, "repo": {taskFile + "\n## Repo\n\nhttps://example.com/r.git\n", true}} {
+		file     string
+		want     bool
+		trustDir string
+	}{
+		"no repo": {taskFile, false, "/work/t1"},
+		"repo":    {taskFile + "\n## Repo\n\nhttps://example.com/r.git\n", true, "/folder/https://example.com/r.git"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			v := newEnv(t)
 			mustOK(t, v.run("lead", "", "task new", tc.file))
 
 			v.tick(t)
 
-			if len(v.l.started) != 1 || v.l.started[0].HasRepo != tc.want {
-				t.Fatalf("started %+v, want HasRepo %v", v.l.started, tc.want)
+			if len(v.l.started) != 1 || v.l.started[0].HasRepo != tc.want || v.l.started[0].TrustDir != tc.trustDir {
+				t.Fatalf("started %+v, want HasRepo %v and TrustDir %s", v.l.started, tc.want, tc.trustDir)
 			}
 		})
 	}

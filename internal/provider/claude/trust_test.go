@@ -340,6 +340,83 @@ func TestTrustOnAWorktreeMarksTheMainCheckout(t *testing.T) {
 	}
 }
 
+func TestTrustMarksTheKeyOfEachRepoLayout(t *testing.T) {
+	for name, layout := range map[string]func(t *testing.T) (dir, key string){
+		"subfolder": func(t *testing.T) (string, string) {
+			repo := newRepo(t)
+			sub := filepath.Join(repo, "pkg")
+			if err := os.Mkdir(sub, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			return sub, repo
+		},
+		"linked worktree": func(t *testing.T) (string, string) {
+			repo := newRepo(t)
+			tree := filepath.Join(realDir(t), "tree")
+			run(t, repo, "git", "worktree", "add", "-q", "-b", "task", tree)
+			return tree, repo
+		},
+		"submodule": func(t *testing.T) (string, string) {
+			repo, inner := newRepo(t), newRepo(t)
+			run(t, repo, "git", "-c", "protocol.file.allow=always", "submodule", "add", "-q", inner, "sub")
+			return filepath.Join(repo, "sub"), filepath.Join(repo, "sub")
+		},
+		"bare repo": func(t *testing.T) (string, string) {
+			bare := filepath.Join(realDir(t), "bare.git")
+			run(t, filepath.Dir(bare), "git", "init", "-q", "--bare", bare)
+			return bare, bare
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, key := layout(t)
+			path := trustConfig(t, `{}`)
+			if err := trust(t, dir); err != nil {
+				t.Fatal(err)
+			}
+			if !accepted(t, path, key) {
+				t.Fatalf("no trust for %s: %v", key, decode(t, path))
+			}
+		})
+	}
+}
+
+func TestTrustIgnoresAnUnrelatedFolderThatAGitFileNames(t *testing.T) {
+	dir, other := realDir(t), realDir(t)
+	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: "+other+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := trustConfig(t, `{}`)
+	if err := trust(t, dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{other, filepath.Dir(other)} {
+		if project(t, path, key) != "" {
+			t.Errorf("sfy wrote a key for %s: %v", key, decode(t, path))
+		}
+	}
+}
+
+func TestTrustFailsOnAWorktreeWithAWrongBackLink(t *testing.T) {
+	repo := newRepo(t)
+	tree := filepath.Join(realDir(t), "tree")
+	run(t, repo, "git", "worktree", "add", "-q", "-b", "task", tree)
+	elsewhere := filepath.Join(realDir(t), ".git")
+	if err := os.WriteFile(filepath.Join(repo, ".git", "worktrees", "tree", "gitdir"), []byte(elsewhere+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := trustConfig(t, `{}`)
+	before := decode(t, path)
+
+	if err := trust(t, tree); err == nil {
+		t.Fatal("trust succeeded")
+	}
+
+	if got := decode(t, path); got != before {
+		t.Errorf("config changed to %s", got)
+	}
+	onlyConfigIn(t, path)
+}
+
 func TestTrustOnAPlainFolderMarksTheFolder(t *testing.T) {
 	dir := realDir(t)
 	path := trustConfig(t, `{}`)
