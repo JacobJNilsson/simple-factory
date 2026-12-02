@@ -344,6 +344,12 @@ func (f files) Task(id string) (task.Task, error) {
 		return task.Task{}, fmt.Errorf("store: task %s state: %w", id, err)
 	}
 	t.ID = id
+	st.apply(&t)
+	return t, nil
+}
+
+// apply copies the state fields of st onto t. It leaves the fields that task.md holds as they are.
+func (st stateFile) apply(t *task.Task) {
 	// A task that the lead created before the rename has the old name as its source.
 	t.State, t.Before, t.Round, t.Archived, t.Source = st.State, st.Before, st.Round, st.Archived, protocol.AgentName(st.Source)
 	t.SourceID, t.Reason, t.Note, t.Pushed = st.SourceID, st.Reason, st.Note, st.Pushed
@@ -354,7 +360,6 @@ func (f files) Task(id string) (task.Task, error) {
 	if st.List != "" && st.Agent != "" {
 		t.At = process.Position{List: st.List, Agent: st.Agent}
 	}
-	return t, nil
 }
 
 func (f files) Tasks() ([]task.Task, error) {

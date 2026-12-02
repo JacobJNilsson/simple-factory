@@ -2,7 +2,7 @@ package task
 
 import "fmt"
 
-// Active reports whether a task in this state holds a worker slot.
+// Active reports whether a task in this state is active: a worker or a reviewer works on the task.
 //
 // The transition methods below keep these invariants:
 //  1. Before is not empty only in escalated.
@@ -17,6 +17,10 @@ import "fmt"
 func (s State) Active() bool {
 	return s == Working || s == Review || s == Feedback
 }
+
+// HoldsSlot reports whether the task counts toward max_workers and max_workers_machine.
+// State.Active decides everything else about an active task.
+func (t Task) HoldsSlot() bool { return t.State.Active() }
 
 // Queue moves a new task to queued.
 func (t *Task) Queue() { t.State = Queued }

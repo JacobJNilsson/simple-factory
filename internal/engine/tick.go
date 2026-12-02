@@ -30,7 +30,7 @@ func (e *Engine) startQueued() error {
 	if err != nil {
 		return err
 	}
-	running, ready := activeAndReady(tasks)
+	running, ready := slotsAndReady(tasks)
 	errs := []error{e.noteCancelledDeps(tasks)}
 	claim, ok, err := e.claimMachine(len(ready) > 0 && running < e.cfg.MaxWorkers)
 	if !ok {
@@ -60,17 +60,17 @@ func (e *Engine) startQueued() error {
 	return errors.Join(errs...)
 }
 
-// activeAndReady returns the number of active tasks and the queued tasks that wait for no other task, oldest first.
-func activeAndReady(tasks []task.Task) (active int, ready []task.Task) {
+// slotsAndReady returns the number of slot holders and the queued tasks that wait for no other task, oldest first.
+func slotsAndReady(tasks []task.Task) (holders int, ready []task.Task) {
 	for _, t := range tasks {
-		if t.State.Active() {
-			active++
+		if t.HoldsSlot() {
+			holders++
 		}
 		if t.State == task.Queued && len(t.WaitingOn(tasks)) == 0 {
 			ready = append(ready, t)
 		}
 	}
-	return active, ready
+	return holders, ready
 }
 
 // noteSlotWaits tells the lead once when a ready queued task has waited queue_wait_note for a slot.
