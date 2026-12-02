@@ -356,7 +356,7 @@ func TestCreateClonesAgainWhenTheClonedFolderIsBroken(t *testing.T) {
 	if _, err := create(ws, task.Task{ID: "t14", Repo: url}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ws.Remove(task.Task{ID: "t14"}); err != nil {
+	if err := ws.Remove(task.Task{ID: "t14", Repo: url}); err != nil {
 		t.Fatal(err)
 	}
 	clone := filepath.Join(home, "repos", cloneFolders(t, home)[0].Name())

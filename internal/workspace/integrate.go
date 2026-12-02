@@ -28,9 +28,12 @@ func (e *IntegrateError) Unwrap() error { return e.Reason }
 // It rebases the task branch onto the default branch, then fast-forwards the default branch with git merge --ff-only.
 // The repo folder must have the default branch checked out.
 func (w *Workspaces) Integrate(t task.Task) error {
-	repo := w.RepoFolder(t.Repo)
+	repo, err := safegit.Find(w.RepoFolder(t.Repo))
+	if err != nil {
+		return &IntegrateError{Step: "find the repo", Reason: err}
+	}
 	branch := w.BranchOf(t)
-	remote, err := w.git.Run(repo, safegit.Offline, "remote")
+	remote, err := w.git.Shared(repo, safegit.Offline, "remote")
 	if err != nil {
 		return &IntegrateError{Step: "git remote", Reason: err}
 	}
@@ -45,24 +48,24 @@ func (w *Workspaces) Integrate(t task.Task) error {
 		return &IntegrateError{Step: "find the default branch", Reason: err}
 	}
 	if hasRemote {
-		if _, err := w.git.Run(repo, safegit.Offline, "merge", "--ff-only", "origin/"+base); err != nil {
+		if err := w.git.Merge(repo, "refs/remotes/origin/"+base); err != nil {
 			return &IntegrateError{Step: "git merge --ff-only origin/" + base, Reason: err}
 		}
 	}
 	// The task branch is checked out in the task's worktree, so the rebase runs there when the folder exists.
-	rebaseIn := repo
+	rebaseIn := repo.Root
 	if dir := w.dir(t.ID); isWorktree(dir) {
 		rebaseIn = dir
 	}
-	if _, err := w.git.Run(rebaseIn, safegit.Offline, "rebase", base, branch); err != nil {
-		_, _ = w.git.Run(rebaseIn, safegit.Offline, "rebase", "--abort")
+	if _, err := w.git.RunInWorktree(rebaseIn, safegit.Offline, "rebase", "refs/heads/"+base, branch); err != nil {
+		_, _ = w.git.RunInWorktree(rebaseIn, safegit.Offline, "rebase", "--abort")
 		return &IntegrateError{Step: "git rebase " + base, Reason: err}
 	}
-	if _, err := w.git.Run(repo, safegit.Offline, "merge", "--ff-only", branch); err != nil {
+	if err := w.git.Merge(repo, "refs/heads/"+branch); err != nil {
 		return &IntegrateError{Step: "git merge --ff-only " + branch, Reason: err}
 	}
 	if hasRemote {
-		if _, err := toRemote(w.git, repo, "origin", "push", "origin", base); err != nil {
+		if _, err := toRemote(w.git, repo, "origin", "push", "origin", "refs/heads/"+base); err != nil {
 			return &IntegrateError{Step: "git push origin " + base, Reason: err}
 		}
 	}
@@ -78,13 +81,13 @@ func isWorktree(dir string) bool {
 // defaultBranch returns the default branch of a repo folder. With a remote it is the branch that origin/HEAD names.
 // Without one, or when origin/HEAD is unset, it is the branch that the repo folder has checked out.
 // The repo folder must have that branch checked out.
-func defaultBranch(g *safegit.Runner, repo string, hasRemote bool) (string, error) {
-	current, err := g.Run(repo, safegit.Offline, "symbolic-ref", "--short", "HEAD")
+func defaultBranch(g *safegit.Runner, repo safegit.Repo, hasRemote bool) (string, error) {
+	current, err := g.Shared(repo, safegit.Offline, "symbolic-ref", "--short", "HEAD")
 	if err != nil {
 		return "", err
 	}
 	if hasRemote {
-		if head, err := g.Run(repo, safegit.Offline, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
+		if head, err := g.Shared(repo, safegit.Offline, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
 			name := strings.TrimPrefix(head, "origin/")
 			if name != current {
 				return "", fmt.Errorf("the repo folder has %s checked out, but the default branch is %s", current, name)

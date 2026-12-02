@@ -169,3 +169,17 @@ func TestSharedAndMergeRefuseARepoWithReftable(t *testing.T) {
 		t.Errorf("Shared = %v and Merge = %v, want ErrReftable", sharedErr, mergeErr)
 	}
 }
+
+func TestRunInWorktreeRefusesASubcommandOtherThanStatusOrRebase(t *testing.T) {
+	r := runner(t)
+	main := newRepo(t)
+
+	_, err := r.RunInWorktree(main, safegit.Offline, "config", "sfy.probe", "set")
+
+	if err == nil {
+		t.Fatal("RunInWorktree ran git config")
+	}
+	if value, err := r.Shared(find(t, main), safegit.Offline, "config", "--get", "sfy.probe"); err == nil {
+		t.Errorf("sfy.probe = %q, want no value", value)
+	}
+}

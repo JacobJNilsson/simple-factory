@@ -75,11 +75,6 @@ func (r *Runner) Clone(url, dir string) error {
 	return err
 }
 
-// Run runs git in dir and returns its trimmed output.
-func (r *Runner) Run(dir string, n Network, args ...string) (string, error) {
-	return r.run(dir, n, nil, args...)
-}
-
 // run starts git in dir with the settings of n and the variables in vars, such as GIT_DIR. A failed git process gives an *Error.
 // After a failed read of the login settings, a call that reaches a remote starts no git and returns the read's error.
 func (r *Runner) run(dir string, n Network, vars []string, args ...string) (string, error) {
