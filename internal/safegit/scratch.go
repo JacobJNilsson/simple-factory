@@ -47,11 +47,17 @@ func (r *Runner) scratch(repo Repo) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return r.emptyRepo("--object-format=" + format)
+}
+
+// emptyRepo makes a new bare repo in sfy's own folder with the init options and returns it for the caller to remove.
+func (r *Runner) emptyRepo(options ...string) (string, error) {
 	scratch, err := os.MkdirTemp(r.folder, "scratch-")
 	if err != nil {
 		return "", err
 	}
-	if _, err := r.run(r.folder, Offline, nil, "init", "-q", "--bare", "--template=", "--object-format="+format, scratch); err != nil {
+	args := append(append([]string{"init", "-q", "--bare", "--template="}, options...), scratch)
+	if _, err := r.run(r.folder, Offline, nil, args...); err != nil {
 		_ = os.RemoveAll(scratch)
 		return "", err
 	}

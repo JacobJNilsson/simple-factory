@@ -90,6 +90,8 @@ type Workspaces interface {
 	// RemoteBranch checks the task's existing branch and returns its sha on the remote.
 	// It refuses a repo with no origin, a branch the remote lacks, and the default branch.
 	RemoteBranch(task.Task) (sha string, err error)
+	// ConfirmRemote checks url and returns the sha of the task's branch at url, or "" when url lacks the branch.
+	ConfirmRemote(t task.Task, url string) (sha string, err error)
 	// HasRemote reports whether the task's repo has a remote to push to. A repo that exists only locally has none.
 	HasRemote(task.Task) (bool, error)
 	// RepoFolder returns the folder that a task on repo belongs to, which exists after the first clone.
@@ -329,6 +331,7 @@ var commands = map[string]command{
 	"task release":    {(*Engine).taskRelease, []kind{operator, lead}},
 	"task push":       {(*Engine).taskRelease, []kind{operator, lead}},
 	"task archive":    {(*Engine).taskArchive, []kind{operator, lead}},
+	"task remote":     {(*Engine).taskRemote, []kind{operator, lead}},
 	"down":            {(*Engine).downCommand, []kind{operator}},
 	"send":            {(*Engine).send, []kind{operator, lead}},
 	"lead command":    {(*Engine).leadCommand, []kind{operator}},

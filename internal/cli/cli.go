@@ -56,6 +56,8 @@ const usage = `usage:
   sfy task release <id>
   sfy task push <id>   the old name of sfy task release
   sfy task archive <id>
+  sfy task remote <id> <url>
+                       record the URL that a task pushes to (operator and lead)
   sfy send <agent> <text...>
   sfy report done|blocked|progress|pushed <text...>
   sfy verdict pass|fail <text...|->
@@ -141,6 +143,7 @@ var forms = map[string]form{
 	"task release":    {words: 2, ids: 1},
 	"task push":       {words: 2, ids: 1},
 	"task archive":    {words: 2, ids: 1},
+	"task remote":     {words: 2, ids: 2},
 	"send":            {words: 1, ids: 1, text: true},
 	"report done":     {words: 2, text: true},
 	"report blocked":  {words: 2, text: true},

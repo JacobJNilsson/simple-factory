@@ -67,11 +67,7 @@ func LocalURL(url string) bool {
 
 // Clone clones url into dir. It may read a local path only when url passes LocalURL.
 func (r *Runner) Clone(url, dir string) error {
-	n := Remote
-	if LocalURL(url) {
-		n = LocalRemote
-	}
-	_, err := r.run(r.folder, n, nil, "clone", "--", url, dir)
+	_, err := r.run(r.folder, networkOf(url), nil, "clone", "--", url, dir)
 	return err
 }
 
