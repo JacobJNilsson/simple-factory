@@ -357,6 +357,100 @@ func TestResumeWakesTheGoneWorkerOfAnEscalatedTask(t *testing.T) {
 	}
 }
 
+// oneWakeSlot replaces the engine with one that has one worker slot and the given wake settings.
+func (v *env) oneWakeSlot(wake config.Wake) {
+	cfg := config.Config{ReviewRounds: 3, MaxWorkers: 1, ResendMinutes: 5, Wake: wake}
+	v.e = engine.New(v.st, v.l, v.ch, v.ws, cfg, v.clock)
+}
+
+// goneWorkerInFullSlot adds the working task t1 and lets sfy find its worker gone.
+// It then adds the queued task t2, which takes the slot that t1 freed, so no slot is free for a wake of t1.
+func (v env) goneWorkerInFullSlot(t *testing.T) {
+	t.Helper()
+	v.create(t, 1, 1, task.Working)
+	v.l.dead = map[string]bool{"worker-t1": true}
+	v.tick(t)
+	v.create(t, 2, 1, task.Queued)
+	v.tick(t)
+}
+
+func TestAMessageToAGoneWorkerWithoutAFreeSlotWaits(t *testing.T) {
+	v := newEnv(t)
+	v.oneWakeSlot(wakeAll)
+	v.goneWorkerInFullSlot(t)
+
+	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hello"))
+	v.tick(t)
+
+	if got := v.resumes(); len(got) != 0 {
+		t.Fatalf("resumes %+v", got)
+	}
+	if tk := v.state(t, "t1"); !tk.SlotWait.Equal(v.clock.now) || tk.Gone != "worker-t1" {
+		t.Errorf("t1 waits since %v and has Gone %q", tk.SlotWait, tk.Gone)
+	}
+	if msgs := v.inbox(t, "worker-t1"); len(msgs) != 1 {
+		t.Errorf("worker inbox %+v, want the message unread", msgs)
+	}
+}
+
+// The tick gives the freed slot to the waiting t1 through a wake of its gone worker. Only a wake that works gives t1 its slot back.
+func TestAFreedSlotWakesTheGoneWorker(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		startErr  error
+		wantGone  string
+		wantNotes int
+	}{
+		{name: "wake works", startErr: nil, wantGone: "", wantNotes: 0},
+		{name: "wake fails", startErr: errors.New("no pane"), wantGone: "worker-t1", wantNotes: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := newEnv(t)
+			v.oneWakeSlot(wakeAll)
+			v.goneWorkerInFullSlot(t)
+			mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hello"))
+			v.tick(t)
+			v.l.onStart = func(s engine.SessionSpec) { delete(v.l.dead, s.Name) }
+			v.l.startErr = tc.startErr
+
+			v.setState(t, "t2", task.Done)
+			v.tick(t)
+
+			if tk := v.state(t, "t1"); !tk.SlotWait.IsZero() || tk.Gone != tc.wantGone {
+				t.Errorf("t1 waits since %v and has Gone %q, want Gone %q", tk.SlotWait, tk.Gone, tc.wantGone)
+			}
+			if got := v.leadNotes(t, "could not wake worker-t1"); len(got) != tc.wantNotes {
+				t.Errorf("the lead got %q", got)
+			}
+		})
+	}
+}
+
+func TestTheWakeCapStopsAWakeBeforeAnySlotWait(t *testing.T) {
+	v := newEnv(t)
+	v.oneWakeSlot(config.Wake{Worker: true, MaxPerHour: 1})
+	v.create(t, 1, 1, task.Working)
+	v.l.dead = map[string]bool{"worker-t1": true}
+	v.tick(t)
+	// The failed wake counts toward the cap of one wake an hour.
+	v.l.startErr = errors.New("no pane")
+	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hello"))
+	v.tick(t)
+	v.l.startErr = nil
+	v.create(t, 2, 1, task.Queued)
+	v.tick(t)
+
+	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hello again"))
+	v.tick(t)
+
+	if tk := v.state(t, "t1"); !tk.SlotWait.IsZero() {
+		t.Errorf("t1 waits for a slot since %v", tk.SlotWait)
+	}
+	if got := v.leadNotes(t, "times in the last hour"); len(got) != 1 {
+		t.Errorf("the lead got %q, want the cap note", got)
+	}
+}
+
 func TestAfterDownAMessageWakesNothing(t *testing.T) {
 	v := newWakeEnv(t, wakeAll)
 	v.seed(t, task.Working, 1)

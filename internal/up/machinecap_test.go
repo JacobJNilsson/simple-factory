@@ -69,6 +69,31 @@ func TestTwoFactoriesStartOneTaskUnderAMachineCapOfOne(t *testing.T) {
 	}
 }
 
+func TestAnotherFactorysGoneTaskDoesNotCountTowardTheMachineCap(t *testing.T) {
+	home := shortHome(t)
+	web := filepath.Join(config.FactoriesDir(home), "web")
+	gone := task.Task{ID: "t1", Title: "Title", Description: "Do it.", Goal: "Done.", State: task.Working, Source: "lead", Gone: "worker-t1"}
+	if err := store.Files(web).Create(gone); err != nil {
+		t.Fatal(err)
+	}
+	listen(t, web)
+	api := filepath.Join(config.FactoriesDir(home), "api")
+	addTasks(t, api, map[string]task.State{"t1": task.Queued})
+	listen(t, api)
+	cfg := config.Config{ReviewRounds: 3, MaxWorkers: 2, MaxWorkersMachine: 1, ResendMinutes: 5}
+	e := engine.New(store.Files(api), heldLauncher{}, nil, workspace.New(api), cfg, fixedClock{})
+	e.SetMachineSlots(machine{home: api, env: factoryTestEnv(home, "")})
+
+	err := e.Tick()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := states(t, home); got != [2]task.State{task.Working, task.Working} {
+		t.Errorf("web and api t1 = %v, want both working", got)
+	}
+}
+
 // states returns the state of task t1 in the factories web and api.
 func states(t *testing.T, home string) [2]task.State {
 	t.Helper()

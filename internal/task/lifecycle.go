@@ -16,6 +16,7 @@ import (
 //  6. Reason is not empty only in escalated.
 //  7. Blocked is zero in escalated and cancelled.
 //  8. SlotWait is zero outside working, review and feedback.
+//  9. StartWork and Cancel empty Gone. Escalate and Resume keep it, so a resumed task with a gone session counts only after its wake.
 //
 // The methods do no I/O and do not check the source state. The engine guards each command before it calls one.
 func (s State) Active() bool {
@@ -25,7 +26,7 @@ func (s State) Active() bool {
 // HoldsSlot reports whether the task counts toward max_workers and max_workers_machine.
 // State.Active decides everything else about an active task.
 func (t Task) HoldsSlot() bool {
-	return t.State.Active() && t.SlotWait.IsZero() && !t.Blocked.Worker && !t.Pushing
+	return t.State.Active() && t.SlotWait.IsZero() && !t.Blocked.Worker && !t.Pushing && t.Gone == ""
 }
 
 // Queue moves a new task to queued.
@@ -33,7 +34,7 @@ func (t *Task) Queue() { t.State = Queued }
 
 // StartWork moves a queued task to working in the workspace dir. The new worker reads the pending feedback, so it empties.
 func (t *Task) StartWork(dir string) {
-	t.State, t.Dir, t.Pending, t.SlotWait = Working, dir, nil, time.Time{}
+	t.State, t.Dir, t.Pending, t.SlotWait, t.Gone = Working, dir, nil, time.Time{}, ""
 }
 
 // RequeueAfterFailedStart moves a task whose worker did not start back to queued, with the feedback that the worker did not read.
@@ -90,7 +91,7 @@ func (t *Task) Complete() { t.State = Done }
 // Cancel moves any task that is not done or cancelled to cancelled.
 func (t *Task) Cancel() {
 	t.State, t.Before, t.Pushing, t.Released = Cancelled, "", false, false
-	t.Reason, t.Blocked, t.SlotWait = "", Block{}, time.Time{}
+	t.Reason, t.Blocked, t.SlotWait, t.Gone = "", Block{}, time.Time{}, ""
 }
 
 // Archive hides a done or cancelled task from the default views.

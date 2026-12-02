@@ -16,7 +16,7 @@ func TestTransitionsSetTheirFields(t *testing.T) {
 		after  task.Task
 	}{
 		{"queue", task.Task{State: task.New}, (*task.Task).Queue, task.Task{State: task.Queued}},
-		{"start work", task.Task{State: task.Queued, Pending: []string{"a", "b"}}, func(t *task.Task) { t.StartWork("/w") },
+		{"start work", task.Task{State: task.Queued, Pending: []string{"a", "b"}, Gone: "worker-t1"}, func(t *task.Task) { t.StartWork("/w") },
 			task.Task{State: task.Working, Dir: "/w"}},
 		{"requeue and forget the dir", task.Task{State: task.Working, Dir: "/w", Branch: "b", Lease: "l"},
 			func(t *task.Task) { t.RequeueAfterFailedStart([]string{"a"}, true) },
@@ -34,7 +34,11 @@ func TestTransitionsSetTheirFields(t *testing.T) {
 		{"approve", task.Task{State: task.Review, Pushing: true, Released: true}, (*task.Task).Approve, task.Task{State: task.Approved, Released: true}},
 		{"complete", task.Task{State: task.Approved}, (*task.Task).Complete, task.Task{State: task.Done}},
 		{"archive", task.Task{State: task.Done}, (*task.Task).Archive, task.Task{State: task.Done, Archived: true}},
-		{"cancel an escalated task", task.Task{State: task.Escalated, Before: task.Working}, (*task.Task).Cancel, task.Task{State: task.Cancelled}},
+		{"cancel an escalated task", task.Task{State: task.Escalated, Before: task.Working, Gone: "worker-t1"}, (*task.Task).Cancel, task.Task{State: task.Cancelled}},
+		{"escalate keeps the gone session", task.Task{State: task.Working, Gone: "worker-t1"}, escalate,
+			task.Task{State: task.Escalated, Before: task.Working, Reason: "Needs a decision.", Gone: "worker-t1"}},
+		{"resume keeps the gone session", task.Task{State: task.Escalated, Before: task.Working, Gone: "worker-t1"}, func(t *task.Task) { _, _ = t.Resume() },
+			task.Task{State: task.Working, Gone: "worker-t1"}},
 	}
 	for _, from := range []task.State{task.New, task.Queued, task.Working, task.Review, task.Feedback} {
 		tests = append(tests, struct {
@@ -217,6 +221,14 @@ func TestATaskThatWaitsForASlotHoldsNone(t *testing.T) {
 
 	if tk.HoldsSlot() {
 		t.Error("HoldsSlot is true for a task with a slot wait")
+	}
+}
+
+func TestATaskWhoseWaitedOnSessionIsGoneHoldsNoSlot(t *testing.T) {
+	tk := task.Task{State: task.Working, Gone: "worker-t1"}
+
+	if tk.HoldsSlot() {
+		t.Error("HoldsSlot is true for a task with a gone session")
 	}
 }
 
