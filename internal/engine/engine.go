@@ -83,6 +83,8 @@ type Workspaces interface {
 	Remove(task.Task) error
 	// HoldsWork reports whether the task's workspace holds work that Remove would delete.
 	HoldsWork(task.Task) (bool, error)
+	// RemoveClones removes the clones in a no-repo task's workspace that hold no work, and returns the paths of the clones it kept.
+	RemoveClones(task.Task) (kept []string, err error)
 	// RemoteBranch checks the task's existing branch and returns its sha on the remote.
 	// It refuses a repo with no origin, a branch the remote lacks, and the default branch.
 	RemoteBranch(task.Task) (sha string, err error)

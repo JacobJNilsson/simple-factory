@@ -144,6 +144,20 @@ type fakeWorkspaces struct {
 	// remoteErr makes RemoteBranch fail. remoteSHA is the sha it returns, "sha1" when empty.
 	remoteErr error
 	remoteSHA string
+	// clones holds the clone paths that RemoveClones keeps, by task id.
+	clones map[string][]string
+	// clonesErr makes RemoveClones fail.
+	clonesErr error
+	// clonesAsked lists the tasks that RemoveClones ran for.
+	clonesAsked []string
+}
+
+func (f *fakeWorkspaces) RemoveClones(t task.Task) ([]string, error) {
+	f.clonesAsked = append(f.clonesAsked, t.ID)
+	if f.clonesErr != nil {
+		return nil, f.clonesErr
+	}
+	return f.clones[t.ID], nil
 }
 
 func (f *fakeWorkspaces) RemoteBranch(task.Task) (string, error) {
@@ -1618,6 +1632,31 @@ func TestCancelTellsLeadThatTheWorkspaceHoldsWork(t *testing.T) {
 	msgs := v.inbox(t, "lead")
 	if len(msgs) != 1 || msgs[0].Body != "Task t1 is cancelled, but its workspace /work/t1 still holds work, so sfy kept it." {
 		t.Fatalf("the lead got %+v", msgs)
+	}
+}
+
+func TestPassNamesTheClonesThatSfyKept(t *testing.T) {
+	v := newEnv(t)
+	v.ws.dirty = map[string]bool{"t1": true}
+	v.ws.clones = map[string][]string{"t1": {"/work/t1/a", "/work/t1/b"}}
+	v.seed(t, task.Review, 1)
+
+	v.pass(t)
+
+	want := "Task t1 is done, but its workspace /work/t1 still holds work, so sfy kept it. sfy kept these clones, because they may hold work: /work/t1/a, /work/t1/b."
+	if !slices.Contains(leadNotes(t, v), want) {
+		t.Fatalf("the lead got no %q", want)
+	}
+}
+
+func TestCleanupOfATaskWithARepoLooksForNoClones(t *testing.T) {
+	v := newEnv(t)
+	v.seedRepo(t, task.Done, 1)
+
+	v.tick(t)
+
+	if len(v.ws.clonesAsked) != 0 || !slices.Equal(v.ws.removed, []string{"t1"}) {
+		t.Fatalf("clones asked for %v, removed %v", v.ws.clonesAsked, v.ws.removed)
 	}
 }
 

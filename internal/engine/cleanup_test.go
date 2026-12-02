@@ -299,18 +299,30 @@ func leadNotes(t *testing.T, v env) []string {
 	return bodies
 }
 
-// A done task whose workspace removal fails keeps its Dir, and the next ticks wait before they stop its sessions again.
+// A done task whose workspace or clone removal fails keeps its Dir, and the next ticks wait before they stop its sessions again.
+// The first tick stops the three sessions of round 1, so three stop calls mean one try.
 func TestTickWaitsBeforeItRetriesTheCleanupOfADoneTaskWhoseRemoveFails(t *testing.T) {
-	v := newEnv(t)
-	v.seed(t, task.Done, 1)
-	v.ws.removeErr = errors.New("permission denied")
-
-	for range 3 {
-		_ = v.e.Tick()
+	tests := []struct {
+		name string
+		fail func(*fakeWorkspaces)
+	}{
+		{name: "workspace", fail: func(f *fakeWorkspaces) { f.removeErr = errors.New("permission denied") }},
+		{name: "clones", fail: func(f *fakeWorkspaces) { f.clonesErr = errors.New("permission denied") }},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := newEnv(t)
+			v.seed(t, task.Done, 1)
+			tt.fail(v.ws)
 
-	if v.l.stopCalls != 3 || v.state(t, "t1").Dir == "" {
-		t.Fatalf("stop calls %d, dir %q", v.l.stopCalls, v.state(t, "t1").Dir)
+			for range 3 {
+				_ = v.e.Tick()
+			}
+
+			if v.l.stopCalls != 3 || v.state(t, "t1").Dir == "" {
+				t.Fatalf("stop calls %d, dir %q", v.l.stopCalls, v.state(t, "t1").Dir)
+			}
+		})
 	}
 }
 
