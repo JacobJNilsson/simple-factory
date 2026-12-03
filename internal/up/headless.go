@@ -58,7 +58,7 @@ func (o options) startHeadless() error {
 		return err
 	}
 	if _, held := server.HolderPid(o.home); !alive && !held {
-		env := append(serveEnv(o.environ, o.home), headlessEnv+"=1")
+		env := append(o.serveEnviron(), headlessEnv+"=1")
 		p, err := o.spawn(o.home, env, []string{o.bin, "serve"}, filepath.Join(o.home, logName))
 		if err != nil {
 			return err

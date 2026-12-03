@@ -123,6 +123,27 @@ func TestHeadlessStartRunsDetachedInTheFactoryFolder(t *testing.T) {
 	}
 }
 
+func TestHeadlessStartAppendsTheLoginShellPath(t *testing.T) {
+	r := newRig(t)
+	r.o.headless = true
+	r.o.loginPath = loginPathGives([]string{"/usr/local/go/bin", "/usr/bin", "/opt/brew/bin"}, nil)
+	var gotEnv []string
+	r.o.spawn = func(_ string, env, _ []string, _ string) (detached, error) {
+		gotEnv = env
+		r.m.answering = true
+		return detached{exited: make(chan struct{})}, nil
+	}
+
+	if err := runHeadless(r.o); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"SFY_HOME=" + r.o.home, "PATH=/usr/bin:/usr/local/go/bin:/opt/brew/bin", "SFY_HEADLESS=1"}
+	if !reflect.DeepEqual(gotEnv, want) {
+		t.Errorf("spawn env %q, want %q", gotEnv, want)
+	}
+}
+
 func TestHeadlessStartReportsAProcessThatExits(t *testing.T) {
 	r := newRig(t)
 	r.o.config.Headless = true

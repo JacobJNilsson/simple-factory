@@ -2,11 +2,13 @@
 package up
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun"
 	"github.com/JacobJNilsson/simple-factory/internal/launcher"
+	"github.com/JacobJNilsson/simple-factory/internal/loginpath"
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
@@ -108,6 +111,9 @@ type options struct {
 	bin string
 	// environ is the environment of the host, as KEY=VALUE entries. The sfy process gets part of it.
 	environ []string
+	// loginPath returns the PATH entries of the user's login shell, which the sfy process gets after the PATH of environ.
+	// A nil loginPath adds nothing.
+	loginPath func(context.Context) ([]string, error)
 	// mux runs the sfy process, and launcher starts the lead.
 	mux      mux.Mux
 	launcher launcher.Launcher
@@ -406,7 +412,7 @@ func (o options) startServe() error {
 			return err
 		}
 		// The sfy process is no session, so it gets no process record.
-		command, err := envrun.Wrap(dir, serveEnv(o.environ, o.home), true, false, o.bin, []string{o.bin, "serve"})
+		command, err := envrun.Wrap(dir, o.serveEnviron(), true, false, o.bin, []string{o.bin, "serve"})
 		if err != nil {
 			return err
 		}
@@ -416,6 +422,39 @@ func (o options) startServe() error {
 		}
 	}
 	return o.waitAnswering(func() (bool, error) { return o.mux.Alive(serveSession) })
+}
+
+// loginPathTimeout bounds the run of the login shell, because a startup file that never ends would stop the start of the sfy process.
+const loginPathTimeout = 5 * time.Second
+
+// serveEnviron returns the environment of the sfy process: serveEnv of environ with the login shell's PATH entries after the caller's PATH.
+// When the login shell fails, the caller's PATH stays and sfy.log gets one warning line.
+func (o options) serveEnviron() []string {
+	if o.loginPath == nil {
+		return serveEnv(o.environ, o.home)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), loginPathTimeout)
+	defer cancel()
+	entries, err := o.loginPath(ctx)
+	if err != nil {
+		line := fmt.Sprintf("%s warning: PATH stays as given, because the login shell failed: %v\n", time.Now().Format(time.RFC3339), err)
+		_, _ = io.WriteString(logAppender{path: filepath.Join(o.home, logName)}, line)
+		return serveEnv(o.environ, o.home)
+	}
+	environ := slices.DeleteFunc(slices.Clone(o.environ), func(entry string) bool { return strings.HasPrefix(entry, "PATH=") })
+	path := loginpath.Merge(envValue(o.environ, "PATH"), entries)
+	return serveEnv(append(environ, "PATH="+path), o.home)
+}
+
+// envValue returns the last value of key in environ, as os/exec uses the last one.
+func envValue(environ []string, key string) string {
+	value := ""
+	for _, entry := range environ {
+		if k, v, ok := strings.Cut(entry, "="); ok && k == key {
+			value = v
+		}
+	}
+	return value
 }
 
 // serveEnv picks the entries of environ that the sfy process may see, and sets SFY_HOME.
