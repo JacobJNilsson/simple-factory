@@ -20,6 +20,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/launcher"
+	"github.com/JacobJNilsson/simple-factory/internal/loginpath"
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
@@ -526,7 +527,8 @@ func newOptions(environ []string, env func(string) string, stdout, stderr io.Wri
 	}
 	return options{
 		home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg, bin: p.bin, environ: environ,
-		mux: p.mux, launcher: p.launcher, move: p.move, warn: stderr, spawn: spawnDetached, brew: runBrew, whoami: p.whoami, exec: execInPlace,
+		loginPath: func(ctx context.Context) ([]string, error) { return loginpath.Entries(ctx, environ) },
+		mux:       p.mux, launcher: p.launcher, move: p.move, warn: stderr, spawn: spawnDetached, brew: runBrew, whoami: p.whoami, exec: execInPlace,
 		session: func() string { return claude.CurrentSession(env) },
 		answers: func() bool { return server.Ping(sock, probeTimeout) == nil },
 		call:    func(req protocol.Request) (protocol.Answer, error) { return server.Call(sock, req) },

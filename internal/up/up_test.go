@@ -2,6 +2,7 @@ package up
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -518,6 +519,74 @@ func TestServeEnvFileHoldsTheServeEnvironment(t *testing.T) {
 
 	if want := []string{"SFY_HOME=" + s.home, "PATH=/usr/bin", "GITHUB_TOKEN=s3cret-token"}; !reflect.DeepEqual(s.parsed.Env, want) {
 		t.Errorf("env file holds %q", s.parsed.Env)
+	}
+}
+
+// loginPathGives returns a login PATH lookup that gives entries and err.
+func loginPathGives(entries []string, err error) func(context.Context) ([]string, error) {
+	return func(context.Context) ([]string, error) { return entries, err }
+}
+
+func TestServeEnvAppendsTheLoginShellPathToTheCallerPath(t *testing.T) {
+	cases := []struct {
+		name    string
+		environ []string
+		login   []string
+		want    []string
+	}{
+		{"caller PATH first", []string{"PATH=/usr/bin"}, []string{"/usr/local/go/bin", "/usr/bin", "/opt/brew/bin"}, []string{"PATH=/usr/bin:/usr/local/go/bin:/opt/brew/bin"}},
+		{"no caller PATH", nil, []string{"/opt/a"}, []string{"PATH=/opt/a"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			r.o.environ = c.environ
+			r.o.loginPath = loginPathGives(c.login, nil)
+
+			if err := run(r.o); err != nil {
+				t.Fatal(err)
+			}
+
+			env := envruntest.Parse(t, r.m.starts[0][2:]).Env
+			if want := append([]string{"SFY_HOME=" + r.o.home}, c.want...); !reflect.DeepEqual(env, want) {
+				t.Errorf("env file holds %q, want %q", env, want)
+			}
+		})
+	}
+}
+
+func TestFailedLoginPathKeepsTheCallerPathAndWarnsInTheLog(t *testing.T) {
+	r := newRig(t)
+	r.o.loginPath = loginPathGives(nil, errors.New("boom"))
+
+	if err := run(r.o); err != nil {
+		t.Fatal(err)
+	}
+
+	env := envruntest.Parse(t, r.m.starts[0][2:]).Env
+	if want := []string{"SFY_HOME=" + r.o.home, "PATH=/usr/bin"}; !reflect.DeepEqual(env, want) {
+		t.Errorf("env file holds %q, want %q", env, want)
+	}
+	log, err := os.ReadFile(filepath.Join(r.o.home, "sfy.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(log), "\n"), "\n")
+	if len(lines) != 1 || !strings.Contains(lines[0], "warning") || !strings.Contains(lines[0], "boom") {
+		t.Errorf("sfy.log holds %q, want one warning line about boom", log)
+	}
+}
+
+func TestRunningServeSkipsTheLoginPath(t *testing.T) {
+	r := newRig(t)
+	r.m.answering = true
+	r.o.loginPath = func(context.Context) ([]string, error) {
+		t.Error("the login shell ran while the sfy process answers")
+		return nil, nil
+	}
+
+	if err := run(r.o); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -23,7 +23,15 @@ When nothing changed, it prints "The definition did not change since the last st
 
 When the lead does not run, `sfy restart` starts it through the `start` template. That start must prove itself as the section Stop and start describes. Without the proof, `sfy restart` exits 1 and the new sfy process keeps running.
 
-The new sfy process gets the environment of the shell that ran `sfy restart`, including its `PATH`. A restart from a login shell therefore gives the workers the same `PATH`, so they find `claude`.
+### Where PATH comes from
+
+The new sfy process gets the environment of the command that starts it, including its `PATH`. Each time sfy starts the sfy process, it also asks your login shell for its `PATH`. It runs `SHELL`, or your account's shell when `SHELL` is unset, as a login and interactive shell from your home folder.
+
+sfy keeps the caller's `PATH` in its order. It then appends each folder of the login shell's `PATH` that the caller's `PATH` lacks. Tools on the login shell's `PATH`, such as `/usr/local/go/bin`, `~/go/bin` and Homebrew, therefore reach workers, checks and terminal templates. This holds for every start of the sfy process, also from a desktop app that passes a short `PATH`.
+
+When the shell fails, runs longer than 5 seconds or prints no `PATH`, sfy keeps the caller's `PATH`. It then writes one warning line to `sfy.log`.
+
+Put tool folders in the startup files of your login shell, such as `~/.profile`, `~/.bash_profile`, `~/.zprofile` or `~/.zshrc`.
 
 ## Stop and start
 
