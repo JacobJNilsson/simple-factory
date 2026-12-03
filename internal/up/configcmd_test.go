@@ -128,9 +128,12 @@ stop = "true"
 alive = "case {name} in *worker-t1|*worker-t2) exit 0 ;; *worker-t3) exit 1 ;; *) exit 3 ;; esac"
 `
 
-func TestShowConfigListsAndWarnsOfEachRunningSessionWithATokenInTheEnvironment(t *testing.T) {
-	env, _, home := configFactory(t)
-	writeTestFile(t, filepath.Join(home, "config.toml"), envTokenMux)
+// envTokenFactory gives the factory four sessions with a token file and the multiplexer config mux.
+// worker-t2 also has a process record, so only worker-t1, worker-t3 and worker-t4 are sessions with a token in the environment.
+func envTokenFactory(t *testing.T, mux string) (env func(string) string, home string) {
+	t.Helper()
+	env, _, home = configFactory(t)
+	writeTestFile(t, filepath.Join(home, "config.toml"), mux)
 	folder := identity.Folder{Home: home}
 	for _, name := range []string{"worker-t1", "worker-t2", "worker-t3", "worker-t4"} {
 		if _, err := folder.Issue(name); err != nil {
@@ -138,19 +141,50 @@ func TestShowConfigListsAndWarnsOfEachRunningSessionWithATokenInTheEnvironment(t
 		}
 	}
 	writeTestFile(t, filepath.Join(home, "sessions", "worker-t2", agentproc.ProcessFile), `{"pid":1,"start":"any"}`)
+	return env, home
+}
+
+func TestShowEnvTokensListsAndWarnsOfEachRunningSessionWithATokenInTheEnvironment(t *testing.T) {
+	env, _ := envTokenFactory(t, envTokenMux)
+	var out, warn strings.Builder
+
+	if err := ShowEnvTokens(env, &out, &warn); err != nil {
+		t.Fatal(err)
+	}
+
+	runs := "Session worker-t1 runs with a token file and no process record. An older sfy started it with its token in SFY_TOKEN. Restart it."
+	unknown := "Session worker-t4 has a token file and no process record (sfy cannot tell whether it runs). An older sfy started it with its token in SFY_TOKEN. Restart it if it still runs."
+	if want := "# Sessions with a token in the environment\n# " + runs + "\n# " + unknown + "\n"; out.String() != want {
+		t.Errorf("output %q, want %q", out.String(), want)
+	}
+	if want := "sfy: warning: " + runs + "\nsfy: warning: " + unknown + "\n"; warn.String() != want {
+		t.Errorf("warnings %q, want %q", warn.String(), want)
+	}
+}
+
+func TestShowConfigRunsNoAliveCheck(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "alive-ran")
+	env, _ := envTokenFactory(t, `multiplexer = "probe"
+[multiplexers.probe]
+start = "true"
+send = "true"
+stop = "true"
+alive = "touch `+marker+`; exit 0"
+`)
 	var out, warn strings.Builder
 
 	if err := ShowConfig(env, &out, &warn); err != nil {
 		t.Fatal(err)
 	}
 
-	runs := "Session worker-t1 runs with a token file and no process record. An older sfy started it with its token in SFY_TOKEN. Restart it."
-	unknown := "Session worker-t4 has a token file and no process record (sfy cannot tell whether it runs). An older sfy started it with its token in SFY_TOKEN. Restart it if it still runs."
-	if want := "\n# Sessions with a token in the environment\n# " + runs + "\n# " + unknown + "\n\n# Old names\n"; !strings.Contains(out.String(), want) {
-		t.Errorf("output lacks %q:\n%s", want, out.String())
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("sfy config ran the alive check: stat %v", err)
 	}
-	if want := "sfy: warning: " + runs + "\nsfy: warning: " + unknown + "\n"; warn.String() != want {
-		t.Errorf("warnings %q, want %q", warn.String(), want)
+	if strings.Contains(out.String(), "Sessions with a token") {
+		t.Errorf("output lists sessions with a token:\n%s", out.String())
+	}
+	if warn.String() != "" {
+		t.Errorf("warnings %q, want none", warn.String())
 	}
 }
 

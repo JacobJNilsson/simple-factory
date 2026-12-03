@@ -113,7 +113,7 @@ func (a app) run(args []string) int {
 		return a.runLeadStatus(args[2:])
 	}
 	switch args[0] {
-	case "--version", "help", "--help", "serve", "config", "factories":
+	case "--version", "help", "--help", "serve", "factories":
 		if len(args) > 1 {
 			return cli.Misuse(a.stderr, fmt.Sprintf("%s takes no arguments", args[0]))
 		}
@@ -135,7 +135,7 @@ func (a app) run(args []string) int {
 		}()
 		return a.report(up.Serve(ctx, a.getenv, a.stderr))
 	case "config":
-		return a.report(up.ShowConfig(a.getenv, a.stdout, a.stderr))
+		return a.runConfig(args[1:])
 	case "factories":
 		return a.report(up.Factories(a.getenv, a.stdout))
 	case "label":
@@ -196,6 +196,17 @@ func (a app) runLeadStatus(flags []string) int {
 		return cli.Misuse(a.stderr, "usage: sfy lead status [--ready]")
 	}
 	return a.report(a.leadStatus(set["--ready"]))
+}
+
+// runConfig runs sfy config. flags may be empty or hold only --env-tokens.
+func (a app) runConfig(flags []string) int {
+	switch {
+	case len(flags) == 0:
+		return a.report(up.ShowConfig(a.getenv, a.stdout, a.stderr))
+	case len(flags) == 1 && flags[0] == "--env-tokens":
+		return a.report(up.ShowEnvTokens(a.getenv, a.stdout, a.stderr))
+	}
+	return cli.Misuse(a.stderr, "usage: sfy config [--env-tokens]")
 }
 
 // flagSet reads args as flags from names, in any order. It reports false for any other word and for a repeated flag.
