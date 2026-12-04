@@ -374,6 +374,10 @@ func (a adapter) sandboxFor(s *settings, spec engine.SessionSpec, excluded []str
 	}
 	// The sandbox blocks the sfy socket, so the sfy commands run outside it. The allow rules keep the excluded calls narrow.
 	s.Sandbox.ExcludedCommands = append(sfyRules(spec.Kind), excluded...)
+	if push := workerPush(spec); push != "" {
+		// A push fails inside the macOS sandbox, so the push runs outside it. Any other git -c command has no allow rule, so the settings deny it.
+		s.Sandbox.ExcludedCommands = append(s.Sandbox.ExcludedCommands, push, "git -c *")
+	}
 	s.Permissions.DefaultMode = "acceptEdits"
 	s.Permissions.Allow = append(s.Permissions.Allow, "WebFetch(domain:*)")
 	return nil
@@ -448,7 +452,18 @@ func (a adapter) allow(spec engine.SessionSpec) []string {
 		// The rule names one file, so a session reads its own task and no other. Bash can read it already, so no sandbox list changes.
 		rules = append(rules, "Read("+rulePath(spec.TaskFile)+")")
 	}
+	if push := workerPush(spec); push != "" {
+		rules = append(rules, "Bash("+push+")")
+	}
 	return rules
+}
+
+// workerPush returns the push command of a worker session, or empty for every other session.
+func workerPush(spec engine.SessionSpec) string {
+	if spec.Kind != "worker" {
+		return ""
+	}
+	return spec.PushCommand
 }
 
 // sfyRules lists the sfy commands that a worker or a reviewer may run, as command patterns.
@@ -470,12 +485,16 @@ func (a adapter) leadReads() []string {
 	return []string{"Read(" + rulePath(a.home) + "/**)", "Bash(ls *)"}
 }
 
-// pushAny denies every git push, because workers push the task branch with sfy push.
+// pushAny denies every git push that starts with push. A worker's one allowed push starts with git -c, so it does not match.
 // A deny rule beats the sandbox's auto-approval and any allow rule from the config.
 const pushAny = "Bash(git push*)"
 
 // pushWithGitOptions denies a push that starts with a git option, as in git -C . push or git -c a=b push.
 const pushWithGitOptions = "Bash(git -* push*)"
+
+// pushWithOtherGitOptions replaces pushWithGitOptions for a worker with a push command.
+// It leaves out -c, because the allowed push starts with git -c and a deny rule would beat its allow rule.
+var pushWithOtherGitOptions = []string{"Bash(git -C* push*)", "Bash(git --* push*)", "Bash(git -p* push*)", "Bash(git -P* push*)"}
 
 // deny returns the deny rules of a session. The lead gets none, and its merge guard hook limits no-merge repos.
 func deny(spec engine.SessionSpec) []string {
@@ -488,7 +507,12 @@ func deny(spec engine.SessionSpec) []string {
 		}
 		return []string{"AskUserQuestion", "Edit", "Write", "NotebookEdit", pushAny, pushWithGitOptions}
 	case "worker":
-		rules = append(rules, "AskUserQuestion", pushAny, pushWithGitOptions)
+		rules = append(rules, "AskUserQuestion", pushAny)
+		if spec.PushCommand != "" {
+			rules = append(rules, pushWithOtherGitOptions...)
+		} else {
+			rules = append(rules, pushWithGitOptions)
+		}
 		if spec.ReadOnly {
 			rules = append(rules, "Edit", "Write", "NotebookEdit")
 		}

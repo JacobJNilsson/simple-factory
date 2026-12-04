@@ -52,6 +52,8 @@ type SessionSpec struct {
 	Unsandboxed bool
 	// AllowWrite, DenyRead and PassEnv replace the factory's list of that name when they are not nil.
 	AllowWrite, DenyRead, PassEnv *[]string
+	// PushCommand is the one git push that the session may run, or empty when it may push nothing.
+	PushCommand string
 }
 
 // Launcher controls agent sessions in terminal panes.
