@@ -21,6 +21,28 @@ func commitFile(t *testing.T, dir, name, body string) {
 	git(t, dir, "commit", "-m", "change "+name)
 }
 
+// bareRemote returns a new empty bare repo.
+func bareRemote(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "--bare")
+	return dir
+}
+
+// refs returns every ref of the repo at dir with its sha, one per line.
+func refs(t *testing.T, dir string) string {
+	t.Helper()
+	return git(t, dir, "for-each-ref", "--format=%(refname) %(objectname)")
+}
+
+// writeHook writes an executable file at path.
+func writeHook(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestIntegrateRebasesAndFastForwardsTheDefaultBranch(t *testing.T) {
 	ws, tk, dir := newWorktree(t, "t1")
 	repo := tk.Repo
