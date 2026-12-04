@@ -121,6 +121,10 @@ func TestPushEscalatesAndAResumeReturnsToThePush(t *testing.T) {
 			if tk := v.state(t, "t1"); tk.State != task.Review || !tk.Pushing {
 				t.Errorf("task is %s, pushing %v after the resume, want review and pushing", tk.State, tk.Pushing)
 			}
+			r := v.resumes()
+			if want := "Task t1 is resumed. " + pushNow + " feat/t1-title,"; !strings.HasPrefix(r[len(r)-1].ResumePrompt, want) {
+				t.Errorf("resume prompt %q does not start with %q", r[len(r)-1].ResumePrompt, want)
+			}
 		})
 	}
 }

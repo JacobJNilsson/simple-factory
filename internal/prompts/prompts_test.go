@@ -301,13 +301,13 @@ func TestWorkerPromptWithARepoHasBothParts(t *testing.T) {
 	if !strings.HasPrefix(text, strings.TrimRight(base, "\n")) {
 		t.Error("repo prompt does not start with the common part")
 	}
-	for _, want := range []string{"`sfy push`", "`sfy report pushed", "no remote"} {
+	for _, want := range []string{"`git push origin <branch>`", "`sfy report pushed", "no remote"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("repo prompt lacks %q", want)
 		}
 	}
-	if regexp.MustCompile("git push [-a-z]").MatchString(text) {
-		t.Error("repo prompt gives a git push command")
+	if strings.Contains(text, "sfy push") {
+		t.Error("repo prompt names sfy push")
 	}
 }
 

@@ -157,8 +157,6 @@ type fakeWorkspaces struct {
 	pushes  int
 	pushErr error
 	pushSHA string
-	// pushCommandErr makes PushCommand fail.
-	pushCommandErr error
 	// remoteTip and localTip are the shas that PushedSHA returns, both "tip1" when both are empty. tipErr makes it fail.
 	remoteTip, localTip string
 	tipErr              error
@@ -199,22 +197,12 @@ func (f *fakeWorkspaces) Push(task.Task) (string, error) {
 	return f.pushSHA, nil
 }
 
-func (f *fakeWorkspaces) PushCommand(task.Task) (string, error) {
-	if f.pushCommandErr != nil {
-		return "", f.pushCommandErr
-	}
-	return fakePushCommand, nil
-}
-
 func (f *fakeWorkspaces) PushedSHA(task.Task) (string, string, error) {
 	if f.remoteTip == "" && f.localTip == "" && f.tipErr == nil {
 		return "tip1", "tip1", nil
 	}
 	return f.remoteTip, f.localTip, f.tipErr
 }
-
-// fakePushCommand is the push command that the fake PushCommand returns.
-const fakePushCommand = "git push --no-verify -- https://example.com/r.git refs/heads/b:refs/heads/b"
 
 func (f *fakeWorkspaces) HasRemote(task.Task) (bool, error) { return !f.localOnly, nil }
 

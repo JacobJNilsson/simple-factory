@@ -108,20 +108,6 @@ func TestEditChecksANewBranchBeforeTheTaskHasAWorkspace(t *testing.T) {
 	mustFail(t, a, "no such branch")
 }
 
-func TestAPassedReviewOfAnExistingBranchTellsTheWorkerToRunSfyPush(t *testing.T) {
-	v := newEnv(t)
-	v.ws.remoteSHA = "23da1c9"
-	v.seedExisting(t, "")
-	v.tick(t)
-	mustOK(t, v.run("worker-t1", "t1", "report done", "Rebased."))
-
-	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
-
-	if got := v.pushNotes(t); len(got) != 1 || !strings.Contains(got[0], fakePushCommand) {
-		t.Fatalf("worker got %v", got)
-	}
-}
-
 func TestPushedToAnExistingBranchTellsLeadToCompleteAndKeepsThePushedLease(t *testing.T) {
 	v := newEnv(t)
 	v.ws.origin = recordedURL
@@ -159,7 +145,7 @@ func TestIntegrateRefusesATaskOnAnExistingBranchAndPointsToComplete(t *testing.T
 	mustOK(t, v.run("lead", "", "task complete", "", "t1"))
 }
 
-func TestAHeldTaskOnAnExistingBranchWaitsAndThenAsksForSfyPush(t *testing.T) {
+func TestAHeldTaskOnAnExistingBranchWaitsAndThenAsksForAPush(t *testing.T) {
 	v := newEnv(t)
 	v.ws.remoteSHA = "23da1c9"
 	v.seedExisting(t, task.PushHold)
@@ -173,7 +159,7 @@ func TestAHeldTaskOnAnExistingBranchWaitsAndThenAsksForSfyPush(t *testing.T) {
 	mustOK(t, v.run("lead", "", "task push", "", "t1"))
 
 	last := v.l.started[len(v.l.started)-1]
-	if last.Branch != "chore/pr-branch" || !strings.Contains(last.Prompt, pushNow) || last.PushCommand != fakePushCommand {
+	if last.Branch != "chore/pr-branch" || !strings.Contains(last.Prompt, pushNow+" chore/pr-branch,") {
 		t.Fatalf("started %+v", last)
 	}
 }

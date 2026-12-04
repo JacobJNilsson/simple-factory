@@ -485,18 +485,15 @@ func (a adapter) leadReads() []string {
 	return []string{"Read(" + rulePath(a.home) + "/**)", "Bash(ls *)"}
 }
 
-// pushAny denies every git push that starts with push. A worker's one allowed push starts with git -c, so it does not match.
+// pushAny denies every git push that starts with push, so a reviewer cannot push.
 // A deny rule beats the sandbox's auto-approval and any allow rule from the config.
 const pushAny = "Bash(git push*)"
 
 // pushWithGitOptions denies a push that starts with a git option, as in git -C . push or git -c a=b push.
 const pushWithGitOptions = "Bash(git -* push*)"
 
-// pushWithOtherGitOptions replaces pushWithGitOptions for a worker with a push command.
-// It leaves out -c, because the allowed push starts with git -c and a deny rule would beat its allow rule.
-var pushWithOtherGitOptions = []string{"Bash(git -C* push*)", "Bash(git --* push*)", "Bash(git -p* push*)", "Bash(git -P* push*)"}
-
 // deny returns the deny rules of a session. The lead gets none, and its merge guard hook limits no-merge repos.
+// A worker gets no git push rule, because it pushes its own branch when sfy asks after a pass.
 func deny(spec engine.SessionSpec) []string {
 	rules := []string{}
 	switch spec.Kind {
@@ -507,12 +504,7 @@ func deny(spec engine.SessionSpec) []string {
 		}
 		return []string{"AskUserQuestion", "Edit", "Write", "NotebookEdit", pushAny, pushWithGitOptions}
 	case "worker":
-		rules = append(rules, "AskUserQuestion", pushAny)
-		if spec.PushCommand != "" {
-			rules = append(rules, pushWithOtherGitOptions...)
-		} else {
-			rules = append(rules, pushWithGitOptions)
-		}
+		rules = append(rules, "AskUserQuestion")
 		if spec.ReadOnly {
 			rules = append(rules, "Edit", "Write", "NotebookEdit")
 		}
