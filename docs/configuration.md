@@ -289,7 +289,7 @@ Key by key, the first file that sets a key wins. The order is the `.sfy/config.t
 
 The keys are `no_merge` and `draft_pr`. With `draft_pr = true`, the note that asks the worker to push also says that any PR must be a draft, with `gh pr create --draft`. sfy opens no PR itself. The default is `false`.
 
-With `no_merge = true`, `sfy task integrate` refuses, and the approval note tells the lead to leave the branch for you. You merge it by hand, then the lead runs `sfy task complete`. One file covers every work repo below its folder:
+With `no_merge = true`, the approval note tells the lead to leave the branch for you, and `sfy task integrate` refuses. You merge it by hand, then the lead runs `sfy task complete`. One file covers every work repo below its folder:
 
 ```toml
 # ~/Developer/work/.sfy/config.toml

@@ -88,7 +88,7 @@ func TestTheApprovalNoteAndShowNameTheBranch(t *testing.T) {
 
 	notes := v.inbox(t, "lead")
 
-	if len(notes) != 1 || !strings.Contains(notes[0].Body, "Integrate branch feat/t1-title of") {
+	if len(notes) != 1 || !strings.Contains(notes[0].Body, "pushed branch feat/t1-title to") {
 		t.Errorf("no approval note names the branch:\n%v", notes)
 	}
 	if out := v.run("lead", "", "task show", "", "t1").Text; !strings.Contains(out, "Branch: feat/t1-title\n") {
