@@ -9,6 +9,13 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
+// waitsToPush runs a task with a repo and a recorded push URL through a passed review, so its worker waits to push.
+func (v env) waitsToPush(t *testing.T) {
+	t.Helper()
+	v.ws.origin = recordedURL
+	v.passedReview(t)
+}
+
 func TestReportPushedApprovesWithoutARemoteCheck(t *testing.T) {
 	v := newEnv(t)
 	v.waitsToPush(t)

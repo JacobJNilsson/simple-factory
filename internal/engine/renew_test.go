@@ -50,3 +50,11 @@ func TestRenewPushNotesResumesAWaitingWorker(t *testing.T) {
 		})
 	}
 }
+
+// mustSave stores tk and fails the test on an error.
+func mustSave(t *testing.T, v env, tk task.Task) {
+	t.Helper()
+	if err := v.st.Save(tk); err != nil {
+		t.Fatal(err)
+	}
+}

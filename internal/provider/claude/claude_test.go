@@ -889,7 +889,7 @@ func bashRules(allow []string) []string {
 // TestWorkerAndReviewerBashRulesAreExact pins the whole Bash allow set. A broad git rule, a rule from config allow,
 // or a git push rule would fail it.
 func TestWorkerAndReviewerBashRulesAreExact(t *testing.T) {
-	workerWant := []string{"Bash(sfy report *)", "Bash(sfy inbox)", "Bash(sfy push)"}
+	workerWant := []string{"Bash(sfy report *)", "Bash(sfy inbox)"}
 	reviewerWant := []string{"Bash(sfy verdict *)", "Bash(sfy report blocked *)", "Bash(sfy inbox)"}
 	cases := map[string]struct {
 		spec engine.SessionSpec
@@ -918,7 +918,7 @@ func TestWorkerAndReviewerBashRulesAreExact(t *testing.T) {
 
 func TestWorkerAndReviewerSandboxExcludesOnlyTheirSfyCommands(t *testing.T) {
 	for name, s := range sandboxed(t) {
-		want := []string{"sfy report *", "sfy inbox", "sfy push"}
+		want := []string{"sfy report *", "sfy inbox"}
 		if name == "review-t1-1" {
 			want = []string{"sfy verdict *", "sfy report blocked *", "sfy inbox"}
 		}
@@ -993,7 +993,7 @@ func TestSessionRulesAddAllowRulesAndExcludedCommandsForOneKind(t *testing.T) {
 	if !slices.Contains(ws.Permissions.Allow, "Bash(tool open *)") {
 		t.Errorf("worker allow lacks the extra rule: %v", ws.Permissions.Allow)
 	}
-	if got := ws.Sandbox.ExcludedCommands; !slices.Equal(got, []string{"sfy report *", "sfy inbox", "sfy push", "tool *"}) {
+	if got := ws.Sandbox.ExcludedCommands; !slices.Equal(got, []string{"sfy report *", "sfy inbox", "tool *"}) {
 		t.Errorf("worker excludedCommands = %v", got)
 	}
 	if slices.Contains(rs.Permissions.Allow, "Bash(tool open *)") || slices.Contains(rs.Sandbox.ExcludedCommands, "tool *") {

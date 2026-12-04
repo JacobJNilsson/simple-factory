@@ -61,7 +61,6 @@ func TestParse(t *testing.T) {
 		{"verdict fail multi-line", []string{"verdict", "fail", "fix a\n\nfix b"}, protocol.Request{Command: "verdict fail", Body: "fix a\n\nfix b"}},
 		{"verdict stdin", []string{"verdict", "pass", "-"}, protocol.Request{Command: "verdict pass", Body: "IN"}},
 		{"inbox", []string{"inbox"}, protocol.Request{Command: "inbox"}},
-		{"push", []string{"push"}, protocol.Request{Command: "push"}},
 		{"escalate", []string{"escalate", "t1", "needs", "you"}, protocol.Request{Command: "escalate", Args: []string{"t1", "needs", "you"}}},
 		{"unstick", []string{"unstick", "worker-t1"}, protocol.Request{Command: "unstick", Args: []string{"worker-t1"}}},
 		{"status", []string{"status"}, protocol.Request{Command: "status"}},
@@ -103,8 +102,8 @@ func TestParseUnstickNeedsExactlyOneAgent(t *testing.T) {
 	}
 }
 
-func TestParsePushTakesNoArgument(t *testing.T) {
-	_, err := parse([]string{"push", "origin"}, envOf(nil), strings.NewReader(""))
+func TestParseRefusesTheRemovedPushCommand(t *testing.T) {
+	_, err := parse([]string{"push"}, envOf(nil), strings.NewReader(""))
 
 	if ue := (*usageError)(nil); !errors.As(err, &ue) {
 		t.Errorf("err = %v, want a usage error", err)
