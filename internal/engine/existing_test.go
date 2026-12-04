@@ -129,9 +129,7 @@ func TestPushedToAnExistingBranchTellsLeadToCompleteAndKeepsThePushedLease(t *te
 	v.tick(t)
 	mustOK(t, v.run("worker-t1", "t1", "report done", "Rebased."))
 	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
-	v.ws.pushSHA = "pushed1"
-	mustOK(t, v.run("worker-t1", "t1", "push", ""))
-	v.ws.remoteSHA = "remote2"
+	v.ws.remoteTip, v.ws.localTip = "pushed1", "pushed1"
 
 	mustOK(t, v.run("worker-t1", "t1", "report pushed", "Pushed."))
 
