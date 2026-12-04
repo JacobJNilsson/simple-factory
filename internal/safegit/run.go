@@ -36,6 +36,8 @@ type setting struct{ key, value string }
 type Runner struct {
 	folder string
 	login  []setting
+	// pushLogin holds the operator's http proxy and certificate keys. Only PushCommand reads them, so no other git call changes.
+	pushLogin []setting
 	// loginErr is the error from reading the login settings, or nil. Every call that reaches a remote returns it.
 	loginErr error
 }
@@ -56,7 +58,7 @@ func newRunner(folder string, files configFiles) *Runner {
 		r.loginErr = err
 		return r
 	}
-	r.login, r.loginErr = readLogin(folder, files)
+	r.login, r.pushLogin, r.loginErr = readLogin(folder, files)
 	return r
 }
 
