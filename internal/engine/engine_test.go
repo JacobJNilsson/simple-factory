@@ -194,6 +194,10 @@ func (f *fakeWorkspaces) Push(task.Task) (string, error) {
 	return f.pushSHA, nil
 }
 
+func (f *fakeWorkspaces) PushCommand(task.Task) (string, error) {
+	return "git push --no-verify -- https://example.com/r.git refs/heads/b:refs/heads/b", nil
+}
+
 func (f *fakeWorkspaces) HasRemote(task.Task) (bool, error) { return !f.localOnly, nil }
 
 // Prepare copies a simple version of the real rules, so that tests can seed a legacy task.
