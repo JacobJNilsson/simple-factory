@@ -224,8 +224,11 @@ func TestAReviewerThatGaveItsVerdictGetsNoWake(t *testing.T) {
 	mustOK(t, v.run("lead", "", "send", "", "review-t1-1", "one more thing"))
 	v.tick(t)
 
-	if got := v.resumes(); len(got) != 0 {
-		t.Fatalf("resumes %+v", got)
+	// The pass resumed the worker to push, so only the reviewer must stay closed.
+	for _, s := range v.resumes() {
+		if s.Name == "review-t1-1" {
+			t.Fatalf("resumed %+v", s)
+		}
 	}
 }
 

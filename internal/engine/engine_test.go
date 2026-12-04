@@ -157,6 +157,8 @@ type fakeWorkspaces struct {
 	pushes  int
 	pushErr error
 	pushSHA string
+	// pushCommandErr makes PushCommand fail.
+	pushCommandErr error
 	// origin is the push URL that Prepare records at the first start of a task with a repo. It is "" for a repo without origin.
 	origin string
 	// gitFolder is the git folder that GitFolder returns. gitFolderErr makes it fail.
@@ -195,8 +197,14 @@ func (f *fakeWorkspaces) Push(task.Task) (string, error) {
 }
 
 func (f *fakeWorkspaces) PushCommand(task.Task) (string, error) {
-	return "git push --no-verify -- https://example.com/r.git refs/heads/b:refs/heads/b", nil
+	if f.pushCommandErr != nil {
+		return "", f.pushCommandErr
+	}
+	return fakePushCommand, nil
 }
+
+// fakePushCommand is the push command that the fake PushCommand returns.
+const fakePushCommand = "git push --no-verify -- https://example.com/r.git refs/heads/b:refs/heads/b"
 
 func (f *fakeWorkspaces) HasRemote(task.Task) (bool, error) { return !f.localOnly, nil }
 

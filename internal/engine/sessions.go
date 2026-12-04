@@ -68,6 +68,8 @@ type sessions struct {
 	proc     process.Process
 	taskFile func(id string) (string, error)
 	branchOf func(task.Task) string
+	// pushCommand returns the one push that the worker of a task at its push step may run.
+	pushCommand func(task.Task) (string, error)
 	// repoFolder returns the folder of a task's repo, which sfy trusts for the task's sessions.
 	repoFolder func(repo string) string
 	logf       func(format string, args ...any)
@@ -244,7 +246,22 @@ func (s *sessions) specFor(t task.Task, agent, prompt string) SessionSpec {
 		spec.Model = t.WorkerModel(spec.Model)
 	}
 	spec.HasRepo, spec.Branch = t.Repo != "", s.branchOf(t)
+	spec.PushCommand = s.workerPush(t)
 	return spec
+}
+
+// workerPush returns the push command of the worker of task t, or "" when the task may not push now.
+// A command that sfy cannot build gives "" and a log line, because the push step escalates such a task.
+func (s *sessions) workerPush(t task.Task) string {
+	if t.Repo == "" || pushRefusal(s.proc, t) != nil {
+		return ""
+	}
+	cmd, err := s.pushCommand(t)
+	if err != nil {
+		s.logf("no push command for task %s: %v", t.ID, err)
+		return ""
+	}
+	return cmd
 }
 
 // start starts the session of a claude agent for a task and resets what sfy knows of the session.

@@ -117,8 +117,7 @@ func TestAPassedReviewOfAnExistingBranchTellsTheWorkerToRunSfyPush(t *testing.T)
 
 	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
 
-	got := v.inbox(t, "worker-t1")
-	if len(got) != 1 || !strings.Contains(got[0].Body, "Run sfy push.") || strings.Contains(got[0].Body, "git push") {
+	if got := v.pushNotes(t); len(got) != 1 || !strings.Contains(got[0], fakePushCommand) {
 		t.Fatalf("worker got %v", got)
 	}
 }
@@ -176,7 +175,7 @@ func TestAHeldTaskOnAnExistingBranchWaitsAndThenAsksForSfyPush(t *testing.T) {
 	mustOK(t, v.run("lead", "", "task push", "", "t1"))
 
 	last := v.l.started[len(v.l.started)-1]
-	if last.Branch != "chore/pr-branch" || !strings.Contains(last.Prompt, "Run sfy push.") || strings.Contains(last.Prompt, "git push") {
+	if last.Branch != "chore/pr-branch" || !strings.Contains(last.Prompt, pushNow) || last.PushCommand != fakePushCommand {
 		t.Fatalf("started %+v", last)
 	}
 }

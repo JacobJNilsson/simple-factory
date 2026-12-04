@@ -790,7 +790,7 @@ func (e *Engine) askPush(t task.Task, at process.Position, from string) error {
 	if t.State == task.Held {
 		return e.releasePush(t, at)
 	}
-	// The worker has not pushed. It keeps running, pushes now, and reports before the task is approved.
+	// The worker has not pushed. Its session resumes with the push command, pushes now, and reports before the task is approved.
 	// A pushing agent with a session of its own starts that session instead.
 	pusher := e.sess.nameOf(t, at.Agent)
 	running := t.State.Active() && pusher == e.workerOf(t)
@@ -800,14 +800,14 @@ func (e *Engine) askPush(t task.Task, at process.Position, from string) error {
 	if err := e.save(t); err != nil {
 		return err
 	}
-	note := fmt.Sprintf("Review round %d of task %s passed. %s", t.Round, t.ID, pushNow)
-	// A repo whose config cannot be read gets no draft rule, because the worker opens no PR unless the task asks.
-	if cfg, err := e.configFor(t); err == nil && cfg.DraftPR {
-		note += " Any PR you open must be a draft. Use gh pr create --draft."
+	push, why, err := e.pushRequest(t)
+	if err != nil {
+		return errors.Join(err, e.save(before))
 	}
-	if a := e.proc.Agents[at.Agent]; a.Message != "" {
-		note += "\n\n" + a.Message
+	if why != "" {
+		return errors.Join(e.escalateTask(t, why, true), e.endRound(t, from))
 	}
+	note := e.passNote(t, at, push)
 	if !running {
 		if err := e.sess.start(t, at.Agent, fmt.Sprintf("Do your part of this task.\n\n%s\n%s", t.Markdown(), note)); err != nil {
 			return errors.Join(err, e.save(before))
@@ -815,9 +815,44 @@ func (e *Engine) askPush(t task.Task, at process.Position, from string) error {
 		return e.endRound(t, from)
 	}
 	if from == pusher {
-		return e.message(pusher, from, note)
+		return e.sess.resume(t, at.Agent, note)
 	}
-	return errors.Join(e.message(pusher, from, note), e.sess.end(from))
+	return errors.Join(e.sess.resume(t, at.Agent, note), e.sess.end(from))
+}
+
+// passNote returns the note that tells the pushing agent at at that the review passed, with push, the text that says how to push.
+func (e *Engine) passNote(t task.Task, at process.Position, push string) string {
+	note := fmt.Sprintf("Review round %d of task %s passed. %s", t.Round, t.ID, push)
+	// A repo whose config cannot be read gets no draft rule, because the worker opens no PR unless the task asks.
+	if cfg, err := e.configFor(t); err == nil && cfg.DraftPR {
+		note += " Any PR you open must be a draft. Use gh pr create --draft."
+	}
+	if a := e.proc.Agents[at.Agent]; a.Message != "" {
+		note += "\n\n" + a.Message
+	}
+	return note
+}
+
+// pushRequest returns the text that tells the worker of task t how to push, or why the task escalates when sfy cannot build the push command.
+// A worker that may not push gets no command, and its push fails as sfy push would.
+func (e *Engine) pushRequest(t task.Task) (request, why string, err error) {
+	if refusal := pushRefusal(e.proc, t); refusal != nil {
+		return fmt.Sprintf("sfy gives no push command: %v. Run sfy report blocked <error>.", refusal), "", nil
+	}
+	cmd, err := e.w.PushCommand(t)
+	var gitErr *safegit.GitFileError
+	switch {
+	case err == nil:
+		return pushNote(cmd), "", nil
+	case errors.As(err, new(*workspace.NoPushURLError)):
+		return "", noPushURLNote(t.ID), nil
+	case errors.As(err, &gitErr):
+		e.logf("push command of task %s: %v", t.ID, err)
+		return "", mismatchNote(t.ID), nil
+	case errors.As(err, new(*workspace.PasswordURLError)), errors.As(err, new(*safegit.RuleTextError)):
+		return "", fmt.Sprintf("Task %s cannot get a push command: %v. Tell the operator, then run sfy task resume %s.", t.ID, err, t.ID), nil
+	}
+	return "", "", err
 }
 
 // reportPushed lets the worker of a passed review say that it pushed. The task is approved only now.
@@ -845,8 +880,10 @@ func (e *Engine) reportPushed(req protocol.Request) (string, error) {
 	return e.passFrom(t, at, handoff{from: req.Caller.Agent, pushed: true})
 }
 
-// pushNow tells a worker to push the task branch through sfy, which pushes with the task's lease.
-const pushNow = "Run sfy push. Then run sfy report pushed <summary>. If sfy push fails, run sfy report blocked <error>."
+// pushNote tells a worker to push the task branch with cmd, the one push that its settings allow.
+func pushNote(cmd string) string {
+	return fmt.Sprintf("Push now with exactly this command, as a command of its own: %s Then run sfy report pushed <summary>. When the push fails, run sfy report blocked <error>. Your settings deny every other push.", cmd)
+}
 
 // approve moves a task to the lead agent at at and tells the lead, as sfy, to integrate it. pushed is true when the worker pushed the branch.
 // A lead agent with a prompt key gives that text as the note instead, and its message key follows the note.
@@ -949,7 +986,14 @@ func (e *Engine) releasePush(t task.Task, at process.Position) error {
 	if err := e.save(t); err != nil {
 		return err
 	}
-	prompt := fmt.Sprintf("Task %s passed its review, and the operator released the push.\n\n%s\n%s\n", t.ID, t.Markdown(), pushNow)
+	push, why, err := e.pushRequest(t)
+	if err != nil {
+		return errors.Join(err, e.save(before))
+	}
+	if why != "" {
+		return e.escalateTask(t, why, true)
+	}
+	prompt := fmt.Sprintf("Task %s passed its review, and the operator released the push.\n\n%s\n%s\n", t.ID, t.Markdown(), push)
 	if a := e.proc.Agents[at.Agent]; a.Message != "" {
 		prompt += "\n" + a.Message + "\n"
 	}
