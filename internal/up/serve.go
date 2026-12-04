@@ -276,6 +276,9 @@ func serve(ctx context.Context, env func(string) string, log io.Writer) error {
 	if err := startDrops(eng, drop.Folder{Home: p.home}, log); err != nil {
 		return err
 	}
+	if err := eng.RenewPushNotes(); err != nil {
+		_, _ = fmt.Fprintf(log, "%s push notes: %v\n", time.Now().Format(time.RFC3339), err)
+	}
 	return server.Serve(ctx, lock, socket(p.home), eng, tickEvery, log)
 }
 

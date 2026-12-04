@@ -591,6 +591,26 @@ func (e *Engine) resumePush(t task.Task) error {
 	return e.sess.resume(t, t.Position().Agent, fmt.Sprintf("Task %s is resumed. %s", t.ID, e.pushRequest(t)))
 }
 
+// RenewPushNotes resumes each worker that waits at its push step, so that it gets the current settings and push note.
+// sfy v0.15.1 told such a worker to run sfy push.
+func (e *Engine) RenewPushNotes() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	tasks, err := e.st.Tasks()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, t := range tasks {
+		if !t.State.Active() || pushRefusal(e.proc, t) != nil {
+			continue
+		}
+		note := fmt.Sprintf("Task %s waits for your push. sfy push no longer exists, and your settings now allow git push. %s", t.ID, e.pushRequest(t))
+		errs = append(errs, e.sess.resume(t, t.Position().Agent, note))
+	}
+	return errors.Join(errs...)
+}
+
 func (e *Engine) send(req protocol.Request) (string, error) {
 	if len(req.Args) == 0 {
 		return "", errors.New("send needs an agent name")
