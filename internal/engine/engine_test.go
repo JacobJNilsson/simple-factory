@@ -157,9 +157,6 @@ type fakeWorkspaces struct {
 	pushes  int
 	pushErr error
 	pushSHA string
-	// remoteTip and localTip are the shas that PushedSHA returns, both "tip1" when both are empty. tipErr makes it fail.
-	remoteTip, localTip string
-	tipErr              error
 	// origin is the push URL that Prepare records at the first start of a task with a repo. It is "" for a repo without origin.
 	origin string
 	// gitFolder is the git folder that GitFolder returns. gitFolderErr makes it fail.
@@ -195,13 +192,6 @@ func (f *fakeWorkspaces) Push(task.Task) (string, error) {
 		return "", f.pushErr
 	}
 	return f.pushSHA, nil
-}
-
-func (f *fakeWorkspaces) PushedSHA(task.Task) (string, string, error) {
-	if f.remoteTip == "" && f.localTip == "" && f.tipErr == nil {
-		return "tip1", "tip1", nil
-	}
-	return f.remoteTip, f.localTip, f.tipErr
 }
 
 func (f *fakeWorkspaces) HasRemote(task.Task) (bool, error) { return !f.localOnly, nil }

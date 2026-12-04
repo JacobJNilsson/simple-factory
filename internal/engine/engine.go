@@ -90,8 +90,6 @@ type Workspaces interface {
 	// Push pushes the task branch to the recorded push URL with a lease on the task's Lease, and returns the pushed sha.
 	// It returns a *workspace.NoPushURLError without a record, and a *safegit.GitFileError for a git link of another repo.
 	Push(task.Task) (sha string, err error)
-	// PushedSHA returns the sha of the task branch at the recorded push URL, or "" when it lacks the branch, and the sha of the local task branch.
-	PushedSHA(task.Task) (remote, local string, err error)
 	// HasRemote reports whether the task's repo has a remote to push to. A repo that exists only locally has none.
 	HasRemote(task.Task) (bool, error)
 	// RepoFolder returns the folder that a task on repo belongs to, which exists after the first clone.

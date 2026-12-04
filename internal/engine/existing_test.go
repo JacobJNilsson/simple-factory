@@ -108,14 +108,13 @@ func TestEditChecksANewBranchBeforeTheTaskHasAWorkspace(t *testing.T) {
 	mustFail(t, a, "no such branch")
 }
 
-func TestPushedToAnExistingBranchTellsLeadToCompleteAndKeepsThePushedLease(t *testing.T) {
+func TestPushedToAnExistingBranchTellsLeadToComplete(t *testing.T) {
 	v := newEnv(t)
 	v.ws.origin = recordedURL
 	v.seedExisting(t, "")
 	v.tick(t)
 	mustOK(t, v.run("worker-t1", "t1", "report done", "Rebased."))
 	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
-	v.ws.remoteTip, v.ws.localTip = "pushed1", "pushed1"
 
 	mustOK(t, v.run("worker-t1", "t1", "report pushed", "Pushed."))
 
@@ -123,7 +122,7 @@ func TestPushedToAnExistingBranchTellsLeadToCompleteAndKeepsThePushedLease(t *te
 	if len(got) != 1 || !strings.Contains(got[0].Body, "existing branch chore/pr-branch") || !strings.Contains(got[0].Body, "sfy task complete t1") || strings.Contains(got[0].Body, "sfy task integrate") {
 		t.Fatalf("the lead got %v", got)
 	}
-	if tk := v.state(t, "t1"); tk.State != task.Approved || tk.Lease != "pushed1" {
+	if tk := v.state(t, "t1"); tk.State != task.Approved {
 		t.Fatalf("got %+v", tk)
 	}
 }
