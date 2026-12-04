@@ -422,7 +422,7 @@ func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
 		}
 		return "", e.message(to, from, note)
 	case task.FeedbackEndsSessions:
-		// The running worker may push. A new worker starts without that permission, so the hold returns.
+		// A released worker has the push rule. A new worker starts without it, so the hold returns.
 		if err := e.endSessions(t); err != nil {
 			return "", err
 		}
@@ -431,8 +431,10 @@ func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
 		t.MoveTo(back)
 		to = e.sess.nameOf(t, back.Agent)
 		// A task that waited for a push held no slot. Without a free slot, holdsNotes keeps the feedback unread.
+		admitted := true
 		if pushing {
-			if _, err := e.admit(&t); err != nil {
+			var err error
+			if admitted, err = e.admit(&t); err != nil {
 				return "", err
 			}
 		}
@@ -443,10 +445,24 @@ func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
 		if ended {
 			return "", e.sess.start(t, back.Agent, workerPrompt(t)+"\nFeedback:\n\n"+body+"\n")
 		}
-		return "", errors.Join(e.endRound(t, reviewer), e.message(to, from, note))
+		if !pushing {
+			return "", errors.Join(e.endRound(t, reviewer), e.message(to, from, note))
+		}
+		return "", errors.Join(e.endRound(t, reviewer), e.tellLeftPush(t, back.Agent, from, note, admitted))
 	case task.FeedbackKept:
 	}
 	return "", e.save(t)
+}
+
+// tellLeftPush gives the feedback note to the worker at agent, whose task left its push wait for feedback.
+// The worker got the push rule at the pass, and only a new start drops it from the settings.
+// Without a free slot the note stays unread until a slot frees, so the new start only tells the worker to wait.
+func (e *Engine) tellLeftPush(t task.Task, agent, from, note string, admitted bool) error {
+	if admitted {
+		return e.sess.resume(t, agent, note)
+	}
+	wait := fmt.Sprintf("Task %s got feedback and waits for a free worker slot. Wait for the feedback message, and do not push.", t.ID)
+	return errors.Join(e.sess.resume(t, agent, wait), e.message(e.sess.nameOf(t, agent), from, note))
 }
 
 // feedbackMode reads the feedback key of the agent at the task's position.
@@ -519,6 +535,13 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Feedback kept during the escalation ends a push wait, as feedback in a push wait does.
+	leftPush := len(pending) > 0 && t.Pushing && e.atPushAgent(t)
+	if leftPush {
+		t.State = task.Feedback
+		t.LeavePush()
+		t.MoveTo(e.workerPosition(t))
+	}
 	admitted := true
 	if t.HoldsSlot() {
 		if admitted, err = e.admit(&t); err != nil {
@@ -531,12 +554,22 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 	if !t.State.Active() {
 		return "", nil
 	}
+	if pushRefusal(e.proc, t) == nil {
+		return "", e.resumePush(t)
+	}
+	answer := ""
+	if !admitted {
+		answer = fmt.Sprintf("Task %s waits for a free worker slot. It goes on when one frees.", t.ID)
+	}
 	note := fmt.Sprintf("Task %s is resumed. Go on, and report as usual.", t.ID)
 	if len(pending) > 0 && t.Repo != "" {
 		note += " " + holdPush
 	}
 	for _, f := range pending {
 		note += "\n\nFeedback:\n\n" + f
+	}
+	if leftPush {
+		return answer, e.tellLeftPush(t, t.Position().Agent, "sfy", note, admitted)
 	}
 	names := []string{e.workerOf(t)}
 	if t.State == task.Review && !t.Pushing {
@@ -550,10 +583,20 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 		}
 		errs = append(errs, e.notes.Message(name, "new message"))
 	}
-	if !admitted {
-		return fmt.Sprintf("Task %s waits for a free worker slot. It goes on when one frees.", t.ID), errors.Join(errs...)
+	return answer, errors.Join(errs...)
+}
+
+// resumePush resumes the worker of task t, which waits at its push step, with the push rule in its settings and the push note.
+// A push command that sfy cannot build escalates the task again and keeps the push wait.
+func (e *Engine) resumePush(t task.Task) error {
+	push, why, err := e.pushRequest(t)
+	if err != nil {
+		return err
 	}
-	return "", errors.Join(errs...)
+	if why != "" {
+		return e.escalateTask(t, why, true)
+	}
+	return e.sess.resume(t, t.Position().Agent, fmt.Sprintf("Task %s is resumed. %s", t.ID, push))
 }
 
 func (e *Engine) send(req protocol.Request) (string, error) {

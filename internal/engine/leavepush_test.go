@@ -55,6 +55,49 @@ func TestAFailAfterThePushStartsAReviewedRound(t *testing.T) {
 	}
 }
 
+// branchProcess runs the shell branch seal after the push. A seal that names no target sends the task back to build.
+const branchProcess = `
+[agents.seal]
+harness = "shell"
+run = ["sh seal.sh"]
+
+[lists.ship]
+agents = ["push"]
+
+[lists.ship.then]
+pass = { agent = "seal", to = ["land"] }
+fail.seal = "build"
+`
+
+func TestEveryFailAfterThePushResumesTheWorkerWithNoPush(t *testing.T) {
+	tests := []struct {
+		name    string
+		process string
+		result  engine.CheckResult
+		state   task.State
+	}{
+		{"a fail back to build", sealProcess, engine.CheckResult{Err: errors.New("exit status 1")}, task.Feedback},
+		{"a fail at the last round", strings.Replace(sealProcess, `agents = ["push", "seal", "land"]`, "agents = [\"push\", \"seal\", \"land\"]\nmax_rounds = 1", 1), engine.CheckResult{Err: errors.New("exit status 1")}, task.Escalated},
+		{"a check that cannot start", sealProcess, prefixFailed, task.Escalated},
+		{"a branch that names no target", branchProcess, engine.CheckResult{Output: "nowhere\n"}, task.Feedback},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v, fc := pushThenSeal(t, tt.process)
+
+			fc.dones[0](tt.result)
+
+			if tk := v.state(t, "t1"); tk.State != tt.state {
+				t.Fatalf("task is %s, want %s", tk.State, tt.state)
+			}
+			last := v.l.started[len(v.l.started)-1]
+			if last.Name != "worker-t1" || !last.Resume || last.PushCommand != "" || !strings.Contains(last.ResumePrompt, "t1") {
+				t.Fatalf("last start %s with resume %t, push command %q and prompt %q, want a resume of worker-t1 with the fail note and no push command", last.Name, last.Resume, last.PushCommand, last.ResumePrompt)
+			}
+		})
+	}
+}
+
 func TestAPushReportWhileTheStepAfterThePushRunsIsRefused(t *testing.T) {
 	v, _ := pushThenSeal(t, sealProcess)
 
@@ -68,6 +111,10 @@ func TestAFailAfterThePushThatEscalatesResumesWithNoPush(t *testing.T) {
 
 	if tk := v.state(t, "t1"); tk.State != task.Escalated || tk.Pushing {
 		t.Fatalf("got %s with pushing %t, want escalated with no push", tk.State, tk.Pushing)
+	}
+	// The worker's session held the push rule since the pass, so the fail resumes it without the rule.
+	if last := v.l.started[len(v.l.started)-1]; last.Name != "worker-t1" || !last.Resume || last.PushCommand != "" {
+		t.Fatalf("last start %s with resume %t and push command %q, want a resume of worker-t1 with no push command", last.Name, last.Resume, last.PushCommand)
 	}
 
 	mustOK(t, v.run("", "", "task resume", "", "t1"))
