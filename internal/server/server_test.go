@@ -58,10 +58,7 @@ func (workspaces) RemoteBranch(task.Task) (string, error)   { return "abc123", n
 func (workspaces) ConfirmRemote(task.Task, string) (string, error) {
 	return "abc123", nil
 }
-func (workspaces) Push(task.Task) (string, error) { return "abc123", nil }
-func (workspaces) PushCommand(task.Task) (string, error) {
-	return "git push --no-verify -- https://example.com/r.git refs/heads/b:refs/heads/b", nil
-}
+func (workspaces) Push(task.Task) (string, error)    { return "abc123", nil }
 func (workspaces) Integrate(task.Task) error         { return nil }
 func (workspaces) HasRemote(task.Task) (bool, error) { return true, nil }
 
