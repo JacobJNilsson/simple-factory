@@ -62,7 +62,6 @@ const usage = `usage:
                        record the URL that a task pushes to (operator and lead)
   sfy send <agent> <text...>
   sfy report done|blocked|progress|pushed <text...>
-  sfy push             push the task branch after a passed review (worker only)
   sfy verdict pass|fail <text...|->
   sfy inbox
   sfy escalate <id> <text...>
@@ -152,7 +151,6 @@ var forms = map[string]form{
 	"report blocked":  {words: 2, text: true},
 	"report progress": {words: 2, text: true},
 	"report pushed":   {words: 2, text: true},
-	"push":            {words: 1},
 	"verdict pass":    {words: 2, verdict: true},
 	"verdict fail":    {words: 2, verdict: true},
 	"inbox":           {words: 1},

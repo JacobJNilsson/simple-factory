@@ -457,8 +457,7 @@ func (a adapter) allow(spec engine.SessionSpec) []string {
 func sfyRules(kind string) []string {
 	switch kind {
 	case "worker":
-		// sfy push takes no arguments, and the engine checks that the task may push now.
-		return []string{"sfy report *", "sfy inbox", "sfy push"}
+		return []string{"sfy report *", "sfy inbox"}
 	case "reviewer":
 		return []string{"sfy verdict *", "sfy report blocked *", "sfy inbox"}
 	}

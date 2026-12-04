@@ -340,7 +340,6 @@ var commands = map[string]command{
 	"report blocked":  {(*Engine).reportBlocked, []kind{worker, reviewer}},
 	"report progress": {(*Engine).reportProgress, []kind{worker}},
 	"report pushed":   {(*Engine).reportPushed, []kind{worker}},
-	"push":            {(*Engine).push, []kind{worker}},
 	"verdict pass":    {(*Engine).verdictPass, []kind{reviewer}},
 	"verdict fail":    {(*Engine).verdictFail, []kind{reviewer}},
 	"inbox":           {(*Engine).inbox, agents},
