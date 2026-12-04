@@ -288,8 +288,7 @@ func (e *Engine) isWorker(name string) bool {
 
 // atPushAgent reports whether the task is at a claude agent that ends when its worker reports the push.
 func (e *Engine) atPushAgent(t task.Task) bool {
-	a := e.proc.Agents[t.Position().Agent]
-	return a.Harness == process.Claude && a.Ends == process.EndsPushed
+	return atPushStep(e.proc, t)
 }
 
 // finish completes a task whose process reached done, as sfy task complete does.

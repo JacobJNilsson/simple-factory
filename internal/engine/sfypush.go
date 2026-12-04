@@ -42,18 +42,5 @@ func (e *Engine) push(req protocol.Request) (string, error) {
 
 // refusePush returns why the worker of task t may not push now, or nil when it may.
 func (e *Engine) refusePush(t task.Task) error {
-	switch {
-	case !t.Pushing || !e.atPushAgent(t):
-		return fmt.Errorf("task %s waits for no push", t.ID)
-	case t.HoldsPush():
-		return fmt.Errorf("task %s holds its push until the operator releases it", t.ID)
-	case !e.proc.Owner(t.Position().Agent).Permissions.Push:
-		return fmt.Errorf("the agent %s of task %s has no push = true", t.Position().Agent, t.ID)
-	}
-	return nil
-}
-
-// noPushURLNote returns the reason of a task that escalates because it has no recorded push URL.
-func noPushURLNote(id string) string {
-	return fmt.Sprintf("Task %s has no recorded push URL. Ask the operator for the URL, run sfy task remote %s <url>, then run sfy task resume %s.", id, id, id)
+	return pushRefusal(e.proc, t)
 }
