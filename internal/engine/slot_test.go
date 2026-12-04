@@ -213,6 +213,22 @@ func TestFeedbackWhileTheWorkerPushesWaitsForAFreeSlot(t *testing.T) {
 	}
 }
 
+func TestFeedbackWhileTheWorkerPushesWithoutASlotDropsThePushRule(t *testing.T) {
+	v := newEnv(t)
+	v.oneSlot(0)
+	v.pushingFirst(t)
+
+	v.feedback(t, "One more thing.")
+
+	last := v.l.started[len(v.l.started)-1]
+	if last.Name != "worker-t1" || !last.Resume || last.PushCommand != "" || !strings.Contains(last.ResumePrompt, "waits for a free worker slot") {
+		t.Fatalf("last start %s with resume %t, push command %q and prompt %q, want a resume of worker-t1 that waits with no push command", last.Name, last.Resume, last.PushCommand, last.ResumePrompt)
+	}
+	if strings.Contains(last.ResumePrompt, "One more thing.") {
+		t.Errorf("the resume prompt %q holds the feedback, which waits for the slot", last.ResumePrompt)
+	}
+}
+
 func TestNoNoteWithoutASlotWaiterOrAFullMachine(t *testing.T) {
 	v := newEnv(t)
 	v.oneSlot(10 * time.Minute)

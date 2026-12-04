@@ -251,7 +251,7 @@ func (e *Engine) applyCheck(id string, run checkRun, r CheckResult) error {
 		return e.message(e.workerOf(t), "sfy", fmt.Sprintf("The check of task %s changed while it ran. Run sfy report done again.", id))
 	}
 	if pre := (*PreflightError)(nil); errors.As(r.Err, &pre) {
-		return e.checkCannotStart(t, run.at, pre)
+		return e.checkCannotStart(t, run, pre)
 	}
 	if r.Err == nil && run.next+1 < len(run.cmds) {
 		run.next++
@@ -278,12 +278,12 @@ func (e *Engine) endAgent(t task.Task, run checkRun, r CheckResult) error {
 	command := run.cmds[run.next].Line
 	note := func(t task.Task) string { return e.checkFailedNote(t, run.at.List, command, r) }
 	why := func(t task.Task) string { return fmt.Sprintf("Task %s failed its check in round %d.", t.ID, t.Round) }
-	return e.failAt(t, run.at, failure{from: "sfy", note: note, why: why})
+	return e.failAt(t, run.at, failure{from: "sfy", note: note, why: why, pushed: run.h.pushed})
 }
 
 // checkCannotStart escalates a task whose command never ran, because agent_prefix failed or the workspace does not match its repo.
 // The fix is outside the task's work, so sfy counts no round, and the resumed task waits at its worker.
-func (e *Engine) checkCannotStart(t task.Task, at process.Position, pre *PreflightError) error {
+func (e *Engine) checkCannotStart(t task.Task, run checkRun, pre *PreflightError) error {
 	note := func(t task.Task) string {
 		return fmt.Sprintf("The check of task %s cannot start, so no review started: %s\n\nThe task is escalated. Run sfy report done again after the task resumes.", t.ID, pre.Msg)
 	}
@@ -293,7 +293,7 @@ func (e *Engine) checkCannotStart(t task.Task, at process.Position, pre *Preflig
 		}
 		return fmt.Sprintf("Its check cannot start. Fix this, then run sfy task resume %s: %s", t.ID, pre.Msg)
 	}
-	return e.failTo(t, at, process.Target{List: process.Escalated}, failure{from: "sfy", note: note, why: why})
+	return e.failTo(t, run.at, process.Target{List: process.Escalated}, failure{from: "sfy", note: note, why: why, pushed: run.h.pushed})
 }
 
 // applyBranch follows the target that the output of a shell branch names. A failed command, or a last line that names no target in to, follows fail.
@@ -314,7 +314,7 @@ func (e *Engine) applyBranch(t task.Task, run checkRun, r CheckResult) error {
 	why := func(t task.Task) string {
 		return fmt.Sprintf("The branch agent %s of task %s named no target in round %d.", run.branch.Agent, t.ID, t.Round)
 	}
-	return e.failTo(t, run.last, target, failure{from: "sfy", note: note, why: why})
+	return e.failTo(t, run.last, target, failure{from: "sfy", note: note, why: why, pushed: run.h.pushed})
 }
 
 // takeShellDrops gives the lead each drop that a shell agent wrote. sfy made the folder for the run, so the sender is the agent and the task.
