@@ -95,6 +95,8 @@ type Workspaces interface {
 	// PushCommand returns the one shell command that a worker may run to push the task branch to the recorded push URL.
 	// It fails without a record, for a URL with a password, for a git link of another repo, and for a word that a permission rule cannot hold.
 	PushCommand(task.Task) (string, error)
+	// PushedSHA returns the sha of the task branch at the recorded push URL, or "" when it lacks the branch, and the sha of the local task branch.
+	PushedSHA(task.Task) (remote, local string, err error)
 	// HasRemote reports whether the task's repo has a remote to push to. A repo that exists only locally has none.
 	HasRemote(task.Task) (bool, error)
 	// RepoFolder returns the folder that a task on repo belongs to, which exists after the first clone.
