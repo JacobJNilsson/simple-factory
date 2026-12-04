@@ -177,17 +177,6 @@ type failure struct {
 	why func(task.Task) string
 	// end stops the session of the agent that failed. It is nil when no session runs.
 	end func() error
-	// pushed is true when the worker reported its push before the agent failed, so the worker's settings still hold the push rule.
-	pushed bool
-}
-
-// tellWorker gives the fail note to the session of the worker at agent.
-// A worker that pushed resumes instead, because only a new start drops the push rule from its settings.
-func (e *Engine) tellWorker(t task.Task, agent string, f failure) error {
-	if f.pushed {
-		return e.sess.resume(t, agent, f.note(t))
-	}
-	return e.message(e.sess.nameOf(t, agent), f.from, f.note(t))
 }
 
 func (f failure) stop() error {
@@ -214,7 +203,7 @@ func (e *Engine) failTo(t task.Task, at process.Position, target process.Target,
 	if target.List == process.Escalated {
 		t.FailReview()
 		t.MoveTo(e.workerPosition(t))
-		return errors.Join(e.tellWorker(t, e.sess.sessionAgent(t, false), f), e.escalateTask(t, f.why(t), true), f.stop())
+		return errors.Join(e.message(e.workerOf(t), f.from, f.note(t)), e.escalateTask(t, f.why(t), true), f.stop())
 	}
 	if target.List == process.Done {
 		return e.finish(t)
@@ -234,8 +223,10 @@ func (e *Engine) failTo(t task.Task, at process.Position, target process.Target,
 		t.FailReview()
 	}
 	t.MoveTo(first)
+	worker := e.sess.nameOf(t, first.Agent)
 	if t.Round >= e.proc.MaxRounds(at.List, e.cfg.ReviewRounds) {
-		return errors.Join(e.tellWorker(t, first.Agent, f), e.escalateTask(t, f.why(t), true), f.stop())
+		msgErr := e.message(worker, f.from, f.note(t))
+		return errors.Join(msgErr, e.escalateTask(t, f.why(t), true), f.stop())
 	}
 	if err := e.save(t); err != nil {
 		return err
@@ -243,7 +234,7 @@ func (e *Engine) failTo(t task.Task, at process.Position, target process.Target,
 	if fresh {
 		return errors.Join(e.sess.start(t, first.Agent, f.note(t)), f.stop())
 	}
-	return errors.Join(e.tellWorker(t, first.Agent, f), f.stop())
+	return errors.Join(e.message(worker, f.from, f.note(t)), f.stop())
 }
 
 // needsNewWorker reports whether a fail must start the session of first, the worker at the start of the target list, because no session runs to get the failure.
