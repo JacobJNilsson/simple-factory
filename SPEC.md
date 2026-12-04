@@ -111,6 +111,7 @@ A task moves through these states:
 - A task with a repo that has a remote pushes only after a review passes, in every round. A task with no repo, and a task on a repo with no remote, has nothing to push and moves to `approved` on a passed review.
   - In every round, the worker commits its work on the task branch and does not push. It reports `done`, and a reviewer checks the committed branch. A failed review goes back to the worker as usual.
   - When the review passes, sfy keeps the worker running and tells it to push now. The task stays in `review` until the worker runs `sfy report pushed`. Then the task moves to `approved`, sfy tells the lead, and sfy ends the sessions.
+  - When sfy starts, it resumes each worker that waits at its push step with the push note.
   - Feedback that arrives while the worker waits to push ends the wait. The task moves to `feedback`.
   - The push flag holds only while the task is at an agent that ends at `pushed`. When the task leaves that agent for another agent, sfy clears the push flag and the release flag. This covers a fail route to another list and a fail route to `escalated`, so a later resume returns the task without them. An agent after the push that fails and routes back to the build list starts a normal round, and its reviewer gives a verdict.
   - `sfy report pushed` fails unless the task is at an agent that ends at `pushed`. It also fails while a shell agent after the push runs.
