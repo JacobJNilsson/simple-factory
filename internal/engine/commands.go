@@ -903,37 +903,16 @@ func (e *Engine) reportPushed(req protocol.Request) (string, error) {
 	if run, ok := e.checking[t.ID]; ok {
 		return "", fmt.Errorf("task %s already reported its push, and sfy runs the %s now", t.ID, run.at.Agent)
 	}
-	sha, err := e.pushedTip(t)
-	if err != nil {
-		return "", err
-	}
 	report := text(req, req.Args)
 	if keepNote(&t, report) {
 		t.Pushed = report
 	}
-	// A later push of the task leases on the sha that this push left at the push URL.
-	t.Lease = sha
 	if err := e.saveUnstamped(t); err != nil {
 		return "", err
 	}
 	at := t.Position()
 	e.record(t.ID, at.Agent, report)
 	return e.passFrom(t, at, handoff{from: req.Caller.Agent, pushed: true})
-}
-
-// pushedTip returns the sha of the task branch at the push URL when it equals the local tip, and an error that names both shas otherwise.
-func (e *Engine) pushedTip(t task.Task) (string, error) {
-	remote, local, err := e.w.PushedSHA(t)
-	branch := e.w.BranchOf(t)
-	switch {
-	case err != nil:
-		return "", fmt.Errorf("sfy cannot read branch %s at the push URL: %w. Run sfy report blocked <error>", branch, err)
-	case remote == "":
-		return "", fmt.Errorf("the push URL has no branch %s, but the task branch is at %s. Push with the command from sfy's push note, or run sfy report blocked <error>", branch, local)
-	case remote != local:
-		return "", fmt.Errorf("branch %s at the push URL is at %s, but the task branch is at %s. Push again with the command from sfy's push note, or run sfy report blocked <error>", branch, remote, local)
-	}
-	return remote, nil
 }
 
 // pushNote tells a worker to push the task branch with plain git push.
