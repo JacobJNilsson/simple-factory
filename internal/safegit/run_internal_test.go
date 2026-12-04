@@ -61,6 +61,8 @@ func TestReadLoginReturnsTheOperatorsLoginSettingsInOrder(t *testing.T) {
 			[]setting{{"core.sshCommand", "ssh"}, {"credential.helper", ""}, {"credential.https://example.com/?a=b.helper", "store"}}},
 		{"an empty value", "", "[credential]\n\thelper =\n\thelper = store\n", "",
 			[]setting{{"core.sshCommand", "ssh"}, {"credential.helper", ""}, {"credential.helper", ""}, {"credential.helper", "store"}}},
+		{"an http proxy, which only the push command gets", "", "[http]\n\tproxy = http://proxy:3128\n\tsslVerify = false\n", "",
+			[]setting{{"core.sshCommand", "ssh"}, {"credential.helper", ""}}},
 		{"an included file", "", "[include]\n\tpath = included\n", "[credential]\n\thelper = store\n",
 			[]setting{{"core.sshCommand", "ssh"}, {"credential.helper", ""}, {"credential.helper", "store"}}},
 	}
@@ -73,7 +75,7 @@ func TestReadLoginReturnsTheOperatorsLoginSettingsInOrder(t *testing.T) {
 				}
 			}
 
-			got, err := readLogin(t.TempDir(), files)
+			got, _, err := readLogin(t.TempDir(), files)
 
 			if err != nil {
 				t.Fatal(err)
