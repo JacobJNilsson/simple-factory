@@ -211,21 +211,8 @@ func TestFeedbackWhileTheWorkerPushesWaitsForAFreeSlot(t *testing.T) {
 	if !unread || len(v.l.sent) != 0 {
 		t.Errorf("worker-t1 has the feedback unread: %v, and sfy typed %q", unread, v.l.sent)
 	}
-}
-
-func TestFeedbackWhileTheWorkerPushesWithoutASlotResumesItToWait(t *testing.T) {
-	v := newEnv(t)
-	v.oneSlot(0)
-	v.pushingFirst(t)
-
-	v.feedback(t, "One more thing.")
-
-	last := v.l.started[len(v.l.started)-1]
-	if last.Name != "worker-t1" || !last.Resume || !strings.Contains(last.ResumePrompt, "waits for a free worker slot") {
-		t.Fatalf("last start %s with resume %t and prompt %q, want a resume of worker-t1 that waits", last.Name, last.Resume, last.ResumePrompt)
-	}
-	if strings.Contains(last.ResumePrompt, "One more thing.") {
-		t.Errorf("the resume prompt %q holds the feedback, which waits for the slot", last.ResumePrompt)
+	if r := v.resumes(); len(r) != 1 {
+		t.Errorf("resumes %+v, want only the one at the pass", r)
 	}
 }
 

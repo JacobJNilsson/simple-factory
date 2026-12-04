@@ -431,10 +431,8 @@ func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
 		t.MoveTo(back)
 		to = e.sess.nameOf(t, back.Agent)
 		// A task that waited for a push held no slot. Without a free slot, holdsNotes keeps the feedback unread.
-		admitted := true
 		if pushing {
-			var err error
-			if admitted, err = e.admit(&t); err != nil {
+			if _, err := e.admit(&t); err != nil {
 				return "", err
 			}
 		}
@@ -445,24 +443,10 @@ func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
 		if ended {
 			return "", e.sess.start(t, back.Agent, workerPrompt(t)+"\nFeedback:\n\n"+body+"\n")
 		}
-		if !pushing {
-			return "", errors.Join(e.endRound(t, reviewer), e.message(to, from, note))
-		}
-		return "", errors.Join(e.endRound(t, reviewer), e.tellLeftPush(t, back.Agent, from, note, admitted))
+		return "", errors.Join(e.endRound(t, reviewer), e.message(to, from, note))
 	case task.FeedbackKept:
 	}
 	return "", e.save(t)
-}
-
-// tellLeftPush gives the feedback note to the worker at agent, whose task left its push wait for feedback.
-// The worker got the push rule at the pass, and only a new start drops it from the settings.
-// Without a free slot the note stays unread until a slot frees, so the new start only tells the worker to wait.
-func (e *Engine) tellLeftPush(t task.Task, agent, from, note string, admitted bool) error {
-	if admitted {
-		return e.sess.resume(t, agent, note)
-	}
-	wait := fmt.Sprintf("Task %s got feedback and waits for a free worker slot. Wait for the feedback message, and do not push.", t.ID)
-	return errors.Join(e.sess.resume(t, agent, wait), e.message(e.sess.nameOf(t, agent), from, note))
 }
 
 // feedbackMode reads the feedback key of the agent at the task's position.
@@ -536,8 +520,7 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 		return "", err
 	}
 	// Feedback kept during the escalation ends a push wait, as feedback in a push wait does.
-	leftPush := len(pending) > 0 && t.Pushing && e.atPushAgent(t)
-	if leftPush {
+	if len(pending) > 0 && t.Pushing && e.atPushAgent(t) {
 		t.State = task.Feedback
 		t.LeavePush()
 		t.MoveTo(e.workerPosition(t))
@@ -567,9 +550,6 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 	}
 	for _, f := range pending {
 		note += "\n\nFeedback:\n\n" + f
-	}
-	if leftPush {
-		return answer, e.tellLeftPush(t, t.Position().Agent, "sfy", note, admitted)
 	}
 	names := []string{e.workerOf(t)}
 	if t.State == task.Review && !t.Pushing {

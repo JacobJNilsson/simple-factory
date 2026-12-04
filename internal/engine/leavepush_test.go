@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,17 +70,20 @@ pass = { agent = "seal", to = ["land"] }
 fail.seal = "build"
 `
 
-func TestEveryFailAfterThePushResumesTheWorkerWithNoPush(t *testing.T) {
+func TestEveryFailAfterThePushMessagesTheWorker(t *testing.T) {
 	tests := []struct {
 		name    string
 		process string
 		result  engine.CheckResult
 		state   task.State
+		// note is in the worker's message.
+		note string
 	}{
-		{"a fail back to build", sealProcess, engine.CheckResult{Err: errors.New("exit status 1")}, task.Feedback},
-		{"a fail at the last round", strings.Replace(sealProcess, `agents = ["push", "seal", "land"]`, "agents = [\"push\", \"seal\", \"land\"]\nmax_rounds = 1", 1), engine.CheckResult{Err: errors.New("exit status 1")}, task.Escalated},
-		{"a check that cannot start", sealProcess, prefixFailed, task.Escalated},
-		{"a branch that names no target", branchProcess, engine.CheckResult{Output: "nowhere\n"}, task.Feedback},
+		{"a fail back to build", sealProcess, engine.CheckResult{Err: errors.New("exit status 1")}, task.Feedback, "exit status 1"},
+		{"a fail at the last round", strings.Replace(sealProcess, `agents = ["push", "seal", "land"]`, "agents = [\"push\", \"seal\", \"land\"]\nmax_rounds = 1", 1), engine.CheckResult{Err: errors.New("exit status 1")}, task.Escalated, "exit status 1"},
+		{"a fail to escalated", strings.Replace(sealProcess, `fail.seal = "build"`, `fail.seal = "escalated"`, 1), engine.CheckResult{Err: errors.New("exit status 1")}, task.Escalated, "exit status 1"},
+		{"a check that cannot start", sealProcess, prefixFailed, task.Escalated, "cannot start"},
+		{"a branch that names no target", branchProcess, engine.CheckResult{Output: "nowhere\n"}, task.Feedback, "named none of"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,9 +94,12 @@ func TestEveryFailAfterThePushResumesTheWorkerWithNoPush(t *testing.T) {
 			if tk := v.state(t, "t1"); tk.State != tt.state {
 				t.Fatalf("task is %s, want %s", tk.State, tt.state)
 			}
-			last := v.l.started[len(v.l.started)-1]
-			if last.Name != "worker-t1" || !last.Resume || !strings.Contains(last.ResumePrompt, "t1") {
-				t.Fatalf("last start %s with resume %t and prompt %q, want a resume of worker-t1 with the fail note", last.Name, last.Resume, last.ResumePrompt)
+			// The pass resumed the worker once, and the fail note arrives as a message in the same session.
+			if r := v.resumes(); len(r) != 1 {
+				t.Errorf("resumes %+v, want only the one at the pass", r)
+			}
+			if got := v.workerBodies(t); !slices.ContainsFunc(got, func(b string) bool { return strings.Contains(b, tt.note) }) {
+				t.Errorf("worker-t1 got %q, want a message that holds %q", got, tt.note)
 			}
 		})
 	}
@@ -111,9 +118,6 @@ func TestAFailAfterThePushThatEscalatesResumesWithNoPush(t *testing.T) {
 
 	if tk := v.state(t, "t1"); tk.State != task.Escalated || tk.Pushing {
 		t.Fatalf("got %s with pushing %t, want escalated with no push", tk.State, tk.Pushing)
-	}
-	if last := v.l.started[len(v.l.started)-1]; last.Name != "worker-t1" || !last.Resume {
-		t.Fatalf("last start %s with resume %t, want a resume of worker-t1", last.Name, last.Resume)
 	}
 
 	mustOK(t, v.run("", "", "task resume", "", "t1"))

@@ -151,14 +151,37 @@ func TestAReviewerCannotJudgeAgainWhileTheWorkerPushes(t *testing.T) {
 }
 
 func TestFeedbackWhileTheWorkerPushesEndsTheWait(t *testing.T) {
-	v := newEnv(t)
-	v.reviewing(t)
-	mustOK(t, v.run("review-t1-2", "t1", "verdict pass", "Addressed."))
+	tests := []struct {
+		name string
+		// give sends the feedback to the task that waits for its push.
+		give func(t *testing.T, v env)
+	}{
+		{"feedback in the push wait", func(t *testing.T, v env) { v.feedback(t, "One more thing.") }},
+		{"feedback kept during an escalation", func(t *testing.T, v env) {
+			mustOK(t, v.run("lead", "", "escalate", "", "t1", "stuck"))
+			v.feedback(t, "One more thing.")
+			mustOK(t, v.run("lead", "", "task resume", "", "t1"))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := newEnv(t)
+			v.reviewing(t)
+			mustOK(t, v.run("review-t1-2", "t1", "verdict pass", "Addressed."))
 
-	v.feedback(t, "One more thing.")
+			tt.give(t, v)
 
-	if tk := v.state(t, "t1"); tk.State != task.Feedback || tk.Pushing {
-		t.Fatalf("got %+v", tk)
+			if tk := v.state(t, "t1"); tk.State != task.Feedback || tk.Pushing {
+				t.Fatalf("got %+v", tk)
+			}
+			// The pass resumed the worker once, and the feedback arrives as a message in the same session.
+			if r := v.resumes(); len(r) != 1 {
+				t.Errorf("resumes %+v, want only the one at the pass", r)
+			}
+			if got := v.workerBodies(t); !slices.ContainsFunc(got, func(b string) bool { return strings.Contains(b, "One more thing.") }) {
+				t.Errorf("worker-t1 got %q, want the feedback", got)
+			}
+		})
 	}
 }
 
