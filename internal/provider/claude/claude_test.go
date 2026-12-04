@@ -485,9 +485,77 @@ func pushAgents() map[string]engine.SessionSpec {
 	editReviewer.Agent = "checker"
 	unsandboxedReviewer := reviewerSpec()
 	unsandboxedReviewer.Unsandboxed = true
+	// The adapter reads PushCommand only for a worker, so a reviewer that gets one by mistake keeps both deny rules.
+	reviewerWithPush := reviewerSpec()
+	reviewerWithPush.PushCommand = pushCommand
 	return map[string]engine.SessionSpec{
 		"sandboxed worker": worker(), "unsandboxed worker": unsandboxed, "custom push agent": custom,
 		"reviewer": reviewerSpec(), "reviewer with edit": editReviewer, "unsandboxed reviewer": unsandboxedReviewer,
+		"reviewer with a push command": reviewerWithPush,
+	}
+}
+
+// pushCommand is a short form of the push command that sfy gives a worker at the push step.
+const pushCommand = "git -c core.hooksPath=/dev/null push --no-verify -- https://example.com/r.git refs/heads/sfy/t1:refs/heads/sfy/t1"
+
+// TestAWorkerWithAPushCommandMayRunOnlyThatPush checks that the allow rule names the one command.
+// The deny rules then cover every other push, including one with any git option but -c before push.
+func TestAWorkerWithAPushCommandMayRunOnlyThatPush(t *testing.T) {
+	deny := []string{"Bash(git push*)", "Bash(git -C* push*)", "Bash(git --* push*)", "Bash(git -p* push*)", "Bash(git -P* push*)"}
+	cases := map[string]struct {
+		unsandboxed bool
+		excluded    []string
+	}{
+		"sandboxed worker":   {false, []string{"sfy report *", "sfy inbox", "sfy push", pushCommand, "git -c *"}},
+		"unsandboxed worker": {true, nil},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			p, home := setupSandbox(t)
+			spec := worker()
+			spec.PushCommand, spec.Unsandboxed = pushCommand, c.unsandboxed
+			command(t, p, spec)
+
+			s := readSettings(t, home, spec.Name)
+
+			if !slices.Contains(s.Permissions.Allow, "Bash("+pushCommand+")") {
+				t.Errorf("allow rules %q lack the push command", s.Permissions.Allow)
+			}
+			for _, want := range deny {
+				if !slices.Contains(s.Permissions.Deny, want) {
+					t.Errorf("deny rules %q lack %s", s.Permissions.Deny, want)
+				}
+			}
+			if slices.Contains(s.Permissions.Deny, "Bash(git -* push*)") {
+				t.Errorf("deny rules %q deny the push command", s.Permissions.Deny)
+			}
+			var excluded []string
+			if s.Sandbox != nil {
+				excluded = s.Sandbox.ExcludedCommands
+			}
+			if !slices.Equal(excluded, c.excluded) {
+				t.Errorf("excludedCommands = %q, want %q", excluded, c.excluded)
+			}
+		})
+	}
+}
+
+func TestAReviewerWithAPushCommandGetsNoPushRule(t *testing.T) {
+	p, home := setupSandbox(t)
+	spec := reviewerSpec()
+	spec.PushCommand = pushCommand
+	command(t, p, spec)
+
+	s := readSettings(t, home, spec.Name)
+
+	for _, r := range s.Permissions.Allow {
+		if strings.Contains(r, pushCommand) {
+			t.Errorf("allow rule %s", r)
+		}
+	}
+	want := []string{"sfy verdict *", "sfy report blocked *", "sfy inbox"}
+	if got := s.Sandbox.ExcludedCommands; !slices.Equal(got, want) {
+		t.Errorf("excludedCommands = %q, want %q", got, want)
 	}
 }
 
