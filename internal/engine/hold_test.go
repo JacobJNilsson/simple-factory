@@ -55,7 +55,7 @@ func TestTaskPushReleasesTheHoldAndStartsAWorkerThatMayPush(t *testing.T) {
 		t.Fatalf("got %+v", tk)
 	}
 	last := v.l.started[len(v.l.started)-1]
-	if last.Name != "worker-t1" || !strings.Contains(last.Prompt, "Run sfy push.") || strings.Contains(last.Prompt, "holds the push") {
+	if last.Name != "worker-t1" || !strings.Contains(last.Prompt, pushNow) || last.PushCommand != fakePushCommand || strings.Contains(last.Prompt, "holds the push") {
 		t.Fatalf("started %+v", last)
 	}
 	mustOK(t, v.run("worker-t1", "t1", "report pushed", "Pushed."))
@@ -72,7 +72,8 @@ func TestThePushWorkerStartsWithTheSpecOfTheFirstWorker(t *testing.T) {
 	mustOK(t, v.run("lead", "", "task push", "", "t1"))
 
 	last := v.l.started[len(v.l.started)-1]
-	first.Prompt, last.Prompt = "", ""
+	// Only the push worker may push, so the push command is the one field that differs from the prompts.
+	first.Prompt, last.Prompt, last.PushCommand = "", "", ""
 	if !reflect.DeepEqual(first, last) {
 		t.Fatalf("first worker %+v, push worker %+v", first, last)
 	}

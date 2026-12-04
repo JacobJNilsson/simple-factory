@@ -76,8 +76,8 @@ func TestTheIngestionProcessReachesDoneThroughOther(t *testing.T) {
 	if tk := v.state(t, "t1"); tk.State != task.Review || !tk.Pushing || tk.Position() != (process.Position{List: "other", Agent: "publish"}) {
 		t.Fatalf("got %s at %s, want a push at other/publish", tk.State, tk.Position())
 	}
-	if notes := v.inbox(t, "loader-t1"); len(notes) == 0 || !strings.Contains(notes[len(notes)-1].Body, "Run sfy push.") {
-		t.Fatalf("loader inbox %v, want the push request", notes)
+	if last := v.l.started[len(v.l.started)-1]; last.Name != "loader-t1" || !last.Resume || !strings.Contains(last.Prompt, pushNow) {
+		t.Fatalf("started %+v, want the loader's resumed session with the push request", last)
 	}
 	mustOK(t, v.run("loader-t1", "t1", "report pushed", "Pushed."))
 	if n := len(fc.commands); n != 4 || !strings.Contains(fc.commands[3], "ingest.sh promote") {
@@ -105,7 +105,7 @@ func TestTheIngestionProcessWaitsForTheOperatorOnTheWayToProduction(t *testing.T
 	}
 	mustOK(t, v.run("", "", "task release", "", "t1"))
 	last := v.l.started[len(v.l.started)-1]
-	if last.Name != "loader-t1" || !strings.Contains(last.Prompt, "Run sfy push.") {
+	if last.Name != "loader-t1" || !strings.Contains(last.Prompt, pushNow) {
 		t.Fatalf("started %+v, want the loader's session with the push note", last)
 	}
 	if tk := v.state(t, "t1"); tk.Position() != (process.Position{List: "production", Agent: "publish"}) {

@@ -37,15 +37,19 @@ func (v env) reviewing(t *testing.T) {
 	mustOK(t, v.run("worker-t1", "t1", "report done", "Committed."))
 }
 
+// pushNow starts the note that tells a worker to push.
+const pushNow = "Push now with exactly this command"
+
+// pushNotes returns the push notes that the worker of t1 got, as a message or as the first message of a start or a resume.
 func (v env) pushNotes(t *testing.T) []string {
 	t.Helper()
-	var out []string
-	for _, b := range v.workerBodies(t) {
-		if strings.Contains(b, "Run sfy push.") {
-			out = append(out, b)
+	out := slices.Clone(v.workerBodies(t))
+	for _, s := range v.l.started {
+		if s.Name == "worker-t1" {
+			out = append(out, s.Prompt)
 		}
 	}
-	return out
+	return slices.DeleteFunc(out, func(b string) bool { return !strings.Contains(b, pushNow) })
 }
 
 func TestFeedbackTellsTheWorkerToCommitAndNotPush(t *testing.T) {
@@ -75,8 +79,8 @@ func TestAPassedReviewAfterFeedbackKeepsTheWorkerAndTellsItToPush(t *testing.T) 
 	if got := v.pushNotes(t); len(got) != 1 {
 		t.Fatalf("worker got %v", v.workerBodies(t))
 	}
-	if slices.Contains(v.l.stopped, "worker-t1") {
-		t.Fatalf("the worker ended: %v", v.l.stopped)
+	if got := v.resumes(); len(got) != 1 || got[0].Name != "worker-t1" {
+		t.Fatalf("resumes %+v, want the worker's conversation", got)
 	}
 	if tk := v.state(t, "t1"); tk.State != task.Review || !tk.Pushing || tk.Round != 2 {
 		t.Fatalf("got %+v", tk)
@@ -193,6 +197,21 @@ func TestAPassedFirstReviewTellsTheWorkerToPushAndApprovesAfterTheReport(t *test
 	}
 	if got := v.inbox(t, "lead"); len(got) != 1 || !strings.Contains(got[0].Body, "task integrate t1") || !strings.Contains(got[0].Body, "worker pushed") {
 		t.Fatalf("the leadgot %v", got)
+	}
+}
+
+func TestAPassResumesTheWorkerWithThePushCommandThatItsNoteNames(t *testing.T) {
+	v := newEnv(t)
+	v.firstReview(t)
+
+	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Looks right."))
+
+	r := v.resumes()
+	if len(r) != 1 || r[0].Name != "worker-t1" || r[0].PushCommand != fakePushCommand {
+		t.Fatalf("resumes %+v, want the worker with the push command", r)
+	}
+	if want := pushNow + ", as a command of its own: " + fakePushCommand + " Then"; !strings.Contains(r[0].ResumePrompt, want) {
+		t.Errorf("resume prompt %q lacks %q", r[0].ResumePrompt, want)
 	}
 }
 
