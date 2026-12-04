@@ -296,7 +296,7 @@ func TestTransitionsKeepTheInvariants(t *testing.T) {
 		"resume": {{State: task.Escalated, Before: task.Review, Pushing: true, Reason: "x"}, {State: task.Escalated, Before: task.Working, Pending: []string{"a"}}},
 		"feedback": {{State: task.New}, {State: task.Queued}, {State: task.Working, SlotWait: waited}, {State: task.Review, Pushing: true},
 			{State: task.Review, Pushing: true, Released: true, Reopened: true, SlotWait: waited},
-			{State: task.Feedback}, {State: task.Held, Hold: true}, {State: task.Approved}, {State: task.Done}, {State: task.Escalated, Before: task.Review, Pushing: true}, {State: task.Cancelled}},
+			{State: task.Feedback}, {State: task.Held, Push: task.PushHold}, {State: task.Approved}, {State: task.Done}, {State: task.Escalated, Before: task.Review, Pushing: true}, {State: task.Cancelled}},
 	}
 	for name, call := range calls {
 		for _, from := range sources[name] {

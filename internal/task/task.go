@@ -32,6 +32,12 @@ const (
 	Cancelled State = "cancelled"
 )
 
+// Push is the value of a task file's Push section. It says whether and when the worker pushes the task branch.
+type Push string
+
+// PushHold makes the push of the branch wait for the operator's release.
+const PushHold Push = "hold"
+
 // Task is a unit of work. The first group of fields comes from task.md and the second from the state file.
 type Task struct {
 	ID          string
@@ -45,8 +51,8 @@ type Task struct {
 	Protected []string
 	// After lists the ids of tasks that must be done before sfy starts this task's worker.
 	After []string
-	// Hold is true when the Push section says hold. The push of the branch then waits for the operator.
-	Hold bool
+	// Push is the value of the Push section, or empty when the task file has none.
+	Push Push
 	// Existing is the name of an existing remote branch from the Branch section. The task works on it and pushes to it.
 	Existing string
 	// Model is the optional model name of the task's worker from the Model section. It overrides the configured worker model.
@@ -261,7 +267,7 @@ func Parse(md string) (Task, error) {
 	switch strings.ToLower(push) {
 	case "":
 	case "hold":
-		t.Hold = true
+		t.Push = PushHold
 	default:
 		return Task{}, &FormatError{Problem: "invalid section", Section: "Push"}
 	}
@@ -328,7 +334,11 @@ func (t Task) WorkerModel(configured string) string { return cmp.Or(t.Model, con
 func (t Task) ReviewerModelOr(configured string) string { return cmp.Or(t.ReviewerModel, configured) }
 
 // HoldsPush reports that sfy must not let a worker push yet, because the operator has not released the hold.
-func (t Task) HoldsPush() bool { return t.Hold && !t.Released }
+func (t Task) HoldsPush() bool { return t.Push == PushHold && !t.Released }
+
+// AsksPush reports whether the worker pushes the task branch after a passed review.
+// A file without the section pushes, as every task did before the section had values.
+func (t Task) AsksPush() bool { return t.Push != "none" }
 
 // Number returns the number in a task id such as t12, or 0 for any other text.
 func Number(id string) int {
@@ -411,7 +421,7 @@ func oneLine(section, body string) (string, error) {
 func (t Task) WithFileFieldsOf(edited Task) Task {
 	t.Title, t.Description, t.Goal = edited.Title, edited.Description, edited.Goal
 	t.Repo, t.Check, t.Protected = edited.Repo, edited.Check, edited.Protected
-	t.After, t.Type, t.Extra, t.Hold = edited.After, edited.Type, edited.Extra, edited.Hold
+	t.After, t.Type, t.Extra, t.Push = edited.After, edited.Type, edited.Extra, edited.Push
 	t.Existing, t.Model, t.ReviewerModel, t.List = edited.Existing, edited.Model, edited.ReviewerModel, edited.List
 	return t
 }
@@ -441,8 +451,8 @@ func (t Task) Markdown() string {
 	if t.List != "" {
 		fmt.Fprintf(&b, "\n## List\n\n%s\n", t.List)
 	}
-	if t.Hold {
-		b.WriteString("\n## Push\n\nhold\n")
+	if t.Push != "" {
+		fmt.Fprintf(&b, "\n## Push\n\n%s\n", t.Push)
 	}
 	if len(t.Protected) > 0 {
 		b.WriteString("\n## Protected\n\n")

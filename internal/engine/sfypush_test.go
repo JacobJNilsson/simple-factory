@@ -35,7 +35,7 @@ func TestPushRefusesAndLeavesTheTask(t *testing.T) {
 		}},
 		{"hold", "worker-t1", "holds", func(t *testing.T, v env) {
 			tk := v.state(t, "t1")
-			tk.Hold = true
+			tk.Push = task.PushHold
 			mustSave(t, v, tk)
 		}},
 		{"no push permission", "worker-t1", "push = true", func(t *testing.T, v env) {
