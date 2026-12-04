@@ -140,23 +140,58 @@ func TestThePushNoteAsksForADraftPRWhenDraftPRIsSet(t *testing.T) {
 	}
 }
 
-func TestTheApprovalNoteSaysToIntegrateOrToLeaveTheBranch(t *testing.T) {
+// approvePushed runs a repo task through a passed review and a push with the report "Opened PR 7.".
+func approvePushed(t *testing.T, v env) {
+	t.Helper()
+	v.firstReview(t)
+	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
+	mustOK(t, v.run("worker-t1", "t1", "report pushed", "Opened PR 7."))
+}
+
+// approveLocal runs a task of a repo with no remote through a passed review, which approves it without a push.
+func approveLocal(t *testing.T, v env) {
+	t.Helper()
+	v.ws.localOnly = true
+	v.firstReview(t)
+	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
+}
+
+// approveExisting runs a task with a Branch section through a passed review and a push.
+func approveExisting(t *testing.T, v env) {
+	t.Helper()
+	v.seedExisting(t, "")
+	v.tick(t)
+	mustOK(t, v.run("worker-t1", "t1", "report done", "Rebased."))
+	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
+	mustOK(t, v.run("worker-t1", "t1", "report pushed", "Pushed."))
+}
+
+func TestTheApprovalNoteTellsTheLeadToIntegrate(t *testing.T) {
+	noMerge := func(string) (config.Config, error) { return config.Config{NoMerge: true}, nil }
+	unreadable := func(string) (config.Config, error) { return config.Config{}, errors.New("bad file") }
 	cases := []struct {
-		name  string
-		cfg   func(string) (config.Config, error)
-		wants []string
+		name    string
+		cfg     func(string) (config.Config, error)
+		approve func(*testing.T, env)
+		wants   []string
 	}{
-		{"merge", nil, []string{"sfy task integrate t1"}},
-		{
-			"no-merge",
-			func(string) (config.Config, error) { return config.Config{NoMerge: true}, nil },
-			[]string{"set to no-merge", "do not integrate", "Leave branch feat/t1-title", "for the operator"},
-		},
-		{
-			"unreadable",
-			func(string) (config.Config, error) { return config.Config{}, errors.New("bad file") },
-			[]string{"set to no-merge", "bad file"},
-		},
+		{"pushed", nil, approvePushed, []string{
+			"The worker pushed branch feat/t1-title to the remote of some/repo.",
+			"The repo folder is /folder/some/repo.",
+			"Integrate the branch as your prompt says, then run: sfy task complete t1",
+			"The worker reported: Opened PR 7.",
+		}},
+		{"not pushed", nil, approveLocal, []string{
+			"Branch feat/t1-title exists only in the repo folder /folder/some/repo of some/repo.",
+			"Integrate the branch as your prompt says, then run: sfy task complete t1",
+		}},
+		{"no-merge", noMerge, approvePushed, []string{
+			"The repo is set to no-merge.",
+			"Leave branch feat/t1-title of the repo folder /folder/some/repo for the operator",
+			"run: sfy task complete t1",
+		}},
+		{"unreadable", unreadable, approvePushed, []string{"set to no-merge", "bad file"}},
+		{"branch", nil, approveExisting, []string{"existing branch chore/pr-branch", "sfy task complete t1"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -164,12 +199,10 @@ func TestTheApprovalNoteSaysToIntegrateOrToLeaveTheBranch(t *testing.T) {
 			if c.cfg != nil {
 				v.e.SetRepoConfig(c.cfg)
 			}
-			v.firstReview(t)
-			mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
-			mustOK(t, v.run("worker-t1", "t1", "report pushed", "Pushed."))
+
+			c.approve(t, v)
 
 			notes := v.inbox(t, "lead")
-
 			if len(notes) != 1 {
 				t.Fatalf("notes = %v", notes)
 			}
@@ -177,6 +210,9 @@ func TestTheApprovalNoteSaysToIntegrateOrToLeaveTheBranch(t *testing.T) {
 				if !strings.Contains(notes[0].Body, want) {
 					t.Errorf("the note lacks %q:\n%s", want, notes[0].Body)
 				}
+			}
+			if strings.Contains(notes[0].Body, "sfy task integrate") {
+				t.Errorf("the note names sfy task integrate:\n%s", notes[0].Body)
 			}
 		})
 	}

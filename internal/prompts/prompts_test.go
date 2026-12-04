@@ -323,15 +323,34 @@ func TestDefaultPromptsNeedNeitherGhNorPullRequests(t *testing.T) {
 	}
 }
 
-func TestLeadPromptIntegratesWithTheSfyCommandAndHonorsNoMerge(t *testing.T) {
+func TestLeadPromptHonorsNoMerge(t *testing.T) {
 	text, err := prompts.For("lead", []string{t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"sfy task integrate <id>", "Never merge, rebase or push by hand", "no-merge", ".sfy.toml", "tell the operator its name"} {
+	for _, want := range []string{"Never merge, rebase or push by hand", "no-merge", ".sfy.toml", "tell the operator its name"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("lead prompt lacks %q", want)
 		}
+	}
+}
+
+func TestLeadPromptIntegratesInAClonedCopyWithPlainGit(t *testing.T) {
+	text, err := prompts.For("lead", []string{t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, found := strings.Cut(text, "## Integrate an approved task\n")
+	if !found {
+		t.Fatal("lead prompt has no section on integration")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+
+	if !strings.Contains(section, "`git clone --quiet --no-hardlinks <repo folder> <copy>`") {
+		t.Errorf("the section does not clone the repo folder:\n%s", section)
+	}
+	if strings.Contains(section, "sfy task integrate") {
+		t.Errorf("the section names sfy task integrate:\n%s", section)
 	}
 }
 

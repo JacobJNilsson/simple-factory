@@ -922,15 +922,20 @@ func (e *Engine) approve(t task.Task, at process.Position, pushed bool) error {
 	return e.endApproved(t)
 }
 
-// approveNote returns the note that tells the lead how to integrate an approved task.
+// approveNote returns the note that tells the lead to integrate an approved task as its prompt says, or to leave it for the operator.
 func (e *Engine) approveNote(t task.Task, pushed bool) string {
 	note := fmt.Sprintf("Task %s is approved. It has no repo. Check its result, then run: sfy task complete %s", t.ID, t.ID)
 	if t.Repo != "" {
+		branch, folder := e.w.BranchOf(t), e.w.RepoFolder(t.Repo)
 		where := "The repo has no remote, so the branch exists only locally."
+		note = fmt.Sprintf("Task %s is approved. Branch %s exists only in the repo folder %s of %s. Integrate the branch as your prompt says, then run: sfy task complete %s", t.ID, branch, folder, t.Repo, t.ID)
 		if pushed {
 			where = "The repo has a remote, and the worker pushed the branch."
+			note = fmt.Sprintf("Task %s is approved. The worker pushed branch %s to the remote of %s. The repo folder is %s. Integrate the branch as your prompt says, then run: sfy task complete %s", t.ID, branch, t.Repo, folder, t.ID)
+			if t.Pushed != "" {
+				note += "\n\nThe worker reported: " + t.Pushed
+			}
 		}
-		note = fmt.Sprintf("Task %s is approved. %s Integrate branch %s of the repo folder %s with: sfy task integrate %s", t.ID, where, e.w.BranchOf(t), e.w.RepoFolder(t.Repo), t.ID)
 		// A repo whose config cannot be read counts as no-merge, because the safe side is to leave the merge to the operator.
 		if t.Existing != "" {
 			note = fmt.Sprintf("Task %s is approved. The worker pushed the work to the existing branch %s, so there is nothing to integrate. Tell the operator, then run: sfy task complete %s", t.ID, t.Existing, t.ID)
@@ -938,7 +943,7 @@ func (e *Engine) approveNote(t task.Task, pushed bool) string {
 				note = fmt.Sprintf("Task %s is approved, but its worker did not push. Branch %s is not updated. Tell the operator.", t.ID, t.Existing)
 			}
 		} else if cfg, err := e.configFor(t); err != nil || cfg.NoMerge {
-			note = fmt.Sprintf("Task %s is approved. %s The repo is set to no-merge, so do not integrate it. Leave branch %s of the repo folder %s for the operator to merge by hand, and tell the operator in the chat. When the operator has merged it, run: sfy task complete %s", t.ID, where, e.w.BranchOf(t), e.w.RepoFolder(t.Repo), t.ID)
+			note = fmt.Sprintf("Task %s is approved. %s The repo is set to no-merge. Leave branch %s of the repo folder %s for the operator to merge by hand, and tell the operator in the chat. When the operator has merged it, run: sfy task complete %s", t.ID, where, branch, folder, t.ID)
 			if err != nil {
 				note += fmt.Sprintf("\n\nThe repo config could not be read: %v", err)
 			}

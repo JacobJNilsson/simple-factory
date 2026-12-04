@@ -101,7 +101,7 @@ func TestTheTaskIsApprovedOnlyAfterTheWorkerReportsThePush(t *testing.T) {
 		t.Fatalf("got %+v", tk)
 	}
 	got := v.inbox(t, "lead")
-	if len(got) != 1 || !strings.Contains(got[0].Body, "task integrate t1") {
+	if len(got) != 1 || !strings.Contains(got[0].Body, "sfy task complete t1") {
 		t.Fatalf("the leadgot %v", got)
 	}
 	if !slices.Contains(v.l.stopped, "worker-t1") {
@@ -218,7 +218,7 @@ func TestAPassedFirstReviewTellsTheWorkerToPushAndApprovesAfterTheReport(t *test
 	if tk := v.state(t, "t1"); tk.State != task.Approved || tk.Pushing {
 		t.Fatalf("got %+v", tk)
 	}
-	if got := v.inbox(t, "lead"); len(got) != 1 || !strings.Contains(got[0].Body, "task integrate t1") || !strings.Contains(got[0].Body, "worker pushed") {
+	if got := v.inbox(t, "lead"); len(got) != 1 || !strings.Contains(got[0].Body, "sfy task complete t1") || !strings.Contains(got[0].Body, "worker pushed") {
 		t.Fatalf("the leadgot %v", got)
 	}
 }
@@ -248,7 +248,7 @@ func TestAPassedReviewOnARepoWithNoRemoteApprovesWithoutAPush(t *testing.T) {
 		t.Fatalf("got %+v", tk)
 	}
 	got := v.inbox(t, "lead")
-	if len(got) != 1 || !strings.Contains(got[0].Body, "no remote") || !strings.Contains(got[0].Body, "task integrate t1") {
+	if len(got) != 1 || !strings.Contains(got[0].Body, "exists only in the repo folder") || !strings.Contains(got[0].Body, "sfy task complete t1") {
 		t.Fatalf("the leadgot %v", got)
 	}
 	if !slices.Contains(v.l.stopped, "worker-t1") {
