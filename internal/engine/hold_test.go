@@ -72,8 +72,7 @@ func TestThePushWorkerStartsWithTheSpecOfTheFirstWorker(t *testing.T) {
 	mustOK(t, v.run("lead", "", "task push", "", "t1"))
 
 	last := v.l.started[len(v.l.started)-1]
-	// Only the push worker may push, so the push command is the one field that differs from the prompts.
-	first.Prompt, last.Prompt, last.PushCommand = "", "", ""
+	first.Prompt, last.Prompt = "", ""
 	if !reflect.DeepEqual(first, last) {
 		t.Fatalf("first worker %+v, push worker %+v", first, last)
 	}

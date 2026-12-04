@@ -374,10 +374,6 @@ func (a adapter) sandboxFor(s *settings, spec engine.SessionSpec, excluded []str
 	}
 	// The sandbox blocks the sfy socket, so the sfy commands run outside it. The allow rules keep the excluded calls narrow.
 	s.Sandbox.ExcludedCommands = append(sfyRules(spec.Kind), excluded...)
-	if push := workerPush(spec); push != "" {
-		// A push fails inside the macOS sandbox, so the push runs outside it. Any other git -c command has no allow rule, so the settings deny it.
-		s.Sandbox.ExcludedCommands = append(s.Sandbox.ExcludedCommands, push, "git -c *")
-	}
 	s.Permissions.DefaultMode = "acceptEdits"
 	s.Permissions.Allow = append(s.Permissions.Allow, "WebFetch(domain:*)")
 	return nil
@@ -452,18 +448,7 @@ func (a adapter) allow(spec engine.SessionSpec) []string {
 		// The rule names one file, so a session reads its own task and no other. Bash can read it already, so no sandbox list changes.
 		rules = append(rules, "Read("+rulePath(spec.TaskFile)+")")
 	}
-	if push := workerPush(spec); push != "" {
-		rules = append(rules, "Bash("+push+")")
-	}
 	return rules
-}
-
-// workerPush returns the push command of a worker session, or empty for every other session.
-func workerPush(spec engine.SessionSpec) string {
-	if spec.Kind != "worker" {
-		return ""
-	}
-	return spec.PushCommand
 }
 
 // sfyRules lists the sfy commands that a worker or a reviewer may run, as command patterns.

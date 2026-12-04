@@ -477,66 +477,8 @@ func pushReviewers() map[string]engine.SessionSpec {
 	editReviewer.Agent = "checker"
 	unsandboxedReviewer := reviewerSpec()
 	unsandboxedReviewer.Unsandboxed = true
-	// The adapter reads PushCommand only for a worker, so a reviewer that gets one by mistake keeps both deny rules.
-	reviewerWithPush := reviewerSpec()
-	reviewerWithPush.PushCommand = pushCommand
 	return map[string]engine.SessionSpec{
 		"reviewer": reviewerSpec(), "reviewer with edit": editReviewer, "unsandboxed reviewer": unsandboxedReviewer,
-		"reviewer with a push command": reviewerWithPush,
-	}
-}
-
-// pushCommand is a short form of the push command that sfy gave a worker at the push step before workers pushed with plain git push.
-const pushCommand = "git -c core.hooksPath=/dev/null push --no-verify -- https://example.com/r.git refs/heads/sfy/t1:refs/heads/sfy/t1"
-
-// TestAWorkerWithAPushCommandMayRunIt checks that the allow rule and the sandbox exclusion name the one command.
-func TestAWorkerWithAPushCommandMayRunIt(t *testing.T) {
-	cases := map[string]struct {
-		unsandboxed bool
-		excluded    []string
-	}{
-		"sandboxed worker":   {false, []string{"sfy report *", "sfy inbox", "sfy push", pushCommand, "git -c *"}},
-		"unsandboxed worker": {true, nil},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			p, home := setupSandbox(t)
-			spec := worker()
-			spec.PushCommand, spec.Unsandboxed = pushCommand, c.unsandboxed
-			command(t, p, spec)
-
-			s := readSettings(t, home, spec.Name)
-
-			if !slices.Contains(s.Permissions.Allow, "Bash("+pushCommand+")") {
-				t.Errorf("allow rules %q lack the push command", s.Permissions.Allow)
-			}
-			var excluded []string
-			if s.Sandbox != nil {
-				excluded = s.Sandbox.ExcludedCommands
-			}
-			if !slices.Equal(excluded, c.excluded) {
-				t.Errorf("excludedCommands = %q, want %q", excluded, c.excluded)
-			}
-		})
-	}
-}
-
-func TestAReviewerWithAPushCommandGetsNoPushRule(t *testing.T) {
-	p, home := setupSandbox(t)
-	spec := reviewerSpec()
-	spec.PushCommand = pushCommand
-	command(t, p, spec)
-
-	s := readSettings(t, home, spec.Name)
-
-	for _, r := range s.Permissions.Allow {
-		if strings.Contains(r, pushCommand) {
-			t.Errorf("allow rule %s", r)
-		}
-	}
-	want := []string{"sfy verdict *", "sfy report blocked *", "sfy inbox"}
-	if got := s.Sandbox.ExcludedCommands; !slices.Equal(got, want) {
-		t.Errorf("excludedCommands = %q, want %q", got, want)
 	}
 }
 

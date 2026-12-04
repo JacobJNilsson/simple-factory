@@ -91,8 +91,8 @@ func TestEveryFailAfterThePushResumesTheWorkerWithNoPush(t *testing.T) {
 				t.Fatalf("task is %s, want %s", tk.State, tt.state)
 			}
 			last := v.l.started[len(v.l.started)-1]
-			if last.Name != "worker-t1" || !last.Resume || last.PushCommand != "" || !strings.Contains(last.ResumePrompt, "t1") {
-				t.Fatalf("last start %s with resume %t, push command %q and prompt %q, want a resume of worker-t1 with the fail note and no push command", last.Name, last.Resume, last.PushCommand, last.ResumePrompt)
+			if last.Name != "worker-t1" || !last.Resume || !strings.Contains(last.ResumePrompt, "t1") {
+				t.Fatalf("last start %s with resume %t and prompt %q, want a resume of worker-t1 with the fail note", last.Name, last.Resume, last.ResumePrompt)
 			}
 		})
 	}
@@ -112,9 +112,8 @@ func TestAFailAfterThePushThatEscalatesResumesWithNoPush(t *testing.T) {
 	if tk := v.state(t, "t1"); tk.State != task.Escalated || tk.Pushing {
 		t.Fatalf("got %s with pushing %t, want escalated with no push", tk.State, tk.Pushing)
 	}
-	// The worker's session held the push rule since the pass, so the fail resumes it without the rule.
-	if last := v.l.started[len(v.l.started)-1]; last.Name != "worker-t1" || !last.Resume || last.PushCommand != "" {
-		t.Fatalf("last start %s with resume %t and push command %q, want a resume of worker-t1 with no push command", last.Name, last.Resume, last.PushCommand)
+	if last := v.l.started[len(v.l.started)-1]; last.Name != "worker-t1" || !last.Resume {
+		t.Fatalf("last start %s with resume %t, want a resume of worker-t1", last.Name, last.Resume)
 	}
 
 	mustOK(t, v.run("", "", "task resume", "", "t1"))
