@@ -55,7 +55,7 @@ func TestTaskPushReleasesTheHoldAndStartsAWorkerThatMayPush(t *testing.T) {
 		t.Fatalf("got %+v", tk)
 	}
 	last := v.l.started[len(v.l.started)-1]
-	if last.Name != "worker-t1" || !strings.Contains(last.Prompt, pushNow) || last.PushCommand != fakePushCommand || strings.Contains(last.Prompt, "holds the push") {
+	if last.Name != "worker-t1" || !strings.Contains(last.Prompt, pushNow) || strings.Contains(last.Prompt, "holds the push") {
 		t.Fatalf("started %+v", last)
 	}
 	mustOK(t, v.run("worker-t1", "t1", "report pushed", "Pushed."))

@@ -92,9 +92,6 @@ type Workspaces interface {
 	// Push pushes the task branch to the recorded push URL with a lease on the task's Lease, and returns the pushed sha.
 	// It returns a *workspace.NoPushURLError without a record, and a *safegit.GitFileError for a git link of another repo.
 	Push(task.Task) (sha string, err error)
-	// PushCommand returns the one shell command that a worker may run to push the task branch to the recorded push URL.
-	// It fails without a record, for a URL with a password, for a git link of another repo, and for a word that a permission rule cannot hold.
-	PushCommand(task.Task) (string, error)
 	// PushedSHA returns the sha of the task branch at the recorded push URL, or "" when it lacks the branch, and the sha of the local task branch.
 	PushedSHA(task.Task) (remote, local string, err error)
 	// HasRemote reports whether the task's repo has a remote to push to. A repo that exists only locally has none.
@@ -279,7 +276,6 @@ func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg conf
 		l: l, cfg: cfg, proc: e.proc, logf: e.logf,
 		taskFile:    func(id string) (string, error) { return e.st.TaskFile(id) },
 		branchOf:    func(t task.Task) string { return e.w.BranchOf(t) },
-		pushCommand: func(t task.Task) (string, error) { return e.w.PushCommand(t) },
 		repoFolder:  func(repo string) string { return e.w.RepoFolder(repo) },
 		forgetNotes: func(name string) { e.notes.Forget(name) }, dropEnvToken: e.dropEnvToken, agents: map[string]*agentState{}, ended: map[string]bool{}, gone: map[string]bool{},
 	}

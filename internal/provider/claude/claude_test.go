@@ -451,36 +451,28 @@ func TestArgvAddsTheRepoPartOnlyForATaskWithARepo(t *testing.T) {
 	got := flagValue(t, command(t, p, plain), "--append-system-prompt")
 	gotRepo := flagValue(t, command(t, p, withRepo), "--append-system-prompt")
 
-	if strings.Contains(got, "sfy push") {
+	if strings.Contains(got, "git push origin") {
 		t.Error("a task with no repo gets push steps")
 	}
-	if !strings.Contains(gotRepo, "sfy push") {
+	if !strings.Contains(gotRepo, "git push origin") {
 		t.Error("a task with a repo lacks push steps")
 	}
 }
 
-func TestWorkerPromptNamesTheTaskBranchAndNoGitPushCommand(t *testing.T) {
+func TestWorkerPromptNamesTheTaskBranchInItsPush(t *testing.T) {
 	p, _ := setup(t, bin)
 	spec := worker()
 	spec.HasRepo, spec.Branch = true, "fix/refuse-packaging-writes"
 
 	prompt := flagValue(t, command(t, p, spec), "--append-system-prompt")
 
-	if !strings.Contains(prompt, "`fix/refuse-packaging-writes`") || strings.Contains(prompt, "<branch>") {
-		t.Errorf("the prompt does not name the branch:\n%s", prompt)
-	}
-	if strings.Contains(prompt, "git push -") || strings.Contains(prompt, "git push origin") {
-		t.Errorf("the prompt gives a git push command:\n%s", prompt)
+	if !strings.Contains(prompt, "`git push origin fix/refuse-packaging-writes`") || strings.Contains(prompt, "<branch>") {
+		t.Errorf("the prompt does not name the branch in its push:\n%s", prompt)
 	}
 }
 
-// pushAgents lists the worker and reviewer sessions whose settings must deny every git push.
-// The engine decides whether a task may push, so a held task or an existing branch gives the same session settings.
-func pushAgents() map[string]engine.SessionSpec {
-	unsandboxed := worker()
-	unsandboxed.Unsandboxed = true
-	custom := worker()
-	custom.Name, custom.Agent = "loader-t1", "loader"
+// pushReviewers lists the reviewer sessions whose settings must deny every git push.
+func pushReviewers() map[string]engine.SessionSpec {
 	editReviewer := reviewerSpec()
 	editReviewer.Agent = "checker"
 	unsandboxedReviewer := reviewerSpec()
@@ -489,19 +481,16 @@ func pushAgents() map[string]engine.SessionSpec {
 	reviewerWithPush := reviewerSpec()
 	reviewerWithPush.PushCommand = pushCommand
 	return map[string]engine.SessionSpec{
-		"sandboxed worker": worker(), "unsandboxed worker": unsandboxed, "custom push agent": custom,
 		"reviewer": reviewerSpec(), "reviewer with edit": editReviewer, "unsandboxed reviewer": unsandboxedReviewer,
 		"reviewer with a push command": reviewerWithPush,
 	}
 }
 
-// pushCommand is a short form of the push command that sfy gives a worker at the push step.
+// pushCommand is a short form of the push command that sfy gave a worker at the push step before workers pushed with plain git push.
 const pushCommand = "git -c core.hooksPath=/dev/null push --no-verify -- https://example.com/r.git refs/heads/sfy/t1:refs/heads/sfy/t1"
 
-// TestAWorkerWithAPushCommandMayRunOnlyThatPush checks that the allow rule names the one command.
-// The deny rules then cover every other push, including one with any git option but -c before push.
-func TestAWorkerWithAPushCommandMayRunOnlyThatPush(t *testing.T) {
-	deny := []string{"Bash(git push*)", "Bash(git -C* push*)", "Bash(git --* push*)", "Bash(git -p* push*)", "Bash(git -P* push*)"}
+// TestAWorkerWithAPushCommandMayRunIt checks that the allow rule and the sandbox exclusion name the one command.
+func TestAWorkerWithAPushCommandMayRunIt(t *testing.T) {
 	cases := map[string]struct {
 		unsandboxed bool
 		excluded    []string
@@ -520,14 +509,6 @@ func TestAWorkerWithAPushCommandMayRunOnlyThatPush(t *testing.T) {
 
 			if !slices.Contains(s.Permissions.Allow, "Bash("+pushCommand+")") {
 				t.Errorf("allow rules %q lack the push command", s.Permissions.Allow)
-			}
-			for _, want := range deny {
-				if !slices.Contains(s.Permissions.Deny, want) {
-					t.Errorf("deny rules %q lack %s", s.Permissions.Deny, want)
-				}
-			}
-			if slices.Contains(s.Permissions.Deny, "Bash(git -* push*)") {
-				t.Errorf("deny rules %q deny the push command", s.Permissions.Deny)
 			}
 			var excluded []string
 			if s.Sandbox != nil {
@@ -559,8 +540,32 @@ func TestAReviewerWithAPushCommandGetsNoPushRule(t *testing.T) {
 	}
 }
 
-func TestWorkersAndReviewersDenyEveryGitPush(t *testing.T) {
-	for name, spec := range pushAgents() {
+// TestAWorkerGetsNoGitPushRule checks that a worker's settings neither allow nor deny git push, because a worker pushes its own branch after a pass.
+func TestAWorkerGetsNoGitPushRule(t *testing.T) {
+	unsandboxed := worker()
+	unsandboxed.Unsandboxed = true
+	custom := worker()
+	custom.Name, custom.Agent = "loader-t1", "loader"
+	readOnly := worker()
+	readOnly.ReadOnly = true
+	for name, spec := range map[string]engine.SessionSpec{"sandboxed worker": worker(), "unsandboxed worker": unsandboxed, "custom push agent": custom, "read-only worker": readOnly} {
+		t.Run(name, func(t *testing.T) {
+			p, home := setupSandbox(t)
+			command(t, p, spec)
+
+			perms := readSettings(t, home, spec.Name).Permissions
+
+			for _, r := range slices.Concat(perms.Allow, perms.Deny) {
+				if strings.Contains(r, "git ") && strings.Contains(r, " push") {
+					t.Errorf("rule %s names git push", r)
+				}
+			}
+		})
+	}
+}
+
+func TestReviewersDenyEveryGitPush(t *testing.T) {
+	for name, spec := range pushReviewers() {
 		t.Run(name, func(t *testing.T) {
 			p, home := setupSandbox(t)
 			command(t, p, spec)
@@ -581,13 +586,13 @@ func TestWorkersAndReviewersDenyEveryGitPush(t *testing.T) {
 	}
 }
 
-func TestConfigPushRulesKeepTheDenyRules(t *testing.T) {
-	for name, spec := range pushAgents() {
+func TestConfigPushRulesKeepTheReviewerDenyRules(t *testing.T) {
+	for name, spec := range pushReviewers() {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			home := t.TempDir()
 			extra := config.SessionRule{Allow: []string{"Bash(git push *)"}, ExcludedCommands: []string{"git push *"}}
-			cfg := config.Config{SessionRules: map[string]config.SessionRule{"worker": extra, "reviewer": extra, "loader": extra, "checker": extra}}
+			cfg := config.Config{SessionRules: map[string]config.SessionRule{"reviewer": extra, "checker": extra}}
 			command(t, claude.New(cfg, home, bin, []string{home}), spec)
 
 			perms := readSettings(t, home, spec.Name).Permissions

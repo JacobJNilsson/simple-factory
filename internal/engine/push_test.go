@@ -38,7 +38,7 @@ func (v env) reviewing(t *testing.T) {
 }
 
 // pushNow starts the note that tells a worker to push.
-const pushNow = "Push now with exactly this command"
+const pushNow = "Push the task branch now with git push origin"
 
 // pushNotes returns the push notes that the worker of t1 got, as a message or as the first message of a start or a resume.
 func (v env) pushNotes(t *testing.T) []string {
@@ -197,21 +197,6 @@ func TestAPassedFirstReviewTellsTheWorkerToPushAndApprovesAfterTheReport(t *test
 	}
 	if got := v.inbox(t, "lead"); len(got) != 1 || !strings.Contains(got[0].Body, "task integrate t1") || !strings.Contains(got[0].Body, "worker pushed") {
 		t.Fatalf("the leadgot %v", got)
-	}
-}
-
-func TestAPassResumesTheWorkerWithThePushCommandThatItsNoteNames(t *testing.T) {
-	v := newEnv(t)
-	v.firstReview(t)
-
-	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Looks right."))
-
-	r := v.resumes()
-	if len(r) != 1 || r[0].Name != "worker-t1" || r[0].PushCommand != fakePushCommand {
-		t.Fatalf("resumes %+v, want the worker with the push command", r)
-	}
-	if want := pushNow + ", as a command of its own: " + fakePushCommand + " Then"; !strings.Contains(r[0].ResumePrompt, want) {
-		t.Errorf("resume prompt %q lacks %q", r[0].ResumePrompt, want)
 	}
 }
 

@@ -310,12 +310,12 @@ hold
 
 The value `hold` is the only one. Any other value is a task file error. Other tasks of the same repo push as usual.
 
-- A held task's worker cannot push. `sfy push` refuses until the release, and the settings of every worker deny `git push`. The hold does not rely on the prompt.
+- A held task runs no session, so no agent can push it. A worker in a build round of a held task gets no deny rule for `git push`. Only its prompt stops an early push, as for any worker.
 - When the review passes, the task moves to the state `held`. sfy ends the sessions, keeps the workspace, and tells the lead the branch name, the repo folder, and that the push waits for you.
 - Tell the lead to push. It runs `sfy task release <id>`, or its old name `sfy task push <id>`, and sfy starts a worker that pushes the branch. The task then moves to `approved`, and integrate or no-merge works as usual.
 - `sfy task feedback <id> <text>` on a held task keeps the hold. Feedback after the release also restores it.
 - A repo with no remote has nothing to push, so the hold changes nothing there.
-- The hold works with a `## Branch` section too. The released worker then pushes to the existing branch with its lease.
+- The hold works with a `## Branch` section too. The released worker then pushes to the existing branch with `git push origin <branch>`. Git refuses the push when the remote branch moved.
 
 ## Session rules
 
@@ -329,7 +329,7 @@ allow = ["Bash(<tool> pr create *)"]
 excluded_commands = ["<tool> *"]
 ```
 
-The worker instructions go in `prompts/worker-repo.d/pr.md`. They tell the worker to open the pull request after `sfy push`. The lead instructions go in `prompts/lead.d/pr.md`. They tell it to merge the pull request instead of running `sfy task integrate`. Replace `<tool>` with the command that talks to your hosting service. The lead's settings deny `gh pr merge`, so the tool must be another command, or you merge the pull request yourself.
+The worker instructions go in `prompts/worker-repo.d/pr.md`. They tell the worker to open the pull request after the push that sfy asks for. The lead instructions go in `prompts/lead.d/pr.md`. They tell it to merge the pull request instead of running `sfy task integrate`. Replace `<tool>` with the command that talks to your hosting service. The lead's settings deny `gh pr merge`, so the tool must be another command, or you merge the pull request yourself.
 
 ## Note delivery
 
