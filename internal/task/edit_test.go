@@ -56,7 +56,7 @@ type taskFields struct {
 	Type          string
 	Protected     []string
 	After         []string
-	Hold          bool
+	Push          task.Push
 	Existing      string
 	Model         string
 	ReviewerModel string
@@ -102,7 +102,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 	}
 	edited := task.Task{
 		ID: "e-ID", Title: "e-Title", Description: "e-Description", Goal: "e-Goal", Repo: "e-Repo",
-		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, After: []string{"e-After"}, Hold: true,
+		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, After: []string{"e-After"}, Push: task.PushHold,
 		Existing: "e-Existing", Model: "e-Model", ReviewerModel: "e-RModel", List: "e-List", Extra: "e-Extra", State: "e-State", Before: "e-Before", Round: 9,
 		Archived: false, Source: "e-Source", SourceID: "e-SourceID", Progress: "e-Progress", Note: "e-Note", Pushed: "e-Pushed", Blocked: task.Block{Agent: "e-Agent"}, SlotWait: time.Unix(600, 0), Gone: "e-Gone", Reason: "e-Reason", Pending: []string{"e-Pending"},
 		Reopened: false, Pushing: false, Released: false, Branch: "e-Branch", Lease: "e-Lease", PushURL: "e-PushURL", Dir: "e-Dir", Updated: time.Unix(2000, 0),
@@ -111,7 +111,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 	// File fields come from edited, and every other field comes from stored.
 	want := task.Task{
 		ID: "s-ID", Title: "e-Title", Description: "e-Description", Goal: "e-Goal", Repo: "e-Repo",
-		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, After: []string{"e-After"}, Hold: true,
+		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, After: []string{"e-After"}, Push: task.PushHold,
 		Existing: "e-Existing", Model: "e-Model", ReviewerModel: "e-RModel", List: "e-List", Extra: "e-Extra", State: "s-State", Before: "s-Before", Round: 3,
 		Archived: true, Source: "s-Source", SourceID: "s-SourceID", Progress: "s-Progress", Note: "s-Note", Pushed: "s-Pushed", Blocked: task.Block{Agent: "s-Agent"}, SlotWait: time.Unix(500, 0), Gone: "s-Gone", Reason: "s-Reason", Pending: []string{"s-Pending"},
 		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", PushURL: "s-PushURL", Dir: "s-Dir", Updated: time.Unix(1000, 0),

@@ -11,9 +11,9 @@ import (
 const existingFile = "# Rebase\n\n## Description\n\nRebase it.\n\n## Goal\n\nRebased.\n\n## Repo\n\nsome/repo\n\n## Branch\n\nchore/pr-branch\n"
 
 // seedExisting stores a queued task that works on an existing remote branch.
-func (v env) seedExisting(t *testing.T, hold bool) {
+func (v env) seedExisting(t *testing.T, push task.Push) {
 	t.Helper()
-	tk := task.Task{ID: "t1", Title: "Rebase", Description: "Do it.", Goal: "Done.", Repo: "some/repo", Existing: "chore/pr-branch", Hold: hold, State: task.Queued, Source: "lead"}
+	tk := task.Task{ID: "t1", Title: "Rebase", Description: "Do it.", Goal: "Done.", Repo: "some/repo", Existing: "chore/pr-branch", Push: push, State: task.Queued, Source: "lead"}
 	if err := v.st.Create(tk); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestTaskNewRefusesABranchWithoutARepo(t *testing.T) {
 func TestTheWorkerOfAnExistingBranchStartsOnThatBranchWithTheRemoteSha(t *testing.T) {
 	v := newEnv(t)
 	v.ws.remoteSHA = "23da1c9"
-	v.seedExisting(t, false)
+	v.seedExisting(t, "")
 
 	v.tick(t)
 
@@ -65,7 +65,7 @@ func TestTheWorkerOfAnExistingBranchStartsOnThatBranchWithTheRemoteSha(t *testin
 func TestAWorkerThatCannotCheckOutTheBranchFailsToStart(t *testing.T) {
 	v := newEnv(t)
 	v.ws.remoteErr = errors.New("the remote has no such branch")
-	v.seedExisting(t, false)
+	v.seedExisting(t, "")
 
 	if err := v.e.Tick(); err == nil || len(v.l.started) != 0 {
 		t.Fatalf("err = %v, started %d", err, len(v.l.started))
@@ -77,7 +77,7 @@ func TestAnEscalatedStartKeepsTheBranchLeaseAndPushURLThatPrepareReturned(t *tes
 	v.ws.remoteSHA = "23da1c9"
 	v.ws.createErr = errors.New("disk full")
 	v.ws.origin = "/srv/git/project.git"
-	v.seedExisting(t, false)
+	v.seedExisting(t, "")
 
 	for range 3 {
 		_ = v.e.Tick()
@@ -90,7 +90,7 @@ func TestAnEscalatedStartKeepsTheBranchLeaseAndPushURLThatPrepareReturned(t *tes
 
 func TestEditCannotChangeTheBranchOnceTheTaskHasAWorkspace(t *testing.T) {
 	v := newEnv(t)
-	v.seedExisting(t, false)
+	v.seedExisting(t, "")
 	v.tick(t)
 
 	a := v.run("lead", "", "task edit", strings.Replace(existingFile, "chore/pr-branch", "chore/other", 1), "t1")
@@ -100,7 +100,7 @@ func TestEditCannotChangeTheBranchOnceTheTaskHasAWorkspace(t *testing.T) {
 
 func TestEditChecksANewBranchBeforeTheTaskHasAWorkspace(t *testing.T) {
 	v := newEnv(t)
-	v.seedExisting(t, false)
+	v.seedExisting(t, "")
 	v.ws.remoteErr = errors.New("the remote has no such branch")
 
 	a := v.run("lead", "", "task edit", strings.Replace(existingFile, "chore/pr-branch", "chore/other", 1), "t1")
@@ -111,7 +111,7 @@ func TestEditChecksANewBranchBeforeTheTaskHasAWorkspace(t *testing.T) {
 func TestAPassedReviewOfAnExistingBranchTellsTheWorkerToRunSfyPush(t *testing.T) {
 	v := newEnv(t)
 	v.ws.remoteSHA = "23da1c9"
-	v.seedExisting(t, false)
+	v.seedExisting(t, "")
 	v.tick(t)
 	mustOK(t, v.run("worker-t1", "t1", "report done", "Rebased."))
 
@@ -125,7 +125,7 @@ func TestAPassedReviewOfAnExistingBranchTellsTheWorkerToRunSfyPush(t *testing.T)
 func TestPushedToAnExistingBranchTellsLeadToCompleteAndKeepsThePushedLease(t *testing.T) {
 	v := newEnv(t)
 	v.ws.origin = recordedURL
-	v.seedExisting(t, false)
+	v.seedExisting(t, "")
 	v.tick(t)
 	mustOK(t, v.run("worker-t1", "t1", "report done", "Rebased."))
 	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
@@ -144,7 +144,7 @@ func TestPushedToAnExistingBranchTellsLeadToCompleteAndKeepsThePushedLease(t *te
 
 func TestIntegrateRefusesATaskOnAnExistingBranchAndPointsToComplete(t *testing.T) {
 	v := newEnv(t)
-	v.seedExisting(t, false)
+	v.seedExisting(t, "")
 	v.tick(t)
 	mustOK(t, v.run("worker-t1", "t1", "report done", "Rebased."))
 	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
@@ -162,7 +162,7 @@ func TestIntegrateRefusesATaskOnAnExistingBranchAndPointsToComplete(t *testing.T
 func TestAHeldTaskOnAnExistingBranchWaitsAndThenAsksForSfyPush(t *testing.T) {
 	v := newEnv(t)
 	v.ws.remoteSHA = "23da1c9"
-	v.seedExisting(t, true)
+	v.seedExisting(t, task.PushHold)
 	v.tick(t)
 	mustOK(t, v.run("worker-t1", "t1", "report done", "Rebased."))
 	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))

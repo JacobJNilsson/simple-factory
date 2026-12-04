@@ -21,7 +21,7 @@ func TestOnlyTheWorkerAtThePushStepGetsAPushCommand(t *testing.T) {
 	}{
 		{"at the push step", func(*testing.T, env, *task.Task) {}, fakePushCommand},
 		{"a build round", func(_ *testing.T, _ env, tk *task.Task) { tk.Pushing = false }, ""},
-		{"a held task", func(_ *testing.T, _ env, tk *task.Task) { tk.Hold = true }, ""},
+		{"a held task", func(_ *testing.T, _ env, tk *task.Task) { tk.Push = task.PushHold }, ""},
 		{"a push agent without push = true", func(t *testing.T, v env, _ *task.Task) {
 			v.setProcess(t, "[agents.worker.permissions]\npush = false\n")
 		}, ""},

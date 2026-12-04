@@ -51,14 +51,10 @@ func TestParseReadsOptionalSections(t *testing.T) {
 func TestParseReadsThePushSection(t *testing.T) {
 	base := "# A\n\n## Description\n\nd\n\n## Goal\n\ng\n"
 	got, err := task.Parse(base + "\n## Push\n\nHold\n")
-	if err != nil || !got.Hold {
+	if err != nil || got.Push != task.PushHold {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	back, err := task.Parse(got.Markdown())
-	if err != nil || !back.Hold {
-		t.Fatalf("round trip gave %+v, %v", back, err)
-	}
-	if none, err := task.Parse(base); err != nil || none.Hold {
+	if none, err := task.Parse(base); err != nil || none.Push != "" {
 		t.Fatalf("got %+v, %v", none, err)
 	}
 	if _, err := task.Parse(base + "\n## Push\n\nlater\n"); err == nil {
@@ -106,25 +102,49 @@ func TestParseReadsAfterAsCommaSpaceOrLineSeparatedIds(t *testing.T) {
 }
 
 func TestMarkdownRoundTripKeepsEveryField(t *testing.T) {
-	in := task.Task{
-		Title:       "Fix it",
-		Description: "Broken.\n\nSecond paragraph.",
-		Goal:        "Fixed.",
-		Repo:        "git@example.com:x/y.git",
-		Check:       "make check",
-		Protected:   []string{"a/b", "c.go"},
-		After:       []string{"t1", "t4"},
-		Existing:    "chore/drop-parts",
-		Extra:       "## Notes\n\nSome notes.\n\n## Links\n\n- one\n- two",
+	tests := []struct {
+		name string
+		in   task.Task
+	}{
+		{"every field without a push", task.Task{
+			Title:       "Fix it",
+			Description: "Broken.\n\nSecond paragraph.",
+			Goal:        "Fixed.",
+			Repo:        "git@example.com:x/y.git",
+			Check:       "make check",
+			Protected:   []string{"a/b", "c.go"},
+			After:       []string{"t1", "t4"},
+			Existing:    "chore/drop-parts",
+			Extra:       "## Notes\n\nSome notes.\n\n## Links\n\n- one\n- two",
+		}},
+		{"a held task", task.Task{Title: "Fix it", Description: "Broken.", Goal: "Fixed.", Push: task.PushHold}},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := task.Parse(tt.in.Markdown())
 
-	got, err := task.Parse(in.Markdown())
-
-	if err != nil {
-		t.Fatal(err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tt.in) {
+				t.Fatalf("got %+v, want %+v", got, tt.in)
+			}
+		})
 	}
-	if !reflect.DeepEqual(got, in) {
-		t.Fatalf("got %+v, want %+v", got, in)
+}
+
+func TestAsksPush(t *testing.T) {
+	tests := []struct {
+		push task.Push
+		want bool
+	}{
+		{"", true},
+		{task.PushHold, true},
+	}
+	for _, tt := range tests {
+		if got := (task.Task{Push: tt.push}).AsksPush(); got != tt.want {
+			t.Errorf("push %q: AsksPush is %v, want %v", tt.push, got, tt.want)
+		}
 	}
 }
 

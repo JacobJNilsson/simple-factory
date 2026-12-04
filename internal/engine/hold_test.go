@@ -11,7 +11,7 @@ import (
 // heldReview seeds a repo task with a push hold and runs its worker to a passed review.
 func (v env) heldReview(t *testing.T) {
 	t.Helper()
-	tk := task.Task{ID: "t1", Title: "Title", Description: "Do it.", Goal: "Done.", Repo: "some/repo", Hold: true, State: task.Queued, Source: "lead"}
+	tk := task.Task{ID: "t1", Title: "Title", Description: "Do it.", Goal: "Done.", Repo: "some/repo", Push: task.PushHold, State: task.Queued, Source: "lead"}
 	if err := v.st.Create(tk); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestFeedbackOnAHeldTaskKeepsTheHold(t *testing.T) {
 
 	v.feedback(t, fix)
 
-	if tk := v.state(t, "t1"); tk.State != task.Queued || !tk.Hold || tk.Released || !tk.Reopened {
+	if tk := v.state(t, "t1"); tk.State != task.Queued || tk.Push != task.PushHold || tk.Released || !tk.Reopened {
 		t.Fatalf("got %+v", tk)
 	}
 	v.tick(t)

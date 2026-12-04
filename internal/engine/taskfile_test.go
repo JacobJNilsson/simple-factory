@@ -29,7 +29,7 @@ func TestWorkerAndReviewerStartWithTheirTaskFile(t *testing.T) {
 func TestThePushWorkerStartsWithTheTaskFile(t *testing.T) {
 	v := newEnv(t)
 	v.ws.remoteSHA = "23da1c9"
-	v.seedExisting(t, true)
+	v.seedExisting(t, task.PushHold)
 	v.tick(t)
 	mustOK(t, v.run("worker-t1", "t1", "report done", "Rebased."))
 	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
