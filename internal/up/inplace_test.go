@@ -32,6 +32,7 @@ func inPlaceRig(t *testing.T, address string, whoamiErr error) (*rig, *execRecor
 	rec := &execRecorder{}
 	r.o.whoami = func() (string, error) { return address, whoamiErr }
 	r.o.exec = rec.exec
+	r.o.terminal = func() bool { return true }
 	return r, rec
 }
 
@@ -165,6 +166,25 @@ func TestUpFallsBackToStartWithoutWhoami(t *testing.T) {
 	}
 	if _, ok := readAddress(t, r.o); ok {
 		t.Error("an address was recorded")
+	}
+}
+
+func TestUpStartsTheLeadThroughTheSetWithoutATerminal(t *testing.T) {
+	r, rec := inPlaceRig(t, "other-factory-lead", nil)
+	r.o.terminal = func() bool { return false }
+	asked := 0
+	r.o.whoami = func() (string, error) { asked++; return "other-factory-lead", nil }
+	if err := run(r.o); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.argvs) != 0 || len(r.l.specs) != 1 {
+		t.Fatalf("execs %v, starts %v, want one start", rec.argvs, r.l.specs)
+	}
+	if _, ok := readAddress(t, r.o); ok {
+		t.Error("an address was recorded")
+	}
+	if asked != 0 {
+		t.Errorf("whoami ran %d times, want 0", asked)
 	}
 }
 
