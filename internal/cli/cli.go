@@ -14,8 +14,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
-	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
-	"github.com/JacobJNilsson/simple-factory/internal/provider/claude/hookcmd"
+	"github.com/JacobJNilsson/simple-factory/internal/provider/harness"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
 )
 
@@ -171,8 +170,14 @@ func Agent(env func(string) string) string {
 
 // caller returns the caller that the environment describes, with the secret token that proves its identity to the sfy process.
 func caller(env func(string) string) protocol.Caller {
-	c := identity.Folder{Home: config.Home(env)}.Resolve(identity.Claim{Agent: env("SFY_AGENT"), Token: env("SFY_TOKEN"), Session: claude.CurrentSession(env)})
+	c := identity.Folder{Home: config.Home(env)}.Resolve(identity.Claim{Agent: env("SFY_AGENT"), Token: env("SFY_TOKEN"), Session: agentCLI().Session(env)})
 	c.Task = env("SFY_TASK")
+	return c
+}
+
+// agentCLI returns the client of the default harness. The harness tests prove that its lookup succeeds.
+func agentCLI() harness.Client {
+	c, _ := harness.Lookup(harness.Default)
 	return c
 }
 
@@ -309,14 +314,14 @@ func Run(args []string, env func(string) string, stdin io.Reader, stdout, stderr
 
 // runHook runs "sfy hook" with the words after it. A worker or a reviewer runs only the forms that its own settings hold.
 func runHook(args []string, env func(string) string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	if Restricted(env) && !hookcmd.Own(args) {
+	if Restricted(env) && !agentCLI().OwnHook(args) {
 		return exitFailed, ErrRestricted
 	}
 	sender := func(home string, req protocol.Request, reply func(string) string) int {
 		return sendTo(home, req, env, stdout, stderr, reply)
 	}
-	code, err := hookcmd.Run(args, env, stdin, stdout, stderr, func() protocol.Caller { return caller(env) }, sender)
-	var ue *hookcmd.UsageError
+	code, err := agentCLI().RunHook(args, env, stdin, stdout, stderr, func() protocol.Caller { return caller(env) }, sender)
+	var ue *harness.UsageError
 	if errors.As(err, &ue) {
 		return code, &usageError{ue.Msg}
 	}

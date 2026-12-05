@@ -600,7 +600,7 @@ A use of sfy extends it at these points, without changes to the core:
 - **Task files.** A task file may carry extra sections. sfy passes the whole file to the worker and the reviewer.
 - **Programs.** A program sends a message or a task to the lead with a file in the drop folder, as the section Dropped messages describes. A program that runs the CLI with no token acts as the operator.
 - **Process.** The `agents`, `lists` and `start` keys change the task process, as the section The task process describes.
-- **Providers.** A new provider is a new adapter that implements the Go interface. The launcher keeps one adapter for each session harness, and a new session harness adds one entry to that map.
+- **Providers.** A new provider is a new adapter that implements the Go interface. The launcher keeps one adapter for each session harness, and a new session harness adds one entry to that map. A provider whose CLI runs `sfy hook` also adds one entry to the harness lookup that the command line uses.
 - **Multiplexers.** A new multiplexer is a new template set in `config.toml`.
 - **Configuration.** `config.toml` in any layer sets the models, the limits, the allow list and the sandbox paths.
 - **Isolation.** A VM or a container for each task can replace the sandbox and its two path lists.
