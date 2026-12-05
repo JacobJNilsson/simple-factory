@@ -80,7 +80,8 @@ var tmuxSet = Templates{
 	Alive: "tmux has-session -t ={name}",
 	Stop:  "tmux kill-session -t ={name}",
 	// The pane id selects the pane that runs the command, and the session name works as {name} in the other templates.
-	Whoami:  `tmux display-message -p -t "$TMUX_PANE" '#{session_name}'`,
+	// Outside tmux it prints nothing, because an empty -t makes tmux pick its most recent session, which may belong to another factory.
+	Whoami:  `[ -z "$TMUX_PANE" ] || tmux display-message -p -t "$TMUX_PANE" '#{session_name}'`,
 	Escape:  "tmux send-keys -t ={name}: Escape",
 	Capture: "tmux capture-pane -p -t ={name}:",
 }

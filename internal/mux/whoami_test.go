@@ -67,3 +67,12 @@ func TestTmuxSetHasAWhoamiTemplate(t *testing.T) {
 		t.Fatal("the tmux set needs a whoami template")
 	}
 }
+
+func TestTmuxWhoamiPrintsNothingOutsideTmux(t *testing.T) {
+	t.Setenv("TMUX_PANE", "")
+	set, _ := Builtin("tmux")
+	got, err := whoamiRunner(set.Whoami).Whoami()
+	if err != nil || got != "" {
+		t.Fatalf("got %q, %v, want an empty address", got, err)
+	}
+}

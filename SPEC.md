@@ -583,7 +583,7 @@ A template set lives under `[multiplexers.<name>]` in `config.toml`. Each templa
 | `show_lead` | no | Makes the lead's session `{name}` visible to the operator. sfy runs it after the lead starts, in place of `show`. On an in-place start, sfy runs it after it records the address and before it replaces its own process. An empty `show` with a `show_lead` hides workers and reviewers. |
 | `escape` | no | Presses the Escape key in session `{name}`, and no other key. `sfy unstick` and `sfy lead interrupt` run it. Without it, both commands fail. |
 | `capture` | no | Prints the text that session `{name}` shows. sfy runs it while a lead starts through `start`, to show why a lead did not start. The tmux set runs `tmux capture-pane -p -t ={name}:`. Without it, the start works the same and its failure has no terminal text. |
-| `whoami` | no | Prints the address of the terminal that it runs in on one line. The address must work as `{name}` in the other templates. sfy runs it in the operator's terminal, so the terminal tool's own variables are set. |
+| `whoami` | no | Prints the address of the terminal that it runs in on one line. The address must work as `{name}` in the other templates. sfy runs it in the operator's terminal, so the terminal tool's own variables are set. The tmux set has one. It prints nothing outside tmux. |
 
 A recorded address replaces `{name}` for the lead only. The `sfy up` row in the command table describes it.
 
