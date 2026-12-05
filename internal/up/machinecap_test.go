@@ -30,6 +30,7 @@ func (heldLauncher) Alive(string) (bool, error)  { return true, nil }
 func (heldLauncher) Stop(string) error           { return nil }
 func (heldLauncher) Notify(string, string) error { return nil }
 func (heldLauncher) Escape(string) error         { return nil }
+func (heldLauncher) RefusedCommand(string) bool  { return false }
 
 func TestTwoFactoriesStartOneTaskUnderAMachineCapOfOne(t *testing.T) {
 	home := shortHome(t)

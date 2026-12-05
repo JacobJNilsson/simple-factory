@@ -102,6 +102,8 @@ func (l *fakeLauncher) TrustWarning(dir string) string {
 	return l.warning
 }
 
+func (l *fakeLauncher) RefusedCommand(string) bool { return false }
+
 func (l *fakeLauncher) Start(s engine.SessionSpec) error {
 	_, err := l.StartLead(s)
 	return err

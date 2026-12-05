@@ -328,6 +328,11 @@ func (l launcher) logf(format string, args ...any) {
 // TrustWarning asks the provider whether it would stop at a trust prompt for dir.
 func (l launcher) TrustWarning(dir string) string { return l.adapters[l.fallback].TrustWarning(dir) }
 
+// RefusedCommand asks the lead's provider whether the slash command name ends or replaces its conversation.
+func (l launcher) RefusedCommand(name string) bool {
+	return l.adapters[l.fallback].RefusedCommand(name)
+}
+
 // unknownError reports a multiplexer name with no config set and no built-in set.
 type unknownError struct{ Name string }
 
