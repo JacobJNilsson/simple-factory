@@ -68,8 +68,13 @@ func removeStaleNote(home, name string) error {
 
 // Stuck reports whether the note file of a session holds text that no hook will drain.
 func (a adapter) Stuck(name string) bool {
+	return !Ready(a.home, name) && a.Pending(name)
+}
+
+// Pending reports whether the note file of a session holds text that no drain took yet.
+func (a adapter) Pending(name string) bool {
 	path, ok := NotePath(a.home, name)
-	if !ok || Ready(a.home, name) {
+	if !ok {
 		return false
 	}
 	for _, p := range []string{path, path + ".taken", path + ".taken.new"} {

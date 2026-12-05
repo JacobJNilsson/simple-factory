@@ -35,6 +35,8 @@ type Channel interface {
 	Deliver(name, text, messageID string) (delivered bool, err error)
 	// Stuck reports whether delivered text waits for a session that cannot take it.
 	Stuck(name string) bool
+	// Pending reports whether delivered text still waits for the session's hook to take it.
+	Pending(name string) bool
 	// Drain takes the stuck text that is no stored message and returns it.
 	Drain(name string) (string, error)
 }
@@ -81,6 +83,8 @@ type session struct {
 	lastNote time.Time
 	// hookedAt is when sfy queued unread messages in the note file for the session's hook. It is zero when no hook is due.
 	hookedAt time.Time
+	// inboxRead is true when sfy inbox read messages while hookedAt was set, until the tick logs that the unread list emptied.
+	inboxRead bool
 	// notedID is the id of the newest unread message that the last note covered.
 	notedID string
 	// skipLogged is true after the log named this session as not alive, until it lives again.
@@ -335,9 +339,9 @@ func (d *Delivery) tickOne(name string) error {
 	}
 	if len(unread) == 0 {
 		if !s.hookedAt.IsZero() {
-			d.logf("messages taken by the hook of %s", name)
-			// The hook woke the agent, so a turn runs now.
-			s.hookedAt, s.waiting, s.hookSince = time.Time{}, false, false
+			d.logEmptied(name, s)
+			// The agent took its messages, so a turn runs now.
+			s.hookedAt, s.waiting, s.hookSince, s.inboxRead = time.Time{}, false, false, false
 		}
 		return errors.Join(errs...)
 	}
@@ -383,6 +387,9 @@ func (d *Delivery) Inbox(name string) (string, error) {
 	out := formatMessages(name, msgs)
 	if stuck != "" {
 		out += stuck + "\n"
+	}
+	if s := d.session(name); len(msgs) > 0 && !s.hookedAt.IsZero() {
+		s.inboxRead = true
 	}
 	return out, d.d.Mailbox.MarkRead(name, messageIDs(msgs))
 }
@@ -438,6 +445,18 @@ func (d *Delivery) noteMessages(name, why string) error {
 	s.waiting, s.hookSince = false, false
 	d.logf("note typed to %s: %s", name, why)
 	return d.d.Panes.Send(name, newMessageNote)
+}
+
+// logEmptied names what emptied the unread list of a session whose messages waited in the note file.
+func (d *Delivery) logEmptied(name string, s *session) {
+	switch {
+	case s.inboxRead:
+		d.logf("messages read by sfy inbox of %s", name)
+	case d.d.Channel != nil && !d.d.Channel.Pending(name):
+		d.logf("messages taken by the hook of %s", name)
+	default:
+		d.logf("unread list of %s emptied", name)
+	}
 }
 
 // deliverMessages hands each message to the channel and reports whether all of them went through.
