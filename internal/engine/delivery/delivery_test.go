@@ -71,6 +71,8 @@ func (f *fakeChannel) Deliver(name, text, messageID string) (bool, error) {
 
 func (f *fakeChannel) Stuck(string) bool { return f.stuck }
 
+func (f *fakeChannel) Pending(name string) bool { return len(f.pending[name]) > 0 }
+
 func (f *fakeChannel) Drain(string) (string, error) {
 	if f.drainErr != nil {
 		return "", f.drainErr
@@ -276,6 +278,42 @@ func TestAMessageThatTheHookTookIsLoggedAndNeverTyped(t *testing.T) {
 
 	if len(r.panes.sent) != 0 || !strings.Contains(r.log.String(), "messages taken by the hook of worker-t1") {
 		t.Fatalf("typed %q, log %q", r.panes.sent, r.log.String())
+	}
+}
+
+func TestTheLogSaysWhatEmptiedTheUnreadList(t *testing.T) {
+	tests := []struct {
+		name string
+		read func(r *rig)
+		want string
+	}{
+		{"the hook", func(r *rig) { r.ch.take(t, worker) }, "messages taken by the hook of worker-t1"},
+		{"sfy inbox", func(r *rig) {
+			if _, err := r.d.Inbox(worker); err != nil {
+				t.Fatal(err)
+			}
+		}, "messages read by sfy inbox of worker-t1"},
+		{"another reader", func(r *rig) {
+			if err := r.st.MarkRead(worker, []string{"000001"}); err != nil {
+				t.Fatal(err)
+			}
+		}, "unread list of worker-t1 emptied"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRig(t)
+			r.ch.canDeliver = true
+			r.d.Busy(worker)
+			r.message(worker, "Please rebase.")
+			tt.read(r)
+
+			r.tick(worker)
+
+			lines := strings.Split(strings.TrimSpace(r.log.String()), "\n")
+			if got := lines[len(lines)-1]; got != tt.want {
+				t.Fatalf("last log line %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

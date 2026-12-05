@@ -361,6 +361,27 @@ func TestTextForASessionWithHooksIsNotStuck(t *testing.T) {
 	}
 }
 
+func TestDeliveredTextIsPendingUntilTheHookDrainsIt(t *testing.T) {
+	p, home := setup(t, bin)
+	command(t, p, worker())
+	hooksRan(t, home)
+	path, _ := claude.NotePath(home, "worker-t1")
+	if err := claude.AppendNote(path, "m1", "From lead:\nhi"); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Pending("worker-t1") {
+		t.Fatal("the delivered text does not count as pending")
+	}
+
+	if _, err := claude.DrainNote(path); err != nil {
+		t.Fatal(err)
+	}
+
+	if p.Pending("worker-t1") {
+		t.Fatal("the text stayed pending after the drain")
+	}
+}
+
 func TestDeliverDeclinesASessionThatSfyDidNotSetUp(t *testing.T) {
 	p, home := setup(t, bin)
 

@@ -286,6 +286,7 @@ sfy runs every task through a process of agents, lists and branches. The rules a
 - The role prompts tell each agent that sfy delivers notes and messages as hook feedback, that they come from sfy and not from the operator, and that the agent acts on them as on a typed note.
 - `sfy inbox` prints the receiver's unread messages and marks them read. It also prints stuck note text, as described above.
 - While a message stays unread, sfy sends the note again every `resend_minutes`. The default is 5.
+- When the unread list of a session with queued messages empties, `sfy.log` names the cause. "messages taken by the hook of <name>" means the hook drained the note file. "messages read by sfy inbox of <name>" means `sfy inbox` read them. "unread list of <name> emptied" covers any other cause.
 - An escalation shows in `status.md`. If the multiplexer's set has a `notify` template, sfy also runs it for the lead's pane.
 
 ### Messages between factories

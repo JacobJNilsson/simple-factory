@@ -133,6 +133,7 @@ func (p *fakeProvider) Trust(dir string) error {
 
 // Deliver takes the text when deliverable is set, and fails with deliverErr when that is set.
 func (p *fakeProvider) Stuck(string) bool            { return false }
+func (p *fakeProvider) Pending(string) bool          { return false }
 func (p *fakeProvider) Drain(string) (string, error) { return "", nil }
 
 func (p *fakeProvider) Deliver(name, text, _ string) (bool, error) {

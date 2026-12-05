@@ -57,7 +57,8 @@ type fakeChannel struct {
 	drainErr error
 }
 
-func (f *fakeChannel) Stuck(string) bool { return f.stuck }
+func (f *fakeChannel) Stuck(string) bool   { return f.stuck }
+func (f *fakeChannel) Pending(string) bool { return false }
 func (f *fakeChannel) Drain(string) (string, error) {
 	if f.drainErr != nil {
 		return "", f.drainErr

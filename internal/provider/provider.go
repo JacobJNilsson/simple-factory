@@ -19,6 +19,8 @@ type Provider interface {
 	Deliver(name, text, messageID string) (delivered bool, err error)
 	// Stuck reports whether delivered text waits for a session that cannot take it.
 	Stuck(name string) bool
+	// Pending reports whether delivered text still waits for the session's hook to take it.
+	Pending(name string) bool
 	// Drain takes the stuck text that is no stored message and returns it.
 	Drain(name string) (string, error)
 	// Preflight checks that a session of the given kind can start, for example that the agent CLI and its sandbox exist.
