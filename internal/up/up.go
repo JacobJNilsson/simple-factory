@@ -134,6 +134,8 @@ type options struct {
 	// exec runs argv in the folder dir in place of the sfy process, as a started session runs in its folder.
 	// It returns only when it fails.
 	exec func(dir string, argv []string) error
+	// terminal reports whether sfy runs in a terminal. A nil terminal counts as none, so the lead never runs in place.
+	terminal func() bool
 	// session returns the id of the agent session that runs the command, or an empty string.
 	session func() string
 	// spawn starts a detached process and returns at once. Only headless mode uses it.
@@ -169,7 +171,7 @@ func leadGone(home string) func() (bool, error) {
 }
 
 // run starts what is missing: notes.md, the sfy process and the lead.
-// A lead that is missing runs in this terminal when the set can name it.
+// A lead that is missing runs in this terminal when sfy has a terminal and the set can name it.
 // When the lead already runs, run shows it again. When run also started the sfy process, the lead gets the note that sfy restarted.
 func run(o options) error {
 	started, leadAlive, err := o.ensure(true)
@@ -309,12 +311,13 @@ func (o options) printLeadPane(err error) {
 }
 
 // startInPlace turns this terminal into the lead. It reports false when it did not, so the caller starts the lead through the set.
-// It does not when the set has no whoami template, when whoami fails or prints nothing, or when the replacement fails.
+// It does not when sfy has no terminal, when the set has no whoami template, when whoami fails or prints nothing, or when the replacement fails.
+// Without a terminal it never runs whoami, because whoami could then name another terminal.
 // A failed whoami goes to warn. The address and the process record are written before the replacement, and removed when it fails.
 // After it records the address, startInPlace runs show_lead. A failure of show_lead goes to warn and does not stop the start.
 // A real replacement never returns. A test replacement returns nil, and startInPlace then reports true.
 func (o options) startInPlace(spec engine.SessionSpec, started []string) (bool, error) {
-	if o.whoami == nil || o.exec == nil {
+	if o.whoami == nil || o.exec == nil || o.terminal == nil || !o.terminal() {
 		return false, nil
 	}
 	address, err := o.whoami()

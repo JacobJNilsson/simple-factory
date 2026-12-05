@@ -33,6 +33,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/taskcheck"
 	"github.com/JacobJNilsson/simple-factory/internal/workspace"
+	"golang.org/x/term"
 )
 
 const (
@@ -67,6 +68,11 @@ type parts struct {
 	move func() error
 	// agentPrefix is agent_prefix with the user's home folder filled in. Its zero value adds nothing.
 	agentPrefix agentprefix.Prefix
+}
+
+// stdioIsTerminal reports whether both stdin and stdout of sfy are a terminal.
+func stdioIsTerminal() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
 // execInPlace changes into dir and replaces the sfy process with argv. It returns only when one of the two fails.
@@ -531,7 +537,7 @@ func newOptions(environ []string, env func(string) string, stdout, stderr io.Wri
 	return options{
 		home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg, bin: p.bin, environ: environ,
 		loginPath: func(ctx context.Context) ([]string, error) { return loginpath.Entries(ctx, environ) },
-		mux:       p.mux, launcher: p.launcher, move: p.move, warn: stderr, spawn: spawnDetached, brew: runBrew, whoami: p.whoami, exec: execInPlace,
+		mux:       p.mux, launcher: p.launcher, move: p.move, warn: stderr, spawn: spawnDetached, brew: runBrew, whoami: p.whoami, exec: execInPlace, terminal: stdioIsTerminal,
 		session: func() string { return claude.CurrentSession(env) },
 		answers: func() bool { return server.Ping(sock, probeTimeout) == nil },
 		call:    func(req protocol.Request) (protocol.Answer, error) { return server.Call(sock, req) },
