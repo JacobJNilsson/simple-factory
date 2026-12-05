@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,6 +108,8 @@ type fakeProvider struct {
 	trusted  []string
 	trustErr error
 	onTrust  func()
+	// refused lists the slash commands that RefusedCommand refuses.
+	refused []string
 	// lead scripts when the start hook of the lead runs.
 	lead *leadScript
 }
@@ -117,6 +120,8 @@ func (p *fakeProvider) Ready(name string) bool {
 
 func (p *fakeProvider) Preflight(string) error     { return p.preflight }
 func (p *fakeProvider) TrustWarning(string) string { return "" }
+
+func (p *fakeProvider) RefusedCommand(name string) bool { return slices.Contains(p.refused, name) }
 
 func (p *fakeProvider) Trust(dir string) error {
 	p.trusted = append(p.trusted, dir)

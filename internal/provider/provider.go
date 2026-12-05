@@ -29,4 +29,6 @@ type Provider interface {
 	TrustWarning(dir string) string
 	// Trust marks dir as trusted in the agent CLI, so a session there shows no trust dialog.
 	Trust(dir string) error
+	// RefusedCommand reports whether the slash command name, in lower case with its slash, ends or replaces the conversation that sfy tracks.
+	RefusedCommand(name string) bool
 }

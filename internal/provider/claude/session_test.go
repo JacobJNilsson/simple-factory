@@ -2,6 +2,24 @@ package claude
 
 import "testing"
 
+func TestRefusedCommandNamesTheCommandsThatEndTheConversation(t *testing.T) {
+	cases := map[string]bool{
+		"/clear":  true,
+		"/reset":  true,
+		"/new":    true,
+		"/exit":   true,
+		"/quit":   true,
+		"/logout": true,
+		"/effort": false,
+		"/model":  false,
+	}
+	for name, want := range cases {
+		if got := (adapter{}).RefusedCommand(name); got != want {
+			t.Errorf("%s got %v, want %v", name, got, want)
+		}
+	}
+}
+
 func TestHookSessionReadsTheSessionIDOfTheInput(t *testing.T) {
 	cases := map[string]string{
 		`{"session_id":"s-1","hook_event_name":"Stop"}`: "s-1",
