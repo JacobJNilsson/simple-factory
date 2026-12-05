@@ -20,6 +20,9 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 )
 
+// EnvPrefixes lists the prefixes of the variables that Claude Code reads, which the sfy process passes on to its sessions.
+var EnvPrefixes = []string{"ANTHROPIC_", "CLAUDE_"}
+
 type adapter struct {
 	cfg    config.Config
 	home   string

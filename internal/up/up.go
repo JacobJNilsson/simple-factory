@@ -21,6 +21,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
 )
 
@@ -458,7 +459,8 @@ func envValue(environ []string, key string) string {
 }
 
 // serveEnv picks the entries of environ that the sfy process may see, and sets SFY_HOME.
-// It passes the identity, locale, ssh and token variables, every ANTHROPIC_, CLAUDE_, LC_ and XDG_ variable, and the proxy variables.
+// It passes the identity, locale, ssh, token and proxy variables.
+// It also passes every variable with a prefix of the agent CLI, and every LC_ and XDG_ variable.
 func serveEnv(environ []string, home string) []string {
 	out := []string{"SFY_HOME=" + home}
 	for _, entry := range environ {
@@ -480,7 +482,7 @@ func passes(key string) bool {
 	case "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY":
 		return true
 	}
-	for _, prefix := range []string{"ANTHROPIC_", "CLAUDE_", "LC_", "XDG_"} {
+	for _, prefix := range append(slices.Clone(claude.EnvPrefixes), "LC_", "XDG_") {
 		if strings.HasPrefix(key, prefix) {
 			return true
 		}
