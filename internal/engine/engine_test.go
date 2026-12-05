@@ -144,12 +144,6 @@ type fakeWorkspaces struct {
 	// remoteErr makes RemoteBranch fail. remoteSHA is the sha it returns, "sha1" when empty.
 	remoteErr error
 	remoteSHA string
-	// clones holds the clone paths that RemoveClones keeps, by task id.
-	clones map[string][]string
-	// clonesErr makes RemoveClones fail.
-	clonesErr error
-	// clonesAsked lists the tasks that RemoveClones ran for.
-	clonesAsked []string
 	// confirmErr makes ConfirmRemote fail. confirmSHA is the sha it returns, which is "" for a remote without the branch.
 	confirmErr error
 	confirmSHA string
@@ -158,14 +152,6 @@ type fakeWorkspaces struct {
 	// gitFolder is the git folder that GitFolder returns. gitFolderErr makes it fail.
 	gitFolder    string
 	gitFolderErr error
-}
-
-func (f *fakeWorkspaces) RemoveClones(t task.Task) ([]string, error) {
-	f.clonesAsked = append(f.clonesAsked, t.ID)
-	if f.clonesErr != nil {
-		return nil, f.clonesErr
-	}
-	return f.clones[t.ID], nil
 }
 
 func (f *fakeWorkspaces) RemoteBranch(task.Task) (string, error) {
@@ -1663,33 +1649,9 @@ func TestCancelTellsLeadThatTheWorkspaceHoldsWork(t *testing.T) {
 	}
 }
 
-func TestPassNamesTheClonesThatSfyKept(t *testing.T) {
-	v := newEnv(t)
-	v.ws.dirty = map[string]bool{"t1": true}
-	v.ws.clones = map[string][]string{"t1": {"/work/t1/a", "/work/t1/b"}}
-	v.seed(t, task.Review, 1)
-
-	v.pass(t)
-
-	want := "Task t1 is done, but its workspace /work/t1 still holds work, so sfy kept it. sfy kept these clones, because they may hold work: /work/t1/a, /work/t1/b."
-	if !slices.Contains(leadNotes(t, v), want) {
-		t.Fatalf("the lead got no %q", want)
-	}
-}
-
-func TestCleanupOfATaskWithARepoLooksForNoClones(t *testing.T) {
-	v := newEnv(t)
-	v.seedRepo(t, task.Done, 1)
-
-	v.tick(t)
-
-	if len(v.ws.clonesAsked) != 0 || !slices.Equal(v.ws.removed, []string{"t1"}) {
-		t.Fatalf("clones asked for %v, removed %v", v.ws.clonesAsked, v.ws.removed)
-	}
-}
-
-func TestPassKeepsAPlainFolderThatHoldsAFile(t *testing.T) {
-	v := newEnv(t)
+// withRealWorkspace gives v an engine on a real workspace and a no-repo task t1 in review, and returns its workspace folder.
+func withRealWorkspace(t *testing.T, v *env) string {
+	t.Helper()
 	ws := workspace.New(t.TempDir())
 	v.e = engine.New(v.st, v.l, v.ch, ws, config.Config{ReviewRounds: 3, MaxWorkers: 2}, v.clock)
 	tk := task.Task{ID: "t1", Title: "Title", Description: "Do it.", Goal: "Done.", State: task.Review, Round: 1, Source: "lead"}
@@ -1697,11 +1659,16 @@ func TestPassKeepsAPlainFolderThatHoldsAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := p.Dir
-	tk.Dir = dir
+	tk.Dir = p.Dir
 	if err := v.st.Create(tk); err != nil {
 		t.Fatal(err)
 	}
+	return p.Dir
+}
+
+func TestPassKeepsAPlainFolderThatHoldsAFile(t *testing.T) {
+	v := newEnv(t)
+	dir := withRealWorkspace(t, &v)
 	answer := filepath.Join(dir, "answer.md")
 	if err := os.WriteFile(answer, []byte("42"), 0o600); err != nil {
 		t.Fatal(err)
@@ -1711,6 +1678,25 @@ func TestPassKeepsAPlainFolderThatHoldsAFile(t *testing.T) {
 
 	if _, err := os.Stat(answer); err != nil {
 		t.Fatalf("the deliverable is gone: %v", err)
+	}
+}
+
+func TestPassKeepsANoRepoWorkspaceWithAClone(t *testing.T) {
+	v := newEnv(t)
+	dir := withRealWorkspace(t, &v)
+	clone := filepath.Join(dir, "repo", ".git")
+	if err := os.MkdirAll(clone, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	v.pass(t)
+
+	if _, err := os.Stat(clone); err != nil {
+		t.Fatalf("the clone is gone: %v", err)
+	}
+	want := "Task t1 is done, but its workspace " + dir + " still holds work, so sfy kept it."
+	if notes := leadNotes(t, v); !slices.Contains(notes, want) {
+		t.Fatalf("the lead got %q, want %q", notes, want)
 	}
 }
 

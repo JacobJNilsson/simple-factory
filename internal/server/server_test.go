@@ -48,13 +48,12 @@ type workspaces struct{}
 func (workspaces) Prepare(t task.Task) (task.Prepared, error) {
 	return task.Prepared{Dir: "/work/" + t.ID, Branch: t.Branch}, nil
 }
-func (workspaces) BranchOf(t task.Task) string              { return t.Branch }
-func (workspaces) Remove(task.Task) error                   { return nil }
-func (workspaces) HoldsWork(task.Task) (bool, error)        { return false, nil }
-func (workspaces) RemoveClones(task.Task) ([]string, error) { return nil, nil }
-func (workspaces) RepoFolder(repo string) string            { return repo }
-func (workspaces) GitFolder(task.Task) (string, error)      { return "", nil }
-func (workspaces) RemoteBranch(task.Task) (string, error)   { return "abc123", nil }
+func (workspaces) BranchOf(t task.Task) string            { return t.Branch }
+func (workspaces) Remove(task.Task) error                 { return nil }
+func (workspaces) HoldsWork(task.Task) (bool, error)      { return false, nil }
+func (workspaces) RepoFolder(repo string) string          { return repo }
+func (workspaces) GitFolder(task.Task) (string, error)    { return "", nil }
+func (workspaces) RemoteBranch(task.Task) (string, error) { return "abc123", nil }
 func (workspaces) ConfirmRemote(task.Task, string) (string, error) {
 	return "abc123", nil
 }
