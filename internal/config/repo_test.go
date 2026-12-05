@@ -174,7 +174,7 @@ func TestTheSfyFolderOfALocalRepoSetsTheSettings(t *testing.T) {
 
 	got, err := config.ForRepo(config.Config{}, home, "", repo)
 
-	if want := (config.Config{NoMerge: true, DraftPR: true}); err != nil || got.NoMerge != want.NoMerge || got.DraftPR != want.DraftPR {
+	if err != nil || !got.NoMerge || got.DraftPR == nil || !*got.DraftPR {
 		t.Fatalf("got %+v, err = %v", got, err)
 	}
 }
@@ -186,7 +186,7 @@ func TestTheSfyFolderOfAURLCloneSetsTheSettings(t *testing.T) {
 
 	got, err := config.ForRepo(config.Config{}, home, "", clone)
 
-	if err != nil || !got.DraftPR {
+	if err != nil || got.DraftPR == nil || !*got.DraftPR {
 		t.Fatalf("DraftPR = %v, err = %v", got.DraftPR, err)
 	}
 }
@@ -201,7 +201,7 @@ func TestThePrecedenceRunsFromTheSfyFolderToTheGlobalConfigKeyByKey(t *testing.T
 	got, err := config.ForRepo(config.Config{MaxWorkers: 4}, home, "", repo)
 
 	// no_merge comes from .sfy/config.toml, draft_pr from the parent .sfy.toml, max_workers from the base config.
-	if err != nil || !got.NoMerge || !got.DraftPR || got.MaxWorkers != 4 {
+	if err != nil || !got.NoMerge || got.DraftPR == nil || !*got.DraftPR || got.MaxWorkers != 4 {
 		t.Fatalf("got %+v, err = %v", got, err)
 	}
 }

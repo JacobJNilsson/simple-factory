@@ -140,7 +140,7 @@ func TestForRepoOfARepoOutsideTheHomeFolderReadsItsOwnOverrideOnly(t *testing.T)
 
 	got, err := config.ForRepo(config.Config{}, home, work, repo)
 
-	if err != nil || got.NoMerge || !got.DraftPR {
+	if err != nil || got.NoMerge || got.DraftPR == nil || !*got.DraftPR {
 		t.Fatalf("NoMerge = %v, DraftPR = %v, err = %v, want only the repo's own override", got.NoMerge, got.DraftPR, err)
 	}
 }
