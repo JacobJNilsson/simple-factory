@@ -152,10 +152,14 @@ func (d *Delivery) Forget(name string) { delete(d.sessions, name) }
 
 // Message tells a session about a message that the caller stored for it. why goes to the log.
 // A session that is gone or held gets nothing and no error, because the message waits in its inbox.
+// A lead that is gone still gets the message in its note file, as queueForLeadNotAlive says.
 func (d *Delivery) Message(name, why string) error {
 	if d.d.Holds(name) {
 		d.logf("no note for %s: sfy holds its new-message notes", name)
 		return nil
+	}
+	if name == lead && d.d.Gone(name) {
+		return d.queueForLeadNotAlive(d.session(name))
 	}
 	return d.ignoreGone(name, d.noteOrQueue(name, why))
 }
@@ -345,17 +349,17 @@ func (d *Delivery) tickOne(name string) error {
 		}
 		return errors.Join(errs...)
 	}
-	if !down && !s.hookedAt.IsZero() {
-		// A busy session reads its notes between tool calls or at the turn end, however long the turn runs.
-		if s.waiting && d.d.Now().Sub(s.hookedAt) >= d.d.Grace {
-			errs = append(errs, d.typeAfterHook(name, s))
+	if down {
+		// A lead with nothing queued gets its messages at once. Later the resend wait applies.
+		if s.hookedAt.IsZero() || d.d.Now().Sub(s.lastNote) >= d.d.Resend {
+			errs = append(errs, d.queueForLeadNotAlive(s))
 		}
 		return errors.Join(errs...)
 	}
-	if down {
-		if !s.skipLogged {
-			d.logf("note skipped for %s: its session is not alive", name)
-			s.skipLogged = true
+	if !s.hookedAt.IsZero() {
+		// A busy session reads its notes between tool calls or at the turn end, however long the turn runs.
+		if s.waiting && d.d.Now().Sub(s.hookedAt) >= d.d.Grace {
+			errs = append(errs, d.typeAfterHook(name, s))
 		}
 		return errors.Join(errs...)
 	}
@@ -445,6 +449,32 @@ func (d *Delivery) noteMessages(name, why string) error {
 	s.waiting, s.hookSince = false, false
 	d.logf("note typed to %s: %s", name, why)
 	return d.d.Panes.Send(name, newMessageNote)
+}
+
+// queueForLeadNotAlive puts the unread messages of a lead that sfy counts as not alive in its note file, and types nothing.
+// sfy's record may point at another session while the lead runs, and then the lead's hook still takes the messages.
+func (d *Delivery) queueForLeadNotAlive(s *session) error {
+	unread, err := d.d.Mailbox.Unread(lead)
+	if err != nil || len(unread) == 0 {
+		return err
+	}
+	if !d.deliverMessages(lead, unread) {
+		if !s.skipLogged {
+			d.logf("note skipped for %s: its session is not alive", lead)
+			s.skipLogged = true
+		}
+		return nil
+	}
+	now := d.d.Now()
+	s.lastNote = now
+	if s.hookedAt.IsZero() {
+		s.hookedAt = now
+	}
+	if newest := newestID(unread); newest > s.notedID {
+		s.notedID = newest
+		d.logf("messages queued in the note file of %s: lead not alive", lead)
+	}
+	return nil
 }
 
 // logEmptied names what emptied the unread list of a session whose messages waited in the note file.

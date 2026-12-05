@@ -62,6 +62,10 @@ func (f *fakeChannel) Deliver(name, text, messageID string) (bool, error) {
 	if !f.canDeliver {
 		return false, nil
 	}
+	// The note file never holds a message twice.
+	if messageID != "" && slices.Contains(f.pending[name], messageID) {
+		return true, nil
+	}
 	f.delivered = append(f.delivered, name+": "+text)
 	if messageID != "" {
 		f.pending[name] = append(f.pending[name], messageID)
@@ -670,6 +674,34 @@ func TestTickDoesNotResendToLeadWhenItsSessionIsGone(t *testing.T) {
 	r.tick("lead")
 
 	r.wantNothingTyped()
+}
+
+// sfy's record of the lead may point at another session while the lead runs, so its messages still go to the note file.
+func TestAMessageToALeadThatIsNotAliveGoesToItsHookWithNoKeysTyped(t *testing.T) {
+	r := newRig(t)
+	r.ch.canDeliver = true
+	r.turnEnded("lead")
+	r.panes.dead = map[string]bool{"lead": true}
+
+	r.message("lead", "one")
+	r.advance(5 * time.Minute)
+	r.tick("lead")
+	r.message("lead", "two")
+
+	if want := []string{"000001", "000002"}; !slices.Equal(r.ch.pending["lead"], want) {
+		t.Fatalf("queued %q, want %q", r.ch.pending["lead"], want)
+	}
+	if n := strings.Count(r.log.String(), "messages queued in the note file of lead: lead not alive"); n != 2 {
+		t.Fatalf("log %q", r.log.String())
+	}
+
+	r.ch.take(t, "lead")
+	r.tick("lead")
+
+	r.wantNothingTyped()
+	if len(r.unread("lead")) != 0 || !strings.Contains(r.log.String(), "messages taken by the hook of lead") {
+		t.Fatalf("log %q", r.log.String())
+	}
 }
 
 func TestANoteToAGoneSessionDeliversNothingAndLeavesTheMessageUnread(t *testing.T) {
