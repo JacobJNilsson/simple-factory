@@ -41,6 +41,8 @@ type fakeLauncher struct {
 	// escaped lists the sessions where Escape pressed the key, and escapeErr makes Escape fail.
 	escaped   []string
 	escapeErr error
+	// refused lists the slash commands that RefusedCommand refuses.
+	refused []string
 }
 
 // fakeChannel is the provider's channel for notes.
@@ -125,6 +127,8 @@ func (f *fakeLauncher) Escape(name string) error {
 	f.escaped = append(f.escaped, name)
 	return nil
 }
+
+func (f *fakeLauncher) RefusedCommand(name string) bool { return slices.Contains(f.refused, name) }
 
 type fakeWorkspaces struct {
 	removed     []string
@@ -262,7 +266,7 @@ func newEnv(t *testing.T) env {
 	t.Helper()
 	home := t.TempDir()
 	st := store.Files(home)
-	l, ch, ws := &fakeLauncher{}, &fakeChannel{}, &fakeWorkspaces{}
+	l, ch, ws := &fakeLauncher{refused: []string{"/clear", "/exit"}}, &fakeChannel{}, &fakeWorkspaces{}
 	cfg := config.Config{ReviewRounds: 3, MaxWorkers: 2, ResendMinutes: 5, NoteFallbackAfter: 4 * time.Second, Models: config.Models{Worker: "work-model", Reviewer: "rev-model"}}
 	clock := &fakeClock{now: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)}
 	return env{home, st, l, ch, ws, clock, engine.New(st, l, ch, ws, cfg, clock)}

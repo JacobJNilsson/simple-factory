@@ -63,6 +63,8 @@ type Launcher interface {
 	Notify(name, text string) error
 	// Escape presses the Escape key in the session of name.
 	Escape(name string) error
+	// RefusedCommand reports whether the lead's agent CLI ends or replaces its conversation on the slash command name.
+	RefusedCommand(name string) bool
 }
 
 // Registration tells whether an agent session registered itself as the lead, which sfy did not start.

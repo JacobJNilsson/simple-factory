@@ -3,7 +3,6 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -14,10 +13,6 @@ import (
 // cancelCommands is the argument of sfy lead command that drops the held commands.
 const cancelCommands = "--cancel"
 
-// deniedCommands lists the slash commands that end or replace the lead's conversation, which sfy tracks by its id.
-// /reset and /new are other names of /clear.
-var deniedCommands = []string{"/clear", "/reset", "/new", "/exit", "/quit", "/logout"}
-
 // leadCommand types the operator's slash command into the lead when it waits, and holds it otherwise.
 // The argument --cancel drops the held commands instead.
 func (e *Engine) leadCommand(req protocol.Request) (string, error) {
@@ -25,7 +20,7 @@ func (e *Engine) leadCommand(req protocol.Request) (string, error) {
 	if line == cancelCommands {
 		return fmt.Sprintf("Dropped %d held commands.", e.notes.CancelCommands(protocol.Lead)), nil
 	}
-	if err := checkLeadCommand(line); err != nil {
+	if err := checkLeadCommand(line, e.l.RefusedCommand); err != nil {
 		return "", err
 	}
 	outcome, err := e.notes.Command(protocol.Lead, line)
@@ -55,13 +50,13 @@ func (e *Engine) leadInterrupt(protocol.Request) (string, error) {
 	return "Pressed Escape in the lead.", nil
 }
 
-// checkLeadCommand fails unless line is one line of text that starts with "/" and names no denied command.
-func checkLeadCommand(line string) error {
+// checkLeadCommand fails unless line is one line of text that starts with "/" and names no command that refused reports.
+func checkLeadCommand(line string, refused func(name string) bool) error {
 	if !strings.HasPrefix(line, "/") || strings.ContainsFunc(line, unicode.IsControl) {
 		return errors.New("sfy lead command needs one line of text that starts with /, such as /effort high")
 	}
 	name := strings.ToLower(strings.Fields(line)[0])
-	if slices.Contains(deniedCommands, name) {
+	if refused(name) {
 		return fmt.Errorf("sfy lead command refuses %s, because it ends or replaces the conversation that sfy tracks", name)
 	}
 	return nil

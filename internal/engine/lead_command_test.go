@@ -36,9 +36,11 @@ func TestLeadCommandHoldsTheTextUntilTheTurnOfTheLeadEnds(t *testing.T) {
 	}
 }
 
+// The fake launcher refuses /clear and /exit, so the engine must type /reset, which only the Claude Code adapter refuses.
 func TestLeadCommandRefusesTextThatIsNotOneAllowedSlashCommand(t *testing.T) {
 	cases := []struct {
-		text    string
+		text string
+		// mention is a part of the error, or empty when sfy types the text.
 		mention string
 	}{
 		{"", "starts with /"},
@@ -47,17 +49,23 @@ func TestLeadCommandRefusesTextThatIsNotOneAllowedSlashCommand(t *testing.T) {
 		{"/model \x1b[A", "starts with /"},
 		{"/clear", "refuses /clear"},
 		{"/CLEAR now", "refuses /clear"},
-		{"/reset", "refuses /reset"},
-		{"/new", "refuses /new"},
 		{"/exit", "refuses /exit"},
-		{"/quit", "refuses /quit"},
-		{"/logout", "refuses /logout"},
+		{"/reset", ""},
 	}
 	for _, c := range cases {
 		v := newEnv(t)
 		mustOK(t, v.run("lead", "", "hook idle", ""))
 
-		mustFail(t, v.run("", "", "lead command", c.text), c.mention)
+		a := v.run("", "", "lead command", c.text)
+
+		if c.mention == "" {
+			mustOK(t, a)
+			if want := []string{"lead: " + c.text}; !slices.Equal(v.l.sent, want) {
+				t.Errorf("%q: typed %q, want %q", c.text, v.l.sent, want)
+			}
+			continue
+		}
+		mustFail(t, a, c.mention)
 		if len(v.l.sent) != 0 {
 			t.Errorf("%q: typed %q", c.text, v.l.sent)
 		}

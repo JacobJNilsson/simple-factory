@@ -25,6 +25,15 @@ func TestStartPicksTheAdapterOfTheHarness(t *testing.T) {
 	}
 }
 
+func TestRefusedCommandAsksTheLeadAdapter(t *testing.T) {
+	lead, other := &fakeProvider{refused: []string{"/clear"}}, &fakeProvider{refused: []string{"/stop"}}
+	l := WithAdapters(&fakeMux{}, map[string]provider.Provider{"claude": lead, "other": other}, "claude", time.Hour, agentprefix.Prefix{}, nil)
+
+	if !l.RefusedCommand("/clear") || l.RefusedCommand("/stop") {
+		t.Fatalf("/clear refused %v, /stop refused %v", l.RefusedCommand("/clear"), l.RefusedCommand("/stop"))
+	}
+}
+
 func TestStartRefusesAHarnessWithNoAdapter(t *testing.T) {
 	m := &fakeMux{}
 	err := New(m, &fakeProvider{}, nil).Start(engine.SessionSpec{Name: "worker-t1", Kind: "worker", Harness: "other"})
