@@ -280,14 +280,20 @@ Worker and reviewer files set `"promptSuggestionEnabled": false` by default, whi
 Per-repo keys come from `.sfy/` folders.
 
 - `<repo folder>/.sfy/config.toml` holds the settings of one repo. You can keep `.sfy/` out of git with `core.excludesFile`, or commit it. sfy reads it only from the repo folder, never from a task's worktree or branch, so a worker cannot change its own settings.
-- A `.sfy/config.toml` in a parent folder of the repo covers every repo below it. sfy stops before the first folder on the walk of the factory's working folder. The `.sfy/` of a folder on the walk is a layer of the factory instead, as the section Override a factory from a folder describes, and its `no_merge` and `draft_pr` reach every repo of the factory.
+- A `.sfy/config.toml` in a parent folder of the repo covers every repo below it. sfy stops before the first folder on the walk of the factory's working folder. The `.sfy/` of a folder on the walk is a layer of the factory instead, as the section Override a factory from a folder describes, and its `no_merge` reaches every repo of the factory.
 - The old `.sfy.toml` file still works in the repo folder and in a parent folder up to `$HOME`. `sfy config` lists each one on the walk and warns until you move it to `.sfy/config.toml` in the same folder.
 
 For a task whose repo is a URL, the repo folder is the clone in `repos/` of the factory folder. A committed `.sfy/` arrives with each fetch of the default branch. You can also put an untracked one there by hand.
 
 Key by key, the first file that sets a key wins. The order is the `.sfy/config.toml` files from the nearest up, then each `.sfy.toml` from the nearest up, then the factory's layers. A file that does not parse counts as an error, and the repo then counts as no-merge. So does a per-repo `.sfy/` folder that you do not own or that others can write, and the error names the folder. sfy fails there instead of skipping the folder, because a skipped `no_merge = true` would let the lead merge. SPEC.md describes the lookup in full.
 
-The keys are `no_merge` and `draft_pr`. With `draft_pr = true`, the note that asks the worker to push also says that any PR must be a draft, with `gh pr create --draft`. sfy opens no PR itself. The default is `false`.
+The key is `no_merge`.
+
+The `draft_pr` key is retired. sfy accepts the key, ignores it, and writes a warning to `sfy.log` when a task reaches its push note. A later release refuses it. Add the draft rule to a prompt in `prompts/worker-repo.d/` instead, for example in `prompts/worker-repo.d/draft.md`:
+
+```markdown
+Any PR you open must be a draft.
+```
 
 With `no_merge = true`, the approval note tells the lead to leave the branch for you, and `sfy task integrate` refuses. You merge it by hand, then the lead runs `sfy task complete`. One file covers every work repo below its folder:
 

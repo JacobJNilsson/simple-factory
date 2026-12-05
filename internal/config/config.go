@@ -50,8 +50,9 @@ type Config struct {
 	// NoMerge stops the lead from integrating approved branches. The operator merges them by hand.
 	// A .sfy.toml file sets it for one repo or for the repos below one folder.
 	NoMerge bool `toml:"no_merge"`
-	// DraftPR makes the push note tell the worker to open any PR as a draft. sfy opens no PR itself.
-	DraftPR bool `toml:"draft_pr"`
+	// DraftPR holds the retired draft_pr key, which sfy reads only to warn about it. It is nil when no file sets the key.
+	// A later release removes it, so that the key fails the load like any unknown key.
+	DraftPR *bool `toml:"draft_pr"`
 	// Headless runs the sfy process detached, with its log in sfy.log and no terminal window.
 	Headless bool `toml:"headless"`
 	// DenyRead and AllowWrite are the sandbox paths for workers and reviewers. An empty list stays empty.

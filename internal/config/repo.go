@@ -41,7 +41,7 @@ func (s repoSettings) apply(c *Config) {
 		c.NoMerge = *s.NoMerge
 	}
 	if s.DraftPR != nil {
-		c.DraftPR = *s.DraftPR
+		c.DraftPR = s.DraftPR
 	}
 }
 

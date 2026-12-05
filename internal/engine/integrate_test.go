@@ -108,16 +108,19 @@ func TestIntegrateNeedsAnApprovedTaskWithARepo(t *testing.T) {
 	mustFail(t, working.run("lead", "", "task integrate", "", "t1"), "approved")
 }
 
-func TestThePushNoteAsksForADraftPRWhenDraftPRIsSet(t *testing.T) {
+// TestThePushNoteIgnoresDraftPR checks that the push note never asks for a draft PR.
+// A config file that sets draft_pr gets one warning line in the log instead.
+func TestThePushNoteIgnoresDraftPR(t *testing.T) {
+	off, on := false, true
 	cases := []struct {
-		name string
-		cfg  func(string) (config.Config, error)
-		want bool
+		name     string
+		cfg      func(string) (config.Config, error)
+		warnings int
 	}{
-		{"default", nil, false},
-		{"off", func(string) (config.Config, error) { return config.Config{}, nil }, false},
-		{"on", func(string) (config.Config, error) { return config.Config{DraftPR: true}, nil }, true},
-		{"unreadable", func(string) (config.Config, error) { return config.Config{}, errors.New("bad file") }, false},
+		{"default", nil, 0},
+		{"false", func(string) (config.Config, error) { return config.Config{DraftPR: &off}, nil }, 1},
+		{"true", func(string) (config.Config, error) { return config.Config{DraftPR: &on}, nil }, 1},
+		{"unreadable", func(string) (config.Config, error) { return config.Config{}, errors.New("bad file") }, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -125,16 +128,26 @@ func TestThePushNoteAsksForADraftPRWhenDraftPRIsSet(t *testing.T) {
 			if c.cfg != nil {
 				v.e.SetRepoConfig(c.cfg)
 			}
+			lines := v.logLines()
 			v.firstReview(t)
+
 			mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
 
 			notes := v.pushNotes(t)
-
 			if len(notes) != 1 {
 				t.Fatalf("notes = %v", notes)
 			}
-			if got := strings.Contains(notes[0], "--draft"); got != c.want {
-				t.Errorf("--draft in note = %v, want %v:\n%s", got, c.want, notes[0])
+			if strings.Contains(strings.ToLower(notes[0]), "draft") {
+				t.Errorf("the note asks for a draft:\n%s", notes[0])
+			}
+			var warnings int
+			for _, l := range lines() {
+				if strings.Contains(l, "draft_pr") {
+					warnings++
+				}
+			}
+			if warnings != c.warnings {
+				t.Errorf("log lines with draft_pr = %d, want %d:\n%s", warnings, c.warnings, strings.Join(lines(), "\n"))
 			}
 		})
 	}

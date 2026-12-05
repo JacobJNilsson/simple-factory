@@ -337,6 +337,14 @@ func TestLoadFailsOnAnUnknownWakeKey(t *testing.T) {
 	}
 }
 
+func TestLoadStillAcceptsTheRetiredDraftPRKey(t *testing.T) {
+	got, err := config.Load(writeConfig(t, "draft_pr = true\n"))
+
+	if err != nil || got.DraftPR == nil {
+		t.Fatalf("DraftPR = %v, err = %v", got.DraftPR, err)
+	}
+}
+
 func TestLoadReadsHeadlessAndDefaultsToFalse(t *testing.T) {
 	on, err := config.Load(writeConfig(t, "headless = true\n"))
 	if err != nil || !on.Headless {

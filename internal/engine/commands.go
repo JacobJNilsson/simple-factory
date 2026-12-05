@@ -852,9 +852,8 @@ func (e *Engine) askPush(t task.Task, at process.Position, from string) error {
 // passNote returns the note that tells the pushing agent at at that the review passed, with push, the text that says how to push.
 func (e *Engine) passNote(t task.Task, at process.Position, push string) string {
 	note := fmt.Sprintf("Review round %d of task %s passed. %s", t.Round, t.ID, push)
-	// A repo whose config cannot be read gets no draft rule, because the worker opens no PR unless the task asks.
-	if cfg, err := e.configFor(t); err == nil && cfg.DraftPR {
-		note += " Any PR you open must be a draft. Use gh pr create --draft."
+	if cfg, err := e.configFor(t); err == nil && cfg.DraftPR != nil {
+		e.logf(`warning: task %s: a config file sets draft_pr, which sfy ignores. Add the line "Any PR you open must be a draft." to a file in prompts/worker-repo.d/, then remove draft_pr.`, t.ID)
 	}
 	if a := e.proc.Agents[at.Agent]; a.Message != "" {
 		note += "\n\n" + a.Message
