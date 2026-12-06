@@ -378,7 +378,8 @@ func (a adapter) sandboxFor(s *settings, spec engine.SessionSpec, excluded []str
 	// The sandbox blocks the sfy socket, so the sfy commands run outside it. The allow rules keep the excluded calls narrow.
 	s.Sandbox.ExcludedCommands = append(sfyRules(spec.Kind), excluded...)
 	s.Permissions.DefaultMode = "acceptEdits"
-	s.Permissions.Allow = append(s.Permissions.Allow, "WebFetch(domain:*)")
+	// Search engines block WebFetch as a bot, so a session needs WebSearch to find a URL. Both are read-only.
+	s.Permissions.Allow = append(s.Permissions.Allow, "WebFetch(domain:*)", "WebSearch")
 	return nil
 }
 
