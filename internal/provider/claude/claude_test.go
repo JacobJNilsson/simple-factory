@@ -809,6 +809,9 @@ func TestWorkerAndReviewerAcceptEditsAndFetchAnyDomain(t *testing.T) {
 		if !slices.Contains(s.Permissions.Allow, "WebFetch(domain:*)") {
 			t.Errorf("%s allow lacks WebFetch: %v", name, s.Permissions.Allow)
 		}
+		if !slices.Contains(s.Permissions.Allow, "WebSearch") {
+			t.Errorf("%s allow lacks WebSearch: %v", name, s.Permissions.Allow)
+		}
 	}
 }
 
