@@ -112,6 +112,51 @@ func TestLayersPutsTheBasesOfTheFactoryFolderAloneBelowIt(t *testing.T) {
 	}
 }
 
+func TestIgnoredBasesListsTheBasesFilesThatSfyReadsPast(t *testing.T) {
+	const named = ".sfy/factories/acme"
+	// Each folder is a path below the user's home. The named factory lists the folder first as its base.
+	cases := []struct {
+		name    string
+		factory string
+		// files are the folders that get a bases file, with the mode mode.
+		files []string
+		mode  os.FileMode
+		want  []string
+	}{
+		{
+			"a base, the working folder's override and the local layer, in layer order", named,
+			[]string{named + "/local", "acme/.sfy", "first"}, 0o700,
+			[]string{"first", "acme/.sfy", named + "/local"},
+		},
+		{"the machine folder under a named factory", named, []string{".sfy"}, 0o700, nil},
+		{"the default factory's own file", ".sfy", []string{".sfy"}, 0o700, nil},
+		{"a skipped override", named, []string{"acme/.sfy"}, 0o775, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			home, state, _, first, _ := baseFactory(t)
+			writeBases(t, state, first)
+			for _, folder := range c.files {
+				dir := mkdir(t, home, folder)
+				writeBases(t, dir)
+				if err := os.Chmod(dir, c.mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var want []string
+			for _, folder := range c.want {
+				want = append(want, filepath.Join(home, folder, config.BasesFile))
+			}
+
+			got, err := config.IgnoredBases(filepath.Join(home, c.factory), home)
+
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("ignored %v, %v, want %v", got, err, want)
+			}
+		})
+	}
+}
+
 func TestLoadFactoryPutsALaterBaseAndTheFactoryFolderOverABase(t *testing.T) {
 	home, state, _, first, second := baseFactory(t)
 	writeBases(t, state, first, second)

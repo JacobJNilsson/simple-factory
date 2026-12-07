@@ -251,6 +251,25 @@ func TestShowConfigListsThePromptFilesOfEachKindInAppendOrder(t *testing.T) {
 	}
 }
 
+func TestWarnIgnoredBasesPrintsOneLineForEachIgnoredFile(t *testing.T) {
+	_, userHome, home := configFactory(t)
+	base := filepath.Join(userHome, "base")
+	writeTestFile(t, filepath.Join(home, config.BasesFile), base+"\n")
+	inBase := filepath.Join(base, config.BasesFile)
+	inLocal := filepath.Join(home, config.LocalLayer, config.BasesFile)
+	writeTestFile(t, inBase, "")
+	writeTestFile(t, inLocal, "")
+	var warn strings.Builder
+
+	warnIgnoredBases(&warn, home, userHome)
+
+	want := "sfy: warning: ignored " + inBase + ": only the factory folder's bases file counts\n" +
+		"sfy: warning: ignored " + inLocal + ": only the factory folder's bases file counts\n"
+	if warn.String() != want {
+		t.Errorf("warnings %q, want %q", warn.String(), want)
+	}
+}
+
 func TestShowConfigListsTheLayersWithTheirRolesAndEachSkippedOverrideWithItsReason(t *testing.T) {
 	env, userHome, home := configFactory(t)
 	work := filepath.Join(userHome, "Developer", "acme")
@@ -264,11 +283,14 @@ func TestShowConfigListsTheLayersWithTheirRolesAndEachSkippedOverrideWithItsReas
 	}
 	local := filepath.Join(home, config.LocalLayer)
 	writeTestFile(t, filepath.Join(local, "config.toml"), "review_rounds = 4\n")
+	ignored := filepath.Join(good, config.BasesFile)
+	writeTestFile(t, ignored, "")
 
 	got := showConfig(t, env)
 
 	want := "# Layers, lowest first:\n# - built-in defaults\n# - " + home + " (factory folder)\n# - " + config.DefaultHome(userHome) + " (override)\n# - " + good + " (override)\n# - " + local + " (local layer)\n" +
-		"# Skipped overrides, which sfy does not read:\n# - " + bad + ": mode 0770 lets group or others write\n"
+		"# Skipped overrides, which sfy does not read:\n# - " + bad + ": mode 0770 lets group or others write\n" +
+		"# Ignored bases files, which sfy does not read:\n# - " + ignored + "\n\n# Settings\n"
 	if !strings.Contains(got, want) || !strings.Contains(got, "max_workers = 5 # "+filepath.Join(good, "config.toml")+"\n") {
 		t.Errorf("output lacks the layers or the override setting:\n%s", got)
 	}

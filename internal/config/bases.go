@@ -83,6 +83,33 @@ func bases(home, userHome string, uid int) ([]string, error) {
 	return out, nil
 }
 
+// IgnoredBases returns the path of each bases file in another layer of the factory folder home, in layer order.
+// Only the bases file of the factory folder counts, so sfy adds no layer from these files.
+// It never lists ~/.sfy, whose bases file belongs to the default factory, or an override that sfy skips.
+func IgnoredBases(home, userHome string) ([]string, error) {
+	layers, err := Layers(home, userHome)
+	if err != nil {
+		return nil, err
+	}
+	exempt := map[string]bool{CanonicalPath(home): true, CanonicalPath(DefaultHome(userHome)): true}
+	var out []string
+	for _, dir := range layers {
+		if exempt[CanonicalPath(dir)] {
+			continue
+		}
+		file := filepath.Join(dir, BasesFile)
+		_, err := os.Stat(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("config: %w", err)
+		}
+		out = append(out, file)
+	}
+	return out, nil
+}
+
 // folderRefusal returns why sfy refuses the folder dir as a base, or an empty string when the folder itself is fit.
 func folderRefusal(dir string, uid int) string {
 	st, err := os.Stat(dir)

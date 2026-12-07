@@ -428,6 +428,7 @@ func Command(environ []string, env func(string) string, stdout, stderr io.Writer
 	}
 	warnOldNames(o.warn, o.home, env("HOME"))
 	warnSkipped(o.warn, o.home, env("HOME"))
+	warnIgnoredBases(o.warn, o.home, env("HOME"))
 	if mode.Headless {
 		o.headless = true
 		return runHeadless(o)
@@ -522,6 +523,7 @@ func restartWith(u updater, environ []string, env func(string) string, stdout, s
 	o.headless = headless
 	warnOldNames(o.warn, o.home, env("HOME"))
 	warnSkipped(o.warn, o.home, env("HOME"))
+	warnIgnoredBases(o.warn, o.home, env("HOME"))
 	return restart(o)
 }
 
