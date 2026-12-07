@@ -106,14 +106,20 @@ func Skipped(home, userHome string) ([]Override, error) {
 }
 
 // Layers returns the folders that hold a factory's definition, lowest first:
-// the factory folder, then the overrides that sfy reads, farthest first, and the local layer last. The built-in defaults sit below the list and are not folders.
-// Each folder comes once, so the default factory, whose folder is ~/.sfy, gets one folder.
+// the bases, the factory folder, then the overrides that sfy reads, farthest first, and the local layer last. The built-in defaults sit below the list and are not folders.
+// Each folder comes once, so the default factory, whose folder is ~/.sfy, lists that folder once.
+// A line of the bases file that sfy refuses fails with a *BaseError.
 func Layers(home, userHome string) ([]string, error) {
+	layers, err := Bases(home, userHome)
+	if err != nil {
+		return nil, err
+	}
 	found, err := Overrides(home, userHome)
 	if err != nil {
 		return nil, err
 	}
-	layers := []string{filepath.Clean(home)}
+	layers = append(layers, filepath.Clean(home))
+	// Bases refuses each folder that is also another layer, so no override repeats a base.
 	seen := map[string]bool{CanonicalPath(home): true}
 	for _, o := range found {
 		key := CanonicalPath(o.Dir)

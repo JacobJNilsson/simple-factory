@@ -109,6 +109,27 @@ func TestShowConfigNamesTheConfigDFileBehindAKey(t *testing.T) {
 	}
 }
 
+func TestShowConfigListsABaseBelowTheFactoryFolder(t *testing.T) {
+	env, userHome, home := configFactory(t)
+	base := filepath.Join(userHome, "base")
+	writeTestFile(t, filepath.Join(home, config.BasesFile), base+"\n")
+	writeTestFile(t, filepath.Join(base, "config.toml"), "max_workers = 4\n")
+
+	got := showConfig(t, env)
+
+	for _, want := range []string{
+		"# - " + base + " (base)\n# - " + home + " (factory folder)\n",
+		"max_workers = 4 # " + filepath.Join(base, "config.toml") + "\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "# "+config.BasesFile+"\n") {
+		t.Errorf("output lists the bases file as a factory file:\n%s", got)
+	}
+}
+
 func TestShowConfigPrintsValidTOML(t *testing.T) {
 	env, _, home := configFactory(t)
 	writeTestFile(t, filepath.Join(home, "config.toml"), "[session_settings.worker]\nlist = [1.5, \"a\\\"b\"]\nnested = { x = [{ y = 2 }] }\n")

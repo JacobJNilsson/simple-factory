@@ -157,15 +157,18 @@ func envTokenLines(home string, alive func(name string) (bool, error)) ([]string
 }
 
 // writeLayers writes the layers, lowest first, each with its role, and then each skipped override with its reason.
-// The folder home is the factory folder, its local folder is the local layer, and the others are overrides.
+// The folder home is the factory folder and the layers below it are bases. Its local folder is the local layer, and the others are overrides.
 func writeLayers(out *strings.Builder, home string, layers []string, skipped []config.Override) {
 	out.WriteString("# Layers, lowest first:\n# - built-in defaults\n")
-	for _, dir := range layers {
+	factory := slices.Index(layers, filepath.Clean(home))
+	for i, dir := range layers {
 		role := "override"
-		switch dir {
-		case filepath.Clean(home):
+		switch {
+		case i < factory:
+			role = "base"
+		case i == factory:
 			role = "factory folder"
-		case filepath.Join(home, config.LocalLayer):
+		case dir == filepath.Join(home, config.LocalLayer):
 			role = "local layer"
 		}
 		fmt.Fprintf(out, "# - %s (%s)\n", dir, role)

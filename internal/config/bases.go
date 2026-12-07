@@ -1,0 +1,107 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+)
+
+// BasesFile is the file in a factory folder that lists its bases, one folder per line.
+// A base is a folder with the shape of a factory definition that sits below the factory folder.
+const BasesFile = "bases"
+
+// The mode bits that syscall.Access takes, which the syscall package does not name.
+const (
+	accessSearch = 1
+	accessRead   = 4
+)
+
+// BaseError is a line of a bases file that sfy refuses.
+type BaseError struct {
+	File string
+	// Line counts every line of the file from 1.
+	Line int
+	// Dir is the folder that the line names. A path that is not absolute stays as the line has it.
+	Dir    string
+	Reason string
+}
+
+func (e *BaseError) Error() string {
+	return fmt.Sprintf("config: %s:%d: base %s: %s", e.File, e.Line, e.Dir, e.Reason)
+}
+
+// Bases returns the base folders that the bases file of the factory folder home lists, lowest first.
+// It skips empty lines and lines that start with #, and a factory folder without the file has no bases.
+// A line that sfy refuses gives a *BaseError. A folder that is already an override of the walk from userHome is such a line.
+func Bases(home, userHome string) ([]string, error) {
+	return bases(home, userHome, os.Geteuid())
+}
+
+// bases is Bases for a user id, so a test can name an owner that it cannot create.
+func bases(home, userHome string, uid int) ([]string, error) {
+	file := filepath.Join(home, BasesFile)
+	text, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	// taken maps the canonical path of each folder that no further line may name to the reason.
+	taken := map[string]string{}
+	for _, folder := range walkFolders(WorkFolder(home), userHome) {
+		taken[CanonicalPath(filepath.Join(folder, OverrideDir))] = "is also an override of this factory"
+	}
+	taken[CanonicalPath(filepath.Join(home, LocalLayer))] = "is the local layer"
+	// The factory folder comes after the walk, because the default factory's folder is on the walk too.
+	taken[CanonicalPath(home)] = "is the factory folder"
+	var out []string
+	for i, line := range strings.Split(string(text), "\n") {
+		dir := strings.TrimSpace(line)
+		if dir == "" || strings.HasPrefix(dir, "#") {
+			continue
+		}
+		reason := "not an absolute path"
+		if filepath.IsAbs(dir) {
+			dir = filepath.Clean(dir)
+			reason = folderRefusal(dir, uid)
+		}
+		key := CanonicalPath(dir)
+		if reason == "" {
+			reason = taken[key]
+		}
+		if reason != "" {
+			return nil, &BaseError{File: file, Line: i + 1, Dir: dir, Reason: reason}
+		}
+		taken[key] = "is listed twice"
+		out = append(out, dir)
+	}
+	return out, nil
+}
+
+// folderRefusal returns why sfy refuses the folder dir as a base, or an empty string when the folder itself is fit.
+func folderRefusal(dir string, uid int) string {
+	st, err := os.Stat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "does not exist"
+	}
+	if err != nil {
+		// The cause leaves out the path, which the BaseError already names.
+		return errors.Unwrap(err).Error()
+	}
+	if !st.IsDir() {
+		return "is not a folder"
+	}
+	if reason := skipReason(st, uid); reason != "" {
+		return reason
+	}
+	// Stat succeeds on a folder with mode 0000, so a later read of a file inside would fail without the line.
+	if syscall.Access(dir, accessRead|accessSearch) != nil {
+		return "the user cannot read and search it"
+	}
+	return ""
+}

@@ -102,7 +102,7 @@ From then on the agent's own `sfy` commands run as `lead`, and the operator-only
 
 ## Prompts
 
-sfy reads prompts from every layer of a factory: its factory folder and each `.sfy/` folder on the walk, as the section Override a factory from a folder describes. A file `prompts/<kind>.md` replaces the default prompt of a kind of agent, and the file of the nearest layer wins. The kinds are `lead`, `lead-memory`, `worker`, `reviewer` and `worker-repo`.
+sfy reads prompts from every layer of a factory: the bases, the factory folder and each `.sfy/` folder on the walk, as the section Override a factory from a folder describes. A file `prompts/<kind>.md` replaces the default prompt of a kind of agent, and the file of the nearest layer wins. The kinds are `lead`, `lead-memory`, `worker`, `reviewer` and `worker-repo`.
 
 The lead's prompt ends with the `lead-memory` part. The default part tells the lead to keep `notes.md` and to read it with `status.md` at each start. A factory whose lead keeps its memory elsewhere puts its own rules in `prompts/lead-memory.md`. The lead's first messages then point at those rules, and `sfy up` creates no `notes.md`.
 
@@ -112,7 +112,7 @@ For example, a writing rule for every factory goes in `~/.sfy/prompts/worker.d/w
 
 ## Skills
 
-To give the sessions of a factory their own skills, put skill folders in `skills/` of any layer: the factory folder or a `.sfy/` folder on the walk. Each skill folder holds a `SKILL.md`:
+To give the sessions of a factory their own skills, put skill folders in `skills/` of any layer: a base, the factory folder or a `.sfy/` folder on the walk. Each skill folder holds a `SKILL.md`:
 
 ```
 ~/Developer/acme/.sfy/skills/release-notes/SKILL.md
@@ -162,16 +162,17 @@ After an upgrade, restart every factory with `sfy restart`, so each one creates 
 
 ## Override a factory from a folder
 
-A factory reads its definition from layers, lowest first: the built-in defaults of sfy, its factory folder, and the folder overrides on a walk. A folder override is a `.sfy/` folder with the shape of a factory folder: `config.toml`, `config.d/`, `prompts/` and `skills/`. The walk starts at the working folder and goes up through its parents to your home folder, and each folder adds its `.sfy/`. The nearest override wins, key by key. `~/.sfy` is the `.sfy/` of the home folder, so it is the farthest override. It reaches every factory, and it keeps the settings of the machine, such as the terminal template sets.
+A factory reads its definition from layers, lowest first: the built-in defaults of sfy, its bases, its factory folder, and the folder overrides on a walk. A folder override is a `.sfy/` folder with the shape of a factory folder: `config.toml`, `config.d/`, `prompts/` and `skills/`. The walk starts at the working folder and goes up through its parents to your home folder, and each folder adds its `.sfy/`. The nearest override wins, key by key. `~/.sfy` is the `.sfy/` of the home folder, so it is the farthest override. It reaches every factory, and it keeps the settings of the machine, such as the terminal template sets.
 
 For example, the factory `acme` has the working folder `~/Developer/acme`. It reads these layers, lowest first:
 
 1. The built-in defaults.
-2. `~/.sfy/factories/acme/`, its factory folder.
-3. `~/.sfy/`.
-4. `~/Developer/.sfy/`, when it exists.
-5. `~/Developer/acme/.sfy/`, when it exists.
-6. `~/.sfy/factories/acme/local/`, its local layer, when it exists.
+2. The folders that `~/.sfy/factories/acme/bases` lists, when the file exists, as the section Share a definition with bases describes.
+3. `~/.sfy/factories/acme/`, its factory folder.
+4. `~/.sfy/`.
+5. `~/Developer/.sfy/`, when it exists.
+6. `~/Developer/acme/.sfy/`, when it exists.
+7. `~/.sfy/factories/acme/local/`, its local layer, when it exists.
 
 The local layer is the nearest layer of one factory. It wins over `~/.sfy` and over every folder override, and it needs no file in the working folder. A program that starts a factory can put that factory's own settings there. sfy skips it under the same rules as a folder override.
 
@@ -197,6 +198,7 @@ $ sfy config
 # Factory: acme (/home/you/Developer/acme)
 # Layers, lowest first:
 # - built-in defaults
+# - /home/you/shared/factory-defaults (base)
 # - /home/you/.sfy/factories/acme (factory folder)
 # - /home/you/.sfy (override)
 # - /home/you/Developer/acme/.sfy (override)
@@ -241,6 +243,24 @@ Use the same `SFY_HOME` for every other sfy command that targets that folder, su
 The folder name sets a prefix. The default folder `~/.sfy` has an empty prefix. Any other folder gets its base name without a leading dot, in lower case, with each character outside `a-z0-9-` replaced by `-`, and a final `-`. The folder `~/.sfy-work` gives `sfy-work-`, and the factory `~/.sfy/factories/work` gives `work-`.
 
 The prefix goes in front of every terminal session name, so the lead of `~/.sfy-work` runs as `sfy-work-lead` and its first worker as `sfy-work-worker-t1`. It also goes in the branch of a task that started before branches took the form `<type>/<slug>`, so that task is `sfy/sfy-work-t1`. New branches carry no prefix. Agent names in messages, notes, `sfy send` and `status.md` stay as they are.
+
+### Share a definition with bases
+
+To share settings, prompts and skills between factories without a copy, put them in a base. A base is a folder with the shape of a factory folder, such as a folder in a clone of a shared repo. List the bases in the file `bases` of the factory folder, one folder on each line, lowest first:
+
+```
+# ~/.sfy/factories/acme/bases
+/home/you/shared/factory-defaults
+/home/you/shared/team-defaults
+```
+
+A later base wins over an earlier one. The factory folder, `~/.sfy`, each folder override and the local layer all win over every base. sfy reads the folders at each load, so a new or renamed file in a base counts without a change to `bases`.
+
+sfy skips empty lines and lines that start with `#`. It refuses a path that is not absolute, and it does not expand `~`. It refuses a folder that is missing or is not a folder. It refuses a folder that another user owns, that group or others can write, or that you cannot read and search. It refuses the factory folder, a folder that is listed twice, an override of the walk such as `~/.sfy`, and the local layer.
+
+A refused line fails the load, and the error names the file and the line. `sfy restart` then keeps the old process. Only the `bases` file of the factory folder counts, so a base cannot name further bases.
+
+A clone that you make under umask 002 gets folders that your group can write. Run `chmod go-w` on each base folder in such a clone.
 
 ## Session settings
 
