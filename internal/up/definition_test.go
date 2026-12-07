@@ -80,6 +80,31 @@ func TestRestartReportsAChangedPromptFile(t *testing.T) {
 	}
 }
 
+func TestDefinitionReportNamesAPromptFileThatABaseGains(t *testing.T) {
+	userHome, home := t.TempDir(), t.TempDir()
+	base := filepath.Join(userHome, "base")
+	writeTestFile(t, filepath.Join(base, "config.toml"), "")
+	writeTestFile(t, filepath.Join(home, config.BasesFile), base+"\n")
+	layers, err := config.Layers(home, userHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := buildDefinition(config.Config{}, layers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeDefinition(home, d); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(base, "prompts", "worker.d", "a.md"), "one\n")
+
+	got, err := definitionReport(home, config.Config{}, layers)
+
+	if want := []string{"The worker prompt file worker.d/a.md was added."}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("report %q, %v, want %q", got, err, want)
+	}
+}
+
 func TestRestartSaysSoInOneLineWhenNothingChanged(t *testing.T) {
 	r := runningRig(t)
 	recordDefinition(t, r)

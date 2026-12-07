@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 )
 
 func writeTestFile(t *testing.T, path, body string) {
@@ -39,5 +40,29 @@ func TestRecordLeadPromptJoinsTheMachineAndTheFactoryAdditions(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "\n\nmachine addition\n\nfactory addition\n\n## Your memory") {
 		t.Fatalf("lead-prompt.md lacks the additions before the memory part: %q", b)
+	}
+}
+
+func TestAWorkerPromptTakesTheAdditionsOfABaseThatTheFactoryFolderKeeps(t *testing.T) {
+	userHome := t.TempDir()
+	// writeTestFile creates the base with mode 0700, and sfy refuses a base that the group can write.
+	base := filepath.Join(userHome, "base")
+	home := filepath.Join(config.FactoriesDir(userHome), "acme")
+	writeTestFile(t, filepath.Join(home, config.BasesFile), base+"\n")
+	writeTestFile(t, filepath.Join(base, "prompts", "worker.d", "a.md"), "kept addition")
+	writeTestFile(t, filepath.Join(base, "prompts", "worker.d", "b.md"), "removed addition")
+	writeTestFile(t, filepath.Join(home, "prompts", "worker.d", "b.md"), "")
+
+	layers, err := config.Layers(home, userHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := prompts.Role("worker", layers, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.HasSuffix(got, "\n\nkept addition") || strings.Contains(got, "removed addition") {
+		t.Fatalf("worker prompt lacks the kept addition or holds the removed one: %q", got)
 	}
 }
