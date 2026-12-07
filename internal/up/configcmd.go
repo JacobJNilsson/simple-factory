@@ -51,7 +51,7 @@ func ShowConfig(env func(string) string, stdout, stderr io.Writer) error {
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "# %s\n", config.Header(home, env))
-	writeLayers(&out, layers, skipped)
+	writeLayers(&out, home, layers, skipped)
 	out.WriteString("\n# Settings\n")
 	if err := writeSettings(&out, cfg, sources); err != nil {
 		return err
@@ -157,15 +157,15 @@ func envTokenLines(home string, alive func(name string) (bool, error)) ([]string
 }
 
 // writeLayers writes the layers, lowest first, each with its role, and then each skipped override with its reason.
-// The first folder is the factory folder, its local folder is the local layer, and the others are overrides.
-func writeLayers(out *strings.Builder, layers []string, skipped []config.Override) {
+// The folder home is the factory folder, its local folder is the local layer, and the others are overrides.
+func writeLayers(out *strings.Builder, home string, layers []string, skipped []config.Override) {
 	out.WriteString("# Layers, lowest first:\n# - built-in defaults\n")
-	for i, dir := range layers {
+	for _, dir := range layers {
 		role := "override"
-		switch {
-		case i == 0:
+		switch dir {
+		case filepath.Clean(home):
 			role = "factory folder"
-		case dir == filepath.Join(layers[0], config.LocalLayer):
+		case filepath.Join(home, config.LocalLayer):
 			role = "local layer"
 		}
 		fmt.Fprintf(out, "# - %s (%s)\n", dir, role)

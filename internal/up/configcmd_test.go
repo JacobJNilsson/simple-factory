@@ -253,6 +253,21 @@ func TestShowConfigListsTheLayersWithTheirRolesAndEachSkippedOverrideWithItsReas
 	}
 }
 
+func TestShowConfigListsTheDefaultFactoryAsOneLayerWithTheRoleFactoryFolder(t *testing.T) {
+	userHome := t.TempDir()
+	home := config.DefaultHome(userHome)
+	writeTestFile(t, filepath.Join(home, "config.toml"), "max_workers = 5\n")
+	env := func(k string) string {
+		return map[string]string{"HOME": userHome, "SFY_HOME": home}[k]
+	}
+
+	got := showConfig(t, env)
+
+	if want := "# Layers, lowest first:\n# - built-in defaults\n# - " + home + " (factory folder)\n\n# Settings\n"; !strings.Contains(got, want) {
+		t.Errorf("output lacks %q:\n%s", want, got)
+	}
+}
+
 func TestShowConfigFailsOnAFactoryConfigThatDoesNotParse(t *testing.T) {
 	env, _, home := configFactory(t)
 	writeTestFile(t, filepath.Join(home, "config.toml"), "max_workers = \n")
