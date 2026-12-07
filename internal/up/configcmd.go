@@ -49,9 +49,13 @@ func ShowConfig(env func(string) string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	ignored, err := config.IgnoredBases(home, userHome)
+	if err != nil {
+		return err
+	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "# %s\n", config.Header(home, env))
-	writeLayers(&out, home, layers, skipped)
+	writeLayers(&out, home, layers, skipped, ignored)
 	out.WriteString("\n# Settings\n")
 	if err := writeSettings(&out, cfg, sources); err != nil {
 		return err
@@ -156,9 +160,9 @@ func envTokenLines(home string, alive func(name string) (bool, error)) ([]string
 	return lines, nil
 }
 
-// writeLayers writes the layers, lowest first, each with its role, and then each skipped override with its reason.
+// writeLayers writes the layers, lowest first, each with its role. Then it writes each skipped override with its reason and each ignored bases file.
 // The folder home is the factory folder and the layers below it are bases. Its local folder is the local layer, and the others are overrides.
-func writeLayers(out *strings.Builder, home string, layers []string, skipped []config.Override) {
+func writeLayers(out *strings.Builder, home string, layers []string, skipped []config.Override, ignored []string) {
 	out.WriteString("# Layers, lowest first:\n# - built-in defaults\n")
 	factory := slices.Index(layers, filepath.Clean(home))
 	for i, dir := range layers {
@@ -173,12 +177,28 @@ func writeLayers(out *strings.Builder, home string, layers []string, skipped []c
 		}
 		fmt.Fprintf(out, "# - %s (%s)\n", dir, role)
 	}
-	if len(skipped) == 0 {
-		return
+	if len(skipped) > 0 {
+		out.WriteString("# Skipped overrides, which sfy does not read:\n")
+		for _, o := range skipped {
+			fmt.Fprintf(out, "# - %s: %s\n", o.Dir, o.Skip)
+		}
 	}
-	out.WriteString("# Skipped overrides, which sfy does not read:\n")
-	for _, o := range skipped {
-		fmt.Fprintf(out, "# - %s: %s\n", o.Dir, o.Skip)
+	if len(ignored) > 0 {
+		out.WriteString("# Ignored bases files, which sfy does not read:\n")
+		for _, file := range ignored {
+			fmt.Fprintf(out, "# - %s\n", file)
+		}
+	}
+}
+
+// warnIgnoredBases prints one warning line for each bases file that sfy ignores. A failure is a warning too and never stops sfy.
+func warnIgnoredBases(warn io.Writer, home, userHome string) {
+	ignored, err := config.IgnoredBases(home, userHome)
+	if err != nil {
+		_, _ = fmt.Fprintln(warn, "sfy: warning: no check of bases files: "+err.Error())
+	}
+	for _, file := range ignored {
+		_, _ = fmt.Fprintf(warn, "sfy: warning: ignored %s: only the factory folder's bases file counts\n", file)
 	}
 }
 

@@ -258,7 +258,7 @@ A later base wins over an earlier one. The factory folder, `~/.sfy`, each folder
 
 sfy skips empty lines and lines that start with `#`. It refuses a path that is not absolute, and it does not expand `~`. It refuses a folder that is missing or is not a folder. It refuses a folder that another user owns, that group or others can write, or that you cannot read and search. It refuses the factory folder, a folder that is listed twice, an override of the walk such as `~/.sfy`, and the local layer.
 
-A refused line fails the load, and the error names the file and the line. `sfy restart` then keeps the old process. Only the `bases` file of the factory folder counts, so a base cannot name further bases.
+A refused line fails the load, and the error names the file and the line. `sfy restart` then keeps the old process. Only the `bases` file of the factory folder counts, so a base cannot name further bases. `sfy config` lists each `bases` file that sfy ignores, and `sfy up` and `sfy restart` warn about each one.
 
 A clone that you make under umask 002 gets folders that your group can write. Run `chmod go-w` on each base folder in such a clone.
 
