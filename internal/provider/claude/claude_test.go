@@ -703,7 +703,7 @@ func TestWorkerAndReviewerKeepSecretsHiddenFromRead(t *testing.T) {
 	}
 }
 
-func TestWorkerAndReviewerSandboxHidesTheSessionsAndPrivateFoldersOfEveryFactory(t *testing.T) {
+func TestWorkerAndReviewerSandboxHidesEveryFactorysSessionsAndPrivateFoldersAndTheArchive(t *testing.T) {
 	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
 		p, home := setupSandbox(t)
 		userHome := os.Getenv("HOME")
@@ -721,6 +721,7 @@ func TestWorkerAndReviewerSandboxHidesTheSessionsAndPrivateFoldersOfEveryFactory
 			filepath.Join(home, "sessions"), filepath.Join(home, "private"),
 			filepath.Join(userHome, ".sfy", "sessions"), filepath.Join(userHome, ".sfy", "private"),
 			filepath.Join(other, "sessions"), filepath.Join(other, "private"),
+			filepath.Join(userHome, ".sfy", "archived-factories"),
 		}
 		if !slices.Equal(deny, want) {
 			t.Errorf("%s denyRead = %v, want %v", spec.Name, deny, want)
@@ -744,6 +745,7 @@ func TestWorkerAndReviewerSandboxNamesTheOwnFactoryFoldersFirstAndOnce(t *testin
 		want := []string{
 			filepath.Join(home, "sessions"), filepath.Join(home, "private"),
 			filepath.Join(userHome, ".sfy", "sessions"), filepath.Join(userHome, ".sfy", "private"),
+			filepath.Join(userHome, ".sfy", "archived-factories"),
 		}
 		if !slices.Equal(deny, want) {
 			t.Errorf("%s denyRead = %v, want %v", spec.Name, deny, want)

@@ -142,18 +142,19 @@ func FactoryFolders(userHome string) ([]string, error) {
 	return out, nil
 }
 
-// HiddenFolders returns the sessions folder and the private folder of the default factory and of each factory in the factories folder.
-// When FactoryFolders fails, it still returns the two folders of the default factory.
+// HiddenFolders returns the sessions and private folders of every factory, and the archived-factories folder even when it is missing.
+// When FactoryFolders fails, the default factory is the only factory whose folders it returns.
 func HiddenFolders(userHome string) []string {
 	homes, err := FactoryFolders(userHome)
 	if err != nil {
 		homes = []string{DefaultHome(userHome)}
 	}
-	out := make([]string, 0, 2*len(homes))
+	out := make([]string, 0, 2*len(homes)+1)
 	for _, home := range homes {
 		out = append(out, filepath.Join(home, "sessions"), filepath.Join(home, PrivateFolder))
 	}
-	return out
+	// A factory folder that someone moves here to archive it keeps its token files, and no worker or reviewer needs them.
+	return append(out, filepath.Join(DefaultHome(userHome), "archived-factories"))
 }
 
 // FactoryName returns the name that a folder gets: its base name in lower case, with each character outside a-z0-9- replaced by -.

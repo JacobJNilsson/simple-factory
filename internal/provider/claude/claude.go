@@ -383,7 +383,7 @@ func (a adapter) sandboxFor(s *settings, spec engine.SessionSpec, excluded []str
 	return nil
 }
 
-// hiddenFolders lists the sessions and private folders of the session's own factory first, then those of every other factory on the machine.
+// hiddenFolders lists the sessions and private folders of the session's own factory first, then the rest of config.HiddenFolders.
 // A token of another factory's lead would let a session send as that lead, and a private folder holds files for its lead alone.
 func (a adapter) hiddenFolders() ([]string, error) {
 	userHome, err := os.UserHomeDir()
