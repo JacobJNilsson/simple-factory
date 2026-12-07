@@ -362,7 +362,7 @@ func clearGitFolder(home string) error {
 }
 
 // checker returns the runner of task checks. It has the sandbox paths of a worker, and it also hides the sfy socket.
-// It hides the sessions and private folders of every factory, because they hold tokens and the lead's files.
+// It hides the folders of config.HiddenFolders too, because they hold tokens and the lead's files.
 func checker(ctx context.Context, p parts, userHome string) taskcheck.Runner {
 	deny := []string{filepath.Join(p.home, "sessions"), filepath.Join(p.home, config.PrivateFolder), socket(p.home)}
 	for _, f := range config.HiddenFolders(userHome) {
