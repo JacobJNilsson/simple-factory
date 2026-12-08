@@ -260,6 +260,7 @@ sfy runs every task through a process of agents, lists and branches. The rules a
 - The default part says that the lead keeps `notes.md` for information that spans tasks, such as goals, the operator's decisions, open questions and lessons. The lead is its only writer, and it edits the file directly. Workers and reviewers do not read it. The lead copies what a task needs into the task file.
 - The default part says that the lead reads `notes.md` and `status.md` first when it starts. After a wake, it reads them before it runs `sfy inbox`. The lead's main part names neither the file nor the memory section. Its context holds nothing that these files lack, so sfy can restart it at any time.
 - `sfy up` and `sfy register` create an empty `notes.md` with mode 0600 when it is missing. They create none when a layer replaces the lead-memory part, because only the default part names the file.
+- When a task becomes `done` and `notes.md` has more than `notes_max_lines` lines, sfy sends the lead a note that names the count and the limit. It sends at most one such note an hour, and keeps that time in memory only. A missing `notes.md` gets no note. sfy never edits `notes.md`.
 - The socket file is readable only by the operator's user. It keeps other users out, but it does not separate the operator's own agents from each other, since they all run as that user.
 
 ## Messages
@@ -486,6 +487,7 @@ sfy builds a factory's settings from the layers of its definition, lowest first:
 | `resend_minutes` | 5 | Minutes between notes for an unread message. |
 | `note_fallback_after` | `5m` | A Go duration. How long queued text may stay unread by the note hook before sfy types the note into an idle pane. |
 | `queue_wait_note` | `10m` | A Go duration. How long a queued task may wait for a slot before sfy tells the lead. `0` turns the note off. |
+| `notes_max_lines` | 90 | Lines of `notes.md` above which sfy tells the lead to compact it, when a task becomes `done`. sfy sends at most one such note an hour. `0` turns it off. A per-repo file refuses it. |
 | `wake.lead` | `false` | When true, sfy resumes the lead's conversation when a message arrives and the lead no longer runs. |
 | `wake.worker` | `true` | When true, sfy resumes a worker session of an active task when a message arrives for it. |
 | `wake.reviewer` | `true` | When true, sfy resumes the reviewer of the current round when a message arrives for it. |

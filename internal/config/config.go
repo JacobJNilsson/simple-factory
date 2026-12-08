@@ -43,10 +43,12 @@ type Config struct {
 	LeadStartTimeout time.Duration `toml:"lead_start_timeout"`
 	// QueueWaitNote is how long a queued task may wait for a slot before sfy tells the lead. 0 turns the note off.
 	QueueWaitNote time.Duration `toml:"queue_wait_note"`
-	Provider      string        `toml:"provider"`
-	Multiplexer   string        `toml:"multiplexer"`
-	Models        Models        `toml:"models"`
-	Allow         []string      `toml:"allow"`
+	// NotesMaxLines is the line count of notes.md above which sfy asks the lead to compact it. 0 turns the note off.
+	NotesMaxLines int      `toml:"notes_max_lines"`
+	Provider      string   `toml:"provider"`
+	Multiplexer   string   `toml:"multiplexer"`
+	Models        Models   `toml:"models"`
+	Allow         []string `toml:"allow"`
 	// NoMerge stops the lead from integrating approved branches. The operator merges them by hand.
 	// A .sfy.toml file sets it for one repo or for the repos below one folder.
 	NoMerge bool `toml:"no_merge"`
@@ -154,12 +156,17 @@ type SettingError struct {
 	Duration bool
 	// NonNegative is true when the value must be a duration of 0 or more.
 	NonNegative bool
+	// NonNegativeCount is true when the value must be a whole number of 0 or more.
+	NonNegativeCount bool
 	// Command is true when the value must be a list of words that starts with a program, or an empty list.
 	Command bool
 }
 
 // DefaultQueueWaitNote is the default of queue_wait_note.
 const DefaultQueueWaitNote = 10 * time.Minute
+
+// DefaultNotesMaxLines is the default of notes_max_lines.
+const DefaultNotesMaxLines = 90
 
 // DefaultNoteFallbackAfter is the default of note_fallback_after.
 // It covers a long tool call, because the hook delivers a note only between tool calls or at the end of the turn.
@@ -177,6 +184,9 @@ func (e *SettingError) Error() string {
 	}
 	if e.NonNegative {
 		return fmt.Sprintf("config: %s must be a duration of 0 or more, such as 10m", e.Setting)
+	}
+	if e.NonNegativeCount {
+		return fmt.Sprintf("config: %s must be 0 or more", e.Setting)
 	}
 	if e.Command {
 		return fmt.Sprintf("config: %s must start with a program, or be an empty list", e.Setting)
@@ -197,6 +207,7 @@ func defaults(userTempDir func() (string, error)) Config {
 		CheckTimeout:      DefaultCheckTimeout,
 		LeadStartTimeout:  DefaultLeadStartTimeout,
 		QueueWaitNote:     DefaultQueueWaitNote,
+		NotesMaxLines:     DefaultNotesMaxLines,
 		Provider:          "claude",
 		Multiplexer:       "tmux",
 		Models:            Models{Lead: "opus", Worker: "sonnet", Reviewer: "sonnet"},
@@ -410,6 +421,9 @@ func (c Config) ModelOf(agent string, verdict bool) string {
 func checkValues(c Config) error {
 	if len(c.AgentPrefix) > 0 && c.AgentPrefix[0] == "" {
 		return &SettingError{Setting: "agent_prefix", Command: true}
+	}
+	if c.NotesMaxLines < 0 {
+		return &SettingError{Setting: "notes_max_lines", NonNegativeCount: true}
 	}
 	return checkNumbers(c)
 }

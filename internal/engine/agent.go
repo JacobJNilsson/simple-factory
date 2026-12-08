@@ -298,6 +298,7 @@ func (e *Engine) finish(t task.Task) error {
 		return err
 	}
 	e.replyEnd(t)
+	e.noteLongNotes()
 	return e.cleanup(t)
 }
 

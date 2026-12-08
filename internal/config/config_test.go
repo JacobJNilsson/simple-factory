@@ -47,6 +47,7 @@ func TestLoadGivesSpecDefaultsForAnEmptyFolder(t *testing.T) {
 		CheckTimeout:      20 * time.Minute,
 		LeadStartTimeout:  90 * time.Second,
 		QueueWaitNote:     10 * time.Minute,
+		NotesMaxLines:     90,
 		Provider:          "claude",
 		Multiplexer:       "tmux",
 		Models:            config.Models{Lead: "opus", Worker: "sonnet", Reviewer: "sonnet"},
@@ -306,6 +307,19 @@ func TestLoadFailsNamingANegativeQueueWaitNote(t *testing.T) {
 	var bad *config.SettingError
 	if !errors.As(err, &bad) || bad.Setting != "queue_wait_note" || !bad.NonNegative {
 		t.Fatalf("want a SettingError for a duration of 0 or more, got %v", err)
+	}
+}
+
+func TestLoadAcceptsANotesMaxLinesOfZeroAndRefusesANegativeOne(t *testing.T) {
+	zero, zeroErr := config.Load(writeConfig(t, "notes_max_lines = 0\n"))
+	_, negativeErr := config.Load(writeConfig(t, "notes_max_lines = -1\n"))
+
+	if zeroErr != nil || zero.NotesMaxLines != 0 {
+		t.Errorf("0: got %v, %v", zero.NotesMaxLines, zeroErr)
+	}
+	var bad *config.SettingError
+	if !errors.As(negativeErr, &bad) || !bad.NonNegativeCount || negativeErr.Error() != "config: notes_max_lines must be 0 or more" {
+		t.Errorf("-1: want a SettingError for a count of 0 or more, got %v", negativeErr)
 	}
 }
 
