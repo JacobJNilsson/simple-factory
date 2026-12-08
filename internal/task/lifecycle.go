@@ -99,6 +99,11 @@ func (t *Task) Cancel() {
 	t.Reason, t.Blocked, t.SlotWait, t.Gone = "", Block{}, time.Time{}, ""
 }
 
+// Archivable reports whether the task is done or cancelled and not yet archived.
+func (t Task) Archivable() bool {
+	return !t.Archived && (t.State == Done || t.State == Cancelled)
+}
+
 // Archive hides a done or cancelled task from the default views.
 func (t *Task) Archive() { t.Archived = true }
 

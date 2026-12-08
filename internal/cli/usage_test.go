@@ -19,6 +19,7 @@ func TestUsageNamesEveryFlag(t *testing.T) {
 		"sfy restart [--update] [--headless]",
 		"sfy task new [--factory <factory>] <file|->",
 		"sfy task list [--archived]",
+		"sfy task archive <id>|--done",
 		"sfy label [<text>]",
 		"sfy factories",
 	} {

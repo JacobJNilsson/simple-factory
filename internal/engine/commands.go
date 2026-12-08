@@ -481,8 +481,12 @@ func (e *Engine) sessionAt(t task.Task) string {
 	return e.workerOf(t)
 }
 
-// taskArchive hides a done or cancelled task from the default views. The task keeps its state, files and id.
+// taskArchive hides a done or cancelled task from the default views, or with --done all such tasks.
+// The task keeps its state, files and id.
 func (e *Engine) taskArchive(req protocol.Request) (string, error) {
+	if len(req.Args) > 0 && req.Args[0] == "--done" {
+		return e.archiveAll()
+	}
 	t, err := e.load(req)
 	if err != nil {
 		return "", err
@@ -495,6 +499,30 @@ func (e *Engine) taskArchive(req protocol.Request) (string, error) {
 	}
 	t.Archive()
 	return "", e.save(t)
+}
+
+// archiveAll archives every archivable task and keeps its Updated, so the time that the task ended stays.
+// A failed save stops it, and the tasks that it saved before stay archived.
+func (e *Engine) archiveAll() (string, error) {
+	tasks, err := e.st.Tasks()
+	if err != nil {
+		return "", err
+	}
+	var ids []string
+	for _, t := range tasks {
+		if !t.Archivable() {
+			continue
+		}
+		t.Archive()
+		if err = e.st.Save(t); err != nil {
+			break
+		}
+		ids = append(ids, t.ID)
+	}
+	if len(ids) == 0 {
+		return "No done or cancelled task to archive.", err
+	}
+	return fmt.Sprintf("Archived %s.", strings.Join(ids, ", ")), errors.Join(err, e.refreshStatus())
 }
 
 // resume returns an escalated task to the state it had before, and keeps its round.
