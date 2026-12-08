@@ -399,7 +399,8 @@ func TestRoleAppendsTheDefaultMemoryPartToTheLeadPrompt(t *testing.T) {
 	if got != strings.TrimRight(base, "\n")+"\n\n"+memory {
 		t.Errorf("lead role %q", got)
 	}
-	if !strings.Contains(memory, "## Your memory") || !strings.Contains(memory, "read `notes.md` and `status.md`") {
+	if !strings.Contains(memory, "## Your memory") || !strings.Contains(memory, "read `notes.md` and `status.md`") ||
+		!strings.Contains(memory, "more lines than its limit") {
 		t.Errorf("the default memory part lacks the notes rules: %q", memory)
 	}
 }
