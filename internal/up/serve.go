@@ -276,6 +276,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer) error {
 	eng.SetProcess(p.proc)
 	eng.SetRegistration(registration.Folder{Home: p.home})
 	eng.SetLeadSpec(options{home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg}.wakeSpec())
+	eng.SetNotesFile(filepath.Join(p.home, "notes.md"))
 	eng.SetAuth(identity.Folder{Home: p.home})
 	eng.SetFactories(machine{home: p.home, env: env})
 	eng.SetMachineSlots(machine{home: p.home, env: env})

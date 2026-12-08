@@ -403,6 +403,16 @@ The note names the other factories in name order and leaves out a factory with n
 queue_wait_note = "30m"
 ```
 
+## Notes length
+
+When a task becomes `done` and the lead's `notes.md` has more than `notes_max_lines` lines, sfy asks the lead to compact the file. sfy sends at most one such note an hour. sfy keeps the time of the last note in memory, so after a restart the next task that becomes `done` can send a note at once. sfy never edits `notes.md`, and a factory without the file gets no note.
+
+`notes_max_lines` in `~/.sfy/config.toml` sets the limit. The default is 90, and `0` turns the note off. A per-repo `.sfy.toml` file refuses the key.
+
+```toml
+notes_max_lines = 120
+```
+
 ## Cap the active tasks of the machine
 
 `max_workers` caps the active tasks of one factory. `max_workers_machine` caps the active tasks of all factories on the machine together. sfy starts a queued task only while both caps leave room. The default is 6, and the value must be 1 or more. It is a global setting, so a per-repo `.sfy.toml` file refuses it.

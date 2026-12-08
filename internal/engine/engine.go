@@ -164,6 +164,17 @@ type Engine struct {
 	background func(func())
 	// leadStarting is true from a lead wake until its start returns, so no second wake starts a second lead.
 	leadStarting bool
+	// notesFile is the lead's notes.md. Empty means sfy never counts its lines.
+	notesFile string
+	// notesNoted is when sfy last told the lead that notes.md is too long, in memory only.
+	notesNoted time.Time
+}
+
+// SetNotesFile tells the engine where the lead's notes.md is, so it can tell the lead when the file grows too long.
+func (e *Engine) SetNotesFile(path string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.notesFile = path
 }
 
 // SetLeadSpec sets how the engine builds the spec of a lead wake. Without it, the lead never wakes.
