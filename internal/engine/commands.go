@@ -316,7 +316,9 @@ func (e *Engine) taskCancel(req protocol.Request) (string, error) {
 		return "", err
 	}
 	t.Cancel()
-	if err := e.save(t); err != nil {
+	// cleanup saves this copy of the task again, so the copy needs the new Updated.
+	t.Updated = e.c.Now()
+	if err := e.saveUnstamped(t); err != nil {
 		return "", err
 	}
 	e.replyEnd(t)
@@ -501,16 +503,26 @@ func (e *Engine) taskArchive(req protocol.Request) (string, error) {
 	return "", e.save(t)
 }
 
-// archiveAll archives every archivable task and keeps its Updated, so the time that the task ended stays.
-// A failed save stops it, and the tasks that it saved before stay archived.
+// archiveAll archives every archivable task and names them in its reply.
 func (e *Engine) archiveAll() (string, error) {
 	tasks, err := e.st.Tasks()
 	if err != nil {
 		return "", err
 	}
+	ids, err := e.archive(tasks, func(task.Task) bool { return true })
+	if len(ids) == 0 {
+		return "No done or cancelled task to archive.", err
+	}
+	return fmt.Sprintf("Archived %s.", strings.Join(ids, ", ")), err
+}
+
+// archive archives each archivable task that old accepts and returns their ids. It keeps Updated, so the time that the task ended stays.
+// A failed save stops it, and the tasks that it saved before stay archived.
+func (e *Engine) archive(tasks []task.Task, old func(task.Task) bool) ([]string, error) {
 	var ids []string
+	var err error
 	for _, t := range tasks {
-		if !t.Archivable() {
+		if !t.Archivable() || !old(t) {
 			continue
 		}
 		t.Archive()
@@ -520,9 +532,9 @@ func (e *Engine) archiveAll() (string, error) {
 		ids = append(ids, t.ID)
 	}
 	if len(ids) == 0 {
-		return "No done or cancelled task to archive.", err
+		return nil, err
 	}
-	return fmt.Sprintf("Archived %s.", strings.Join(ids, ", ")), errors.Join(err, e.refreshStatus())
+	return ids, errors.Join(err, e.refreshStatus())
 }
 
 // resume returns an escalated task to the state it had before, and keeps its round.

@@ -94,6 +94,7 @@ func (e *Engine) endApproved(t task.Task) error {
 
 // cleanup ends a task's sessions and removes the workspace unless it holds work.
 // It clears Dir, and Tick retries it for done and cancelled tasks that still have a Dir.
+// It keeps Updated, so the age of a done or cancelled task counts from when it entered that state.
 func (e *Engine) cleanup(t task.Task) error {
 	if t.Dir == "" {
 		return nil
@@ -115,7 +116,7 @@ func (e *Engine) cleanup(t task.Task) error {
 	dir := t.Dir
 	t.Dir = ""
 	// The save comes first, so a failed save retries the whole cleanup and the lead hears of a kept workspace once.
-	if err := e.save(t); err != nil {
+	if err := e.saveUnstamped(t); err != nil {
 		return err
 	}
 	if holds {

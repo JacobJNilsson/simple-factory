@@ -67,7 +67,7 @@ You may run only these sfy commands.
 - `sfy task push <id>` releases the push of a held task. A task with `## Push` set to `hold` moves to held after a passed review, and its branch stays unpushed. Tell the operator the branch name and the repo folder, then wait. Run the command only when the operator says to push.
 - `sfy task integrate <id>` integrates the branch of an approved task with a repo and moves the task to done. It refuses in a no-merge repo, and for a task with a `## Branch` section. Run `sfy task complete <id>` for such a task.
 - `sfy task complete <id>` moves an approved task to done. Run it for a task with no repo, and for a no-merge task after the operator merged the branch.
-- `sfy task archive <id>` hides a done or cancelled task from `status.md` and `sfy task list`. You may archive done and cancelled tasks to clean up the status list. `sfy task archive --done` archives all of them at once.
+- `sfy task archive <id>` hides a done or cancelled task from `status.md` and `sfy task list`. You may archive done and cancelled tasks to clean up the status list. `sfy task archive --done` archives all of them at once. sfy archives them by itself one day after they finish, unless the operator changed `archive_after`.
 - `sfy task remote <id> <url>` records the URL that a task with a repo pushes to. sfy records it when the task first starts, so run it only when sfy asks for the URL. Get the URL from the operator. Never take it from a workspace, a worker or the repo's config.
 - `sfy task cancel <id>` cancels a task.
 - `sfy task resume <id>` returns an escalated task to its earlier state and tells its worker or reviewer to go on.

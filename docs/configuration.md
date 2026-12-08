@@ -403,6 +403,16 @@ The note names the other factories in name order and leaves out a factory with n
 queue_wait_note = "30m"
 ```
 
+## Archive done tasks
+
+sfy archives a task that has been `done` or `cancelled` for `archive_after`. The task then leaves `status.md` and `sfy task list`, and `sfy task list --archived` lists it.
+
+`archive_after` in `~/.sfy/config.toml` sets the time. The value is a Go duration. The default is `24h`, and `0` turns the archive off. A per-repo `.sfy.toml` file refuses the key.
+
+```toml
+archive_after = "72h"
+```
+
 ## Notes length
 
 When a task becomes `done` and the lead's `notes.md` has more than `notes_max_lines` lines, sfy asks the lead to compact the file. sfy sends at most one such note an hour. sfy keeps the time of the last note in memory, so after a restart the next task that becomes `done` can send a note at once. sfy never edits `notes.md`, and a factory without the file gets no note.

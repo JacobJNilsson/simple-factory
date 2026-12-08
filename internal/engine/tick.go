@@ -17,10 +17,27 @@ func (e *Engine) Tick() error {
 		return nil
 	}
 	var errs []error
-	for _, step := range []func() error{e.pickUpDrops, e.wakeSessions, e.startQueued, e.resendNotes, e.retryCleanup, e.checkWorkers} {
+	for _, step := range []func() error{e.pickUpDrops, e.wakeSessions, e.startQueued, e.resendNotes, e.retryCleanup, e.checkWorkers, e.archiveDone} {
 		errs = append(errs, step())
 	}
 	return errors.Join(errs...)
+}
+
+// archiveDone archives the done and cancelled tasks that ended archive_after ago or earlier. A zero Updated counts as old enough.
+func (e *Engine) archiveDone() error {
+	if e.cfg.ArchiveAfter == 0 {
+		return nil
+	}
+	tasks, err := e.st.Tasks()
+	if err != nil {
+		return err
+	}
+	now := e.c.Now()
+	ids, err := e.archive(tasks, func(t task.Task) bool { return now.Sub(t.Updated) >= e.cfg.ArchiveAfter })
+	for _, id := range ids {
+		e.logf("archived task %s after %s", id, e.cfg.ArchiveAfter)
+	}
+	return err
 }
 
 // startQueued gives the free slots under max_workers and max_workers_machine to the tasks that wait for a slot, oldest wait first.

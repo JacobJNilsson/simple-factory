@@ -294,7 +294,9 @@ func (e *Engine) atPushAgent(t task.Task) bool {
 // finish completes a task whose process reached done, as sfy task complete does.
 func (e *Engine) finish(t task.Task) error {
 	t.Complete()
-	if err := e.save(t); err != nil {
+	// cleanup saves this copy of the task again, so the copy needs the new Updated.
+	t.Updated = e.c.Now()
+	if err := e.saveUnstamped(t); err != nil {
 		return err
 	}
 	e.replyEnd(t)

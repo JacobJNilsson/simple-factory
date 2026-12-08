@@ -48,6 +48,7 @@ func TestLoadGivesSpecDefaultsForAnEmptyFolder(t *testing.T) {
 		LeadStartTimeout:  90 * time.Second,
 		QueueWaitNote:     10 * time.Minute,
 		NotesMaxLines:     90,
+		ArchiveAfter:      24 * time.Hour,
 		Provider:          "claude",
 		Multiplexer:       "tmux",
 		Models:            config.Models{Lead: "opus", Worker: "sonnet", Reviewer: "sonnet"},
@@ -320,6 +321,19 @@ func TestLoadAcceptsANotesMaxLinesOfZeroAndRefusesANegativeOne(t *testing.T) {
 	var bad *config.SettingError
 	if !errors.As(negativeErr, &bad) || !bad.NonNegativeCount || negativeErr.Error() != "config: notes_max_lines must be 0 or more" {
 		t.Errorf("-1: want a SettingError for a count of 0 or more, got %v", negativeErr)
+	}
+}
+
+func TestLoadAcceptsAnArchiveAfterOfZeroAndRefusesANegativeOne(t *testing.T) {
+	zero, zeroErr := config.Load(writeConfig(t, "archive_after = \"0s\"\n"))
+	_, negativeErr := config.Load(writeConfig(t, "archive_after = \"-1h\"\n"))
+
+	if zeroErr != nil || zero.ArchiveAfter != 0 {
+		t.Errorf("0s: got %v, %v", zero.ArchiveAfter, zeroErr)
+	}
+	var bad *config.SettingError
+	if !errors.As(negativeErr, &bad) || bad.Setting != "archive_after" || !bad.NonNegative {
+		t.Errorf("-1h: want a SettingError for a duration of 0 or more, got %v", negativeErr)
 	}
 }
 
