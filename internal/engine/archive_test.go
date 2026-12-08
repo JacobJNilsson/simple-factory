@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -100,6 +102,43 @@ func TestTaskArchiveDoneStopsAtAFailedSaveAndShowsTheTasksItSaved(t *testing.T) 
 
 	if s := v.status(t); strings.Contains(s, "| t1 |") || !strings.Contains(s, "| t2 |") {
 		t.Fatalf("status.md:\n%s", s)
+	}
+}
+
+// An archive_after of 0 turns the archive off. A zero Updated says that the age is unknown, and such a task counts as old.
+func TestTickArchivesADoneOrCancelledTaskThatEndedArchiveAfterAgo(t *testing.T) {
+	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	const day = 24 * time.Hour
+	for _, c := range []struct {
+		name    string
+		after   time.Duration
+		state   task.State
+		updated time.Time
+		want    bool
+	}{
+		{"done 25 hours ago", day, task.Done, now.Add(-25 * time.Hour), true},
+		{"cancelled 25 hours ago", day, task.Cancelled, now.Add(-25 * time.Hour), true},
+		{"done 23 hours ago", day, task.Done, now.Add(-23 * time.Hour), false},
+		{"approved 25 hours ago", day, task.Approved, now.Add(-25 * time.Hour), false},
+		{"done at an unknown time", day, task.Done, time.Time{}, true},
+		{"turned off", 0, task.Done, now.Add(-25 * time.Hour), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := newEnv(t)
+			cfg := config.Config{ReviewRounds: 3, MaxWorkers: 2, ResendMinutes: 5, ArchiveAfter: c.after}
+			v.e = engine.New(v.st, v.l, v.ch, v.ws, cfg, v.clock)
+			v.clock.now = now
+			v.seedAll(t, task.Task{ID: "t1", State: c.state, Updated: c.updated})
+
+			v.tick(t)
+
+			if got := v.state(t, "t1"); got.Archived != c.want || !got.Updated.Equal(c.updated) {
+				t.Fatalf("got %+v", got)
+			}
+			if c.want && strings.Contains(v.status(t), "| t1 |") {
+				t.Fatalf("status.md still lists t1:\n%s", v.status(t))
+			}
+		})
 	}
 }
 

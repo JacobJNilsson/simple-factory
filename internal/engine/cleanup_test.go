@@ -315,6 +315,34 @@ func TestTickWaitsBeforeItRetriesTheCleanupOfADoneTaskWhoseRemoveFails(t *testin
 	}
 }
 
+// archive_after counts from when the task became done or cancelled, so no cleanup moves Updated from that time.
+// A cleanup that fails at once runs again on the tick two hours later.
+func TestCleanupKeepsTheTimeThatTheTaskEnded(t *testing.T) {
+	for _, c := range []struct {
+		command   string
+		from      task.State
+		removeErr error
+	}{
+		{"task complete", task.Approved, nil},
+		{"task complete", task.Approved, errors.New("permission denied")},
+		{"task cancel", task.Working, nil},
+	} {
+		v := newEnv(t)
+		v.seed(t, c.from, 1)
+		ended := v.clock.now
+		v.ws.removeErr = c.removeErr
+		v.run("lead", "", c.command, "", "t1")
+		v.ws.removeErr = nil
+		v.clock.now = ended.Add(2 * time.Hour)
+
+		v.tick(t)
+
+		if got := v.state(t, "t1"); got.Dir != "" || !got.Updated.Equal(ended) {
+			t.Errorf("%s with remove error %v: dir %q, updated %v", c.command, c.removeErr, got.Dir, got.Updated)
+		}
+	}
+}
+
 // A stop that fails while alive still answers "runs" waits before the next try.
 func TestTickWaitsBeforeItRetriesAFailedStopWhileAliveSaysRuns(t *testing.T) {
 	v := newEnv(t)

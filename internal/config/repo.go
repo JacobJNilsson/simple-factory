@@ -47,7 +47,7 @@ func (s repoSettings) apply(c *Config) {
 
 // globalOnly lists the top-level settings that only the factory's layers accept. The process package reads agents, lists and start.
 var globalOnly = []string{
-	"review_rounds", "max_workers", "max_workers_machine", "resend_minutes", "note_fallback_after", "check_timeout", "lead_start_timeout", "queue_wait_note", "notes_max_lines", "provider", "multiplexer", "models", "allow",
+	"review_rounds", "max_workers", "max_workers_machine", "resend_minutes", "note_fallback_after", "check_timeout", "lead_start_timeout", "queue_wait_note", "notes_max_lines", "archive_after", "provider", "multiplexer", "models", "allow",
 	"headless", "deny_read", "allow_write", "pass_env", "multiplexers", "session_settings", "session_rules", "wake",
 	"agent_prefix", "agents", "lists", "start",
 }
