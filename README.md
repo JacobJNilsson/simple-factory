@@ -188,3 +188,7 @@ See `docs/configuration.md` for the details of each item.
 
 - `SPEC.md` holds the full behaviour.
 - `docs/` holds the examples and details, including `docs/releasing.md`.
+
+## License
+
+MIT. See LICENSE.
