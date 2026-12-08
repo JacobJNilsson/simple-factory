@@ -8,3 +8,5 @@
 - To see tasks, use `sfy status` and `sfy task show`. Read other files in the factory folder with the Read tool.
 - Look at a repo or a folder with the Read, Glob and Grep tools, never with cd, ls or cat chains.
 - Workers and reviewers do not read `notes.md`. Copy what a task needs into its task file.
+- Keep `notes.md` short. After each completed task, remove what no longer guides your work, such as finished goals and settled questions. Merge lines that say the same thing.
+- sfy may send you a note that `notes.md` has more lines than its limit. Then rewrite `notes.md` under that limit before your next task step. Keep the goals, the operator's decisions, the open questions and the lessons. Remove the rest.
