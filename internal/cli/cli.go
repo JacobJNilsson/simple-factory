@@ -56,7 +56,8 @@ const usage = `usage:
   sfy task integrate <id>
   sfy task release <id>
   sfy task push <id>   the old name of sfy task release
-  sfy task archive <id>
+  sfy task archive <id>|--done
+                       archive one done or cancelled task, or all of them with --done (operator and lead)
   sfy task remote <id> <url>
                        record the URL that a task pushes to (operator and lead)
   sfy send <agent> <text...>

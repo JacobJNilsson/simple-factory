@@ -46,6 +46,7 @@ func TestParse(t *testing.T) {
 		{"task queue", []string{"task", "queue", "t1"}, protocol.Request{Command: "task queue", Args: []string{"t1"}}},
 		{"task cancel", []string{"task", "cancel", "t1"}, protocol.Request{Command: "task cancel", Args: []string{"t1"}}},
 		{"task archive", []string{"task", "archive", "t1"}, protocol.Request{Command: "task archive", Args: []string{"t1"}}},
+		{"task archive done", []string{"task", "archive", "--done"}, protocol.Request{Command: "task archive", Args: []string{"--done"}}},
 		{"task remote", []string{"task", "remote", "t1", "/srv/git/r.git"}, protocol.Request{Command: "task remote", Args: []string{"t1", "/srv/git/r.git"}}},
 		{"task list archived", []string{"task", "list", "--archived"}, protocol.Request{Command: "task list", Args: []string{"--archived"}}},
 		{"task resume", []string{"task", "resume", "t1"}, protocol.Request{Command: "task resume", Args: []string{"t1"}}},
