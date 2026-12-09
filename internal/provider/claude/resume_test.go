@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JacobJNilsson/simple-factory/internal/identity"
-	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
@@ -84,22 +82,6 @@ func TestWorkerResumeWritesTheSameSettingsAsTheFirstStart(t *testing.T) {
 		if got := flagValue(t, a, "--permission-mode"); got != "acceptEdits" {
 			t.Errorf("permission mode %q", got)
 		}
-	}
-}
-
-func TestWorkerResumeIssuesANewToken(t *testing.T) {
-	p, home := setup(t, bin)
-	startWorker(t, p)
-	f := identity.Folder{Home: home}
-	old := f.Token("worker-t1")
-
-	command(t, p, resumeSpec())
-
-	if _, err := f.Authenticate(protocol.Caller{Agent: "worker-t1", Token: old}); err == nil {
-		t.Error("the old token still works")
-	}
-	if got, err := f.Authenticate(protocol.Caller{Agent: "worker-t1", Token: f.Token("worker-t1")}); err != nil || got != "worker-t1" {
-		t.Errorf("the new token names %q, %v", got, err)
 	}
 }
 

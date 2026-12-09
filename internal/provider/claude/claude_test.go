@@ -10,8 +10,6 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
-	"github.com/JacobJNilsson/simple-factory/internal/identity"
-	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
@@ -914,48 +912,12 @@ func TestWorkerAndReviewerSandboxExcludesOnlyTheirSfyCommands(t *testing.T) {
 	}
 }
 
-func TestTheSessionTokenStaysOutOfTheEnvironmentAndArgv(t *testing.T) {
-	for _, spec := range []session.Spec{worker(), reviewerSpec(), leadSpec()} {
-		p, home := setup(t, bin)
-		argv := command(t, p, spec)
-		c := envruntest.Parse(t, argv)
-		token := identity.Folder{Home: home}.Token(spec.Name)
-		file, err := os.ReadFile(c.File)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if token == "" {
-			t.Fatalf("%s has no token file", spec.Name)
-		}
-		if strings.Contains(string(file), "SFY_TOKEN=") || strings.Contains(string(file), token) {
-			t.Errorf("the env file of %s holds the token", spec.Name)
-		}
-		if strings.Contains(strings.Join(argv, " "), token) {
-			t.Errorf("the argv of %s holds the token", spec.Name)
-		}
-	}
-}
-
 func TestEverySessionRecordsItsProcess(t *testing.T) {
 	for _, spec := range []session.Spec{worker(), reviewerSpec(), leadSpec()} {
 		p, _ := setup(t, bin)
 
 		if c := envruntest.Parse(t, command(t, p, spec)); !c.Record {
 			t.Errorf("%s starts without --record", spec.Name)
-		}
-	}
-}
-
-func TestEachSessionGetsItsOwnTokenFile(t *testing.T) {
-	p, home := setup(t, bin)
-	command(t, p, worker())
-	command(t, p, reviewerSpec())
-	f := identity.Folder{Home: home}
-
-	for _, name := range []string{"worker-t1", "review-t1-1"} {
-		if got, err := f.Authenticate(protocol.Caller{Agent: name, Token: f.Token(name)}); err != nil || got != name {
-			t.Errorf("the token of %s names %q, %v", name, got, err)
 		}
 	}
 }

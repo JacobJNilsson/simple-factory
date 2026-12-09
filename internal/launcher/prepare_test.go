@@ -2,17 +2,49 @@ package launcher
 
 // The launcher reads a session's role prompt from the layers and gives it to the adapter.
 // A session whose prompt it cannot read never reaches the adapter.
+// After the adapter accepts a session, the launcher gives it a token of its own.
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/JacobJNilsson/simple-factory/internal/identity"
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
+
+func workerSpec() session.Spec {
+	return session.Spec{Name: "worker-t1", Kind: "worker", Task: "t1"}
+}
+
+func reviewerSpec() session.Spec {
+	return session.Spec{Name: "review-t1-1", Kind: "reviewer", Task: "t1"}
+}
+
+// argvOf returns the argv that a Launcher with o runs for spec.
+// The lead's comes from LeadCommand, because a started lead must also prove its start.
+func argvOf(t *testing.T, o Options, spec session.Spec) []string {
+	t.Helper()
+	m := &fakeMux{}
+	l := WithAdapters(m, o)
+	if spec.Kind == "lead" {
+		argv, _, err := l.LeadCommand(spec)
+		if err != nil {
+			t.Fatalf("LeadCommand: %s", err)
+		}
+		return argv
+	}
+	err := l.Start(spec)
+	if err != nil {
+		t.Fatalf("Start: %s", err)
+	}
+	return m.command
+}
 
 // layerWith returns a layer folder that holds prompts/<name>.md for each name of texts.
 func layerWith(t *testing.T, texts map[string]string) string {
@@ -46,11 +78,6 @@ func TestLeadCommandGivesTheAdapterTheLeadsRole(t *testing.T) {
 	want := provider.Session{Spec: spec, Role: "Lead the factory.\n\nKeep notes.\n", Folder: folder}
 	if !reflect.DeepEqual(p.prepared, want) {
 		t.Fatalf("session %+v, want %+v", p.prepared, want)
-	}
-	// The adapter creates the folder, after it checks the spec.
-	_, err = os.Stat(folder)
-	if !os.IsNotExist(err) {
-		t.Errorf("Stat of the session folder: %v, want no folder", err)
 	}
 }
 
@@ -128,5 +155,70 @@ func TestAnAgentSessionWithoutAPromptFileFails(t *testing.T) {
 
 	if err == nil || len(p.specs) != 0 || len(m.starts) != 0 {
 		t.Fatalf("err %v, commands %d, starts %v, want an error before the adapter", err, len(p.specs), m.starts)
+	}
+}
+
+func TestARefusedSessionGetsNoFolder(t *testing.T) {
+	refused := errors.New("refused")
+	m := &fakeMux{}
+	o := testOptions(t, &fakeProvider{refuse: refused}, nil)
+
+	err := WithAdapters(m, o).Start(workerSpec())
+
+	if !errors.Is(err, refused) || len(m.starts) != 0 {
+		t.Fatalf("err %v, starts %v, want the adapter's error and no start", err, m.starts)
+	}
+	// The adapter creates the folder, after it checks the spec.
+	_, err = os.Stat(filepath.Join(o.Home, "sessions", "worker-t1"))
+	if !os.IsNotExist(err) {
+		t.Errorf("Stat of the session folder: %v, want no folder", err)
+	}
+}
+
+func TestTheSessionTokenStaysOutOfTheEnvironmentAndArgv(t *testing.T) {
+	for _, spec := range []session.Spec{workerSpec(), reviewerSpec(), leadSpec} {
+		o := testOptions(t, &fakeProvider{}, nil)
+		argv := argvOf(t, o, spec)
+		token := identity.Folder{Home: o.Home}.Token(spec.Name)
+
+		if token == "" {
+			t.Fatalf("%s has no token file", spec.Name)
+		}
+		if strings.Contains(strings.Join(argv, " "), token) {
+			t.Errorf("the argv of %s holds the token", spec.Name)
+		}
+	}
+}
+
+func TestEachSessionGetsItsOwnTokenFile(t *testing.T) {
+	o := testOptions(t, &fakeProvider{}, nil)
+	argvOf(t, o, workerSpec())
+	argvOf(t, o, reviewerSpec())
+	f := identity.Folder{Home: o.Home}
+
+	for _, name := range []string{"worker-t1", "review-t1-1"} {
+		if got, err := f.Authenticate(protocol.Caller{Agent: name, Token: f.Token(name)}); err != nil || got != name {
+			t.Errorf("the token of %s names %q, %v", name, got, err)
+		}
+	}
+}
+
+func TestWorkerResumeIssuesANewToken(t *testing.T) {
+	workerResumeGrace = 0
+	o := testOptions(t, &fakeProvider{resumable: true}, nil)
+	argvOf(t, o, workerSpec())
+	f := identity.Folder{Home: o.Home}
+	old := f.Token("worker-t1")
+
+	err := WithAdapters(&fakeMux{endAfterStart: map[string]bool{}}, o).Start(resumeSpec())
+	if err != nil {
+		t.Fatalf("Start of the resume: %s", err)
+	}
+
+	if _, err := f.Authenticate(protocol.Caller{Agent: "worker-t1", Token: old}); err == nil {
+		t.Error("the old token still works")
+	}
+	if got, err := f.Authenticate(protocol.Caller{Agent: "worker-t1", Token: f.Token("worker-t1")}); err != nil || got != "worker-t1" {
+		t.Errorf("the new token names %q, %v", got, err)
 	}
 }

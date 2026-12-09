@@ -4,12 +4,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
-// prepare reads the session's role prompt and returns p's command for the session.
+// prepare reads the session's role prompt, gets p's command for the session and issues the session's token.
 // It reads the prompt first, so a missing prompt leaves no session file behind.
 func (l launcher) prepare(p provider.Provider, spec session.Spec) ([]string, error) {
 	role, err := l.role(spec)
@@ -21,7 +22,14 @@ func (l launcher) prepare(p provider.Provider, spec session.Spec) ([]string, err
 		role = strings.ReplaceAll(role, "<branch>", spec.Branch)
 	}
 	cmd, err := p.Command(provider.Session{Spec: spec, Role: role, Folder: filepath.Join(l.Home, "sessions", spec.Name)})
-	return cmd.Argv, err
+	if err != nil {
+		return nil, err
+	}
+	// The token stays in its file, because every child of the session sees the environment and may print it.
+	if _, err := (identity.Folder{Home: l.Home}).Issue(spec.Name); err != nil {
+		return nil, err
+	}
+	return cmd.Argv, nil
 }
 
 // role returns the prompt of a session. A spec with a Role takes that prompt, and its RepoRole part for a task with a repo.

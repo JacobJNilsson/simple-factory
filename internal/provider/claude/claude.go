@@ -14,7 +14,6 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun"
-	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
@@ -115,10 +114,6 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 		return provider.Command{}, err
 	}
 	if err := removeStaleNote(a.home, spec.Name); err != nil {
-		return provider.Command{}, err
-	}
-	// The token stays in its file, because every child of the session sees the environment and may print it.
-	if _, err := (identity.Folder{Home: a.home}).Issue(spec.Name); err != nil {
 		return provider.Command{}, err
 	}
 	env := []string{"SFY_AGENT=" + spec.Name}
