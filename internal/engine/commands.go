@@ -462,7 +462,7 @@ func (e *Engine) feedbackMode(t task.Task) (task.FeedbackMode, process.Position)
 		return task.ModeReopen, process.Position{}
 	case a.Feedback == process.FeedbackReopen:
 		return task.ModeReopen, process.Position{}
-	case a.Feedback == process.FeedbackMessage && a.Harness == process.Claude:
+	case a.Feedback == process.FeedbackMessage && a.Role().RunsSession():
 		return task.ModeMessage, process.Position{}
 	case a.Feedback == process.FeedbackMessage:
 		return task.ModeReopen, process.Position{}
@@ -477,7 +477,7 @@ func (e *Engine) feedbackMode(t task.Task) (task.FeedbackMode, process.Position)
 // sessionAt returns the session of the claude agent at the task's position, or the task's worker when no claude agent is there.
 func (e *Engine) sessionAt(t task.Task) string {
 	at := t.Position()
-	if e.proc.Agents[at.Agent].Harness == process.Claude {
+	if e.proc.Agents[at.Agent].Role().RunsSession() {
 		return e.sess.nameOf(t, at.Agent)
 	}
 	return e.workerOf(t)

@@ -22,8 +22,7 @@ func pushRefusal(proc process.Process, t task.Task) error {
 
 // atPushStep reports whether task t is at a claude agent of proc that ends when its worker reports the push.
 func atPushStep(proc process.Process, t task.Task) bool {
-	a := proc.Agents[t.Position().Agent]
-	return a.Harness == process.Claude && a.Ends == process.EndsPushed
+	return proc.Agents[t.Position().Agent].Role() == process.RolePush
 }
 
 // noPushURLNote returns the reason of a task that escalates because it has no recorded push URL.

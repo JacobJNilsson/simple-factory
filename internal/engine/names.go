@@ -35,7 +35,7 @@ func (s *sessions) owners() []process.Agent {
 	for _, name := range slices.Sorted(maps.Keys(s.proc.Agents)) {
 		a := s.proc.Agents[name]
 		switch {
-		case a.Harness != process.Claude || a.Like != "":
+		case !a.Role().RunsSession() || a.Like != "":
 		case a.Session == process.SessionRound:
 			round = append(round, a)
 		default:

@@ -84,11 +84,11 @@ func (e *Engine) passTo(t task.Task, at, next process.Position, target process.T
 	return e.enter(t, next, h)
 }
 
-// enter starts the agent at at by its harness. A shell agent with nothing to run passes at once.
+// enter starts the agent at at by its role. A shell agent with nothing to run passes at once.
 func (e *Engine) enter(t task.Task, at process.Position, h handoff) (string, error) {
 	a := e.proc.Agents[at.Agent]
-	switch {
-	case a.Harness == process.Shell:
+	switch a.Role() {
+	case process.RoleShell:
 		cmds, dropDir, err := e.shellRun(t, a)
 		if err != nil {
 			return "", err
@@ -101,15 +101,15 @@ func (e *Engine) enter(t task.Task, at process.Position, h handoff) (string, err
 			return e.startShell(t, at, a, cmds, dropDir, h)
 		}
 		return e.passFrom(t, at, h)
-	case a.Harness == process.Claude && a.Ends == process.EndsVerdict:
+	case process.RoleVerdict:
 		return "", e.startReview(t, at, h.report, h.checked)
-	case a.Harness == process.Claude && a.Ends == process.EndsPushed:
+	case process.RolePush:
 		return "", e.askPush(t, at, h.from)
-	case a.Harness == process.Claude:
+	case process.RoleWork:
 		return "", e.workOn(t, at, h)
-	case a.Harness == process.Operator:
+	case process.RoleHold:
 		return "", e.hold(t, at)
-	case a.Harness == process.Lead:
+	case process.RoleApprove:
 		return "", e.approve(t, at, h.pushed)
 	}
 	return "", fmt.Errorf("task %s cannot enter %s: sfy has no %s harness", t.ID, at, a.Harness)
@@ -282,8 +282,7 @@ func (e *Engine) workerPosition(t task.Task) process.Position {
 
 // isWorker reports whether an agent is a claude agent that ends at done, which runs in the worker's session.
 func (e *Engine) isWorker(name string) bool {
-	a := e.proc.Agents[name]
-	return a.Harness == process.Claude && a.Ends == process.EndsDone
+	return e.proc.Agents[name].Role() == process.RoleWork
 }
 
 // atPushAgent reports whether the task is at a claude agent that ends when its worker reports the push.
