@@ -16,6 +16,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/drop"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
+	"github.com/JacobJNilsson/simple-factory/internal/engine/wakecap"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
@@ -121,12 +122,8 @@ type Engine struct {
 	drops *drop.Folder
 	// proc is the task process, which decides the agent that comes after each one.
 	proc process.Process
-	// wakeDue holds the sessions that got a message since the last tick, so the tick may wake them.
-	wakeDue map[string]bool
-	// wakeTimes holds when sfy woke each session, in memory only, for the cap of wake.max_per_hour.
-	wakeTimes map[string][]time.Time
-	// wakeCapTold holds the sessions for which sfy told the lead that the cap stops their wakes.
-	wakeCapTold map[string]bool
+	// wakeCap holds the sessions that the next tick may wake, and the recent wakes that wake.max_per_hour counts.
+	wakeCap *wakecap.Wakes
 	// lead gives the spec of a lead wake. Without it, the lead never wakes.
 	lead LeadSpecs
 	// background runs a launcher call outside the lock, so a slow lead start blocks no command or tick.
@@ -249,7 +246,7 @@ func (e *Engine) logf(format string, args ...any) {
 // ch gives notes to sessions without typing. A nil ch means that every note is typed.
 func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg config.Config, c Clock) *Engine {
 	e := &Engine{st: st, l: l, w: w, cfg: cfg, c: c, startFails: map[string]int{}, cleanupRetries: map[string]*cleanupRetry{}, depNoted: map[string]bool{}, slotWait: map[string]time.Time{}, slotNoted: map[string]bool{}, checking: map[string]checkRun{}, proc: process.Default(),
-		wakeDue: map[string]bool{}, wakeTimes: map[string][]time.Time{}, wakeCapTold: map[string]bool{},
+		wakeCap:    wakecap.New(cfg.Wake.MaxPerHour),
 		background: func(f func()) { go f() }}
 	e.sess = &sessions{
 		l: l, cfg: cfg, proc: e.proc, logf: e.logf,
