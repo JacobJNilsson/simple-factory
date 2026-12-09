@@ -74,13 +74,14 @@ func setupSandbox(t *testing.T) (provider.Provider, string) {
 	return claude.New(cfg, home, bin, []string{home}), home
 }
 
+// command returns the argv of the adapter's command for spec.
 func command(t *testing.T, p provider.Provider, spec session.Spec) []string {
 	t.Helper()
-	argv, err := p.Command(claude.Session(p, spec))
+	cmd, err := p.Command(claude.Session(p, spec))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return argv
+	return cmd.Argv
 }
 
 func settingsPath(home, name string) string {
@@ -437,12 +438,12 @@ func TestArgvPassesTheSessionsRoleToClaude(t *testing.T) {
 	s := claude.Session(p, worker())
 	s.Role = "Count the parts."
 
-	argv, err := p.Command(s)
+	cmd, err := p.Command(s)
 	if err != nil {
 		t.Fatalf("Command: %s", err)
 	}
 
-	got := flagValue(t, argv, "--append-system-prompt")
+	got := flagValue(t, cmd.Argv, "--append-system-prompt")
 	if got != "Count the parts." {
 		t.Errorf("system prompt %q, want the session's role", got)
 	}

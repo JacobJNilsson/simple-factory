@@ -156,11 +156,11 @@ func (p *fakeProvider) Resumes(spec session.Spec) bool {
 	return p.resumable && spec.Resume
 }
 
-func (p *fakeProvider) Command(s provider.Session) ([]string, error) {
+func (p *fakeProvider) Command(s provider.Session) (provider.Command, error) {
 	p.prepared = s
 	p.spec = s.Spec
 	p.specs = append(p.specs, s.Spec)
-	return []string{"agent", "--flag"}, nil
+	return provider.Command{Argv: []string{"agent", "--flag"}}, nil
 }
 
 func TestAFailedPreflightStartsNoSession(t *testing.T) {

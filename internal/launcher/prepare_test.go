@@ -33,8 +33,7 @@ func layerWith(t *testing.T, texts map[string]string) string {
 
 func TestLeadCommandGivesTheAdapterTheLeadsRole(t *testing.T) {
 	p := &fakeProvider{}
-	o := testOptions(p, nil)
-	o.Home = t.TempDir()
+	o := testOptions(t, p, nil)
 	o.Layers = []string{layerWith(t, map[string]string{"lead": "Lead the factory.\n", "lead-memory": "Keep notes.\n"})}
 	spec := session.Spec{Name: "lead", Kind: "lead"}
 
@@ -108,7 +107,7 @@ func TestWorkerPromptNamesTheTaskBranchInItsPush(t *testing.T) {
 
 func TestAnAgentSessionTakesThePromptOfItsRole(t *testing.T) {
 	p := &fakeProvider{}
-	o := testOptions(p, nil)
+	o := testOptions(t, p, nil)
 	o.Layers = []string{layerWith(t, map[string]string{"loader": "Load the source.\n"})}
 	spec := session.Spec{Name: "loader-t1", Kind: "worker", Role: "loader", RepoRole: "worker-repo", HasRepo: true}
 

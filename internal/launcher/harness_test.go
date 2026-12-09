@@ -12,24 +12,26 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
-// testOptions returns the Options of a Launcher whose only adapter is p, under the name claude.
-func testOptions(p provider.Provider, log io.Writer) Options {
-	return Options{Adapters: map[string]provider.Provider{"claude": p}, Fallback: "claude", LeadWait: config.DefaultLeadStartTimeout, Log: log}
+// testOptions returns the Options of a Launcher with a temporary factory folder, whose only adapter is p, under the name claude.
+func testOptions(t *testing.T, p provider.Provider, log io.Writer) Options {
+	t.Helper()
+	return Options{
+		Adapters: map[string]provider.Provider{"claude": p}, Fallback: "claude", LeadWait: config.DefaultLeadStartTimeout, Log: log,
+		Home: t.TempDir(),
+	}
 }
 
-// testLauncher returns a Launcher over m with the Options of testOptions and a temporary factory folder.
+// testLauncher returns a Launcher over m with the Options of testOptions.
 func testLauncher(t *testing.T, m mux.Mux, p provider.Provider, log io.Writer) Launcher {
 	t.Helper()
-	o := testOptions(p, log)
-	o.Home = t.TempDir()
-	return WithAdapters(m, o)
+	return WithAdapters(m, testOptions(t, p, log))
 }
 
 func TestReadyAndDeliverReachTheFallbackAdapter(t *testing.T) {
 	claude := &fakeProvider{deliverable: true}
 	// The lead script of this adapter already ran its start hook, so only this adapter answers ready.
 	other := &fakeProvider{deliverable: true, lead: &leadScript{runs: []leadRun{provedRun}, started: 1}}
-	o := testOptions(claude, nil)
+	o := testOptions(t, claude, nil)
 	o.Adapters["other"], o.Fallback = other, "other"
 	l := WithAdapters(&fakeMux{}, o)
 
@@ -49,7 +51,7 @@ func TestReadyAndDeliverReachTheFallbackAdapter(t *testing.T) {
 
 func TestStartPicksTheAdapterOfTheHarness(t *testing.T) {
 	m, claude, other := &fakeMux{}, &fakeProvider{}, &fakeProvider{}
-	o := testOptions(claude, nil)
+	o := testOptions(t, claude, nil)
 	o.Adapters["other"] = other
 	l := WithAdapters(m, o)
 
@@ -66,7 +68,7 @@ func TestStartPicksTheAdapterOfTheHarness(t *testing.T) {
 
 func TestRefusedCommandAsksTheLeadAdapter(t *testing.T) {
 	lead, other := &fakeProvider{refused: []string{"/clear"}}, &fakeProvider{refused: []string{"/stop"}}
-	o := testOptions(lead, nil)
+	o := testOptions(t, lead, nil)
 	o.Adapters["other"] = other
 	l := WithAdapters(&fakeMux{}, o)
 

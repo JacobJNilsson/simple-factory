@@ -101,8 +101,9 @@ func leadRig(t *testing.T, runs ...leadRun) (*fakeMux, *fakeProvider) {
 	return &fakeMux{lead: s}, &fakeProvider{lead: s}
 }
 
-func withWait(m *fakeMux, p *fakeProvider, wait time.Duration, log io.Writer) Launcher {
-	o := testOptions(p, log)
+func withWait(t *testing.T, m *fakeMux, p *fakeProvider, wait time.Duration, log io.Writer) Launcher {
+	t.Helper()
+	o := testOptions(t, p, log)
 	o.LeadWait = wait
 	return WithAdapters(m, o)
 }
@@ -112,7 +113,7 @@ var leadSpec = session.Spec{Name: "lead", Kind: "lead"}
 func TestAFreshLeadThatExitsAtOnceFailsAndIsStopped(t *testing.T) {
 	m, p := leadRig(t, leadRun{alive: []check{gone}, hookAt: never})
 
-	resumed, err := withWait(m, p, time.Hour, nil).StartLead(leadSpec)
+	resumed, err := withWait(t, m, p, time.Hour, nil).StartLead(leadSpec)
 
 	var failed *LeadStartError
 	if !errors.As(err, &failed) || failed.Why != "its session ended before its SessionStart hook ran" || resumed {
@@ -142,7 +143,7 @@ func TestAFreshLeadStartsOnlyWithProofFromALiveSession(t *testing.T) {
 	} {
 		m, p := leadRig(t, c.run)
 
-		_, err := withWait(m, p, c.wait, nil).StartLead(leadSpec)
+		_, err := withWait(t, m, p, c.wait, nil).StartLead(leadSpec)
 
 		why := ""
 		var failed *LeadStartError
@@ -165,7 +166,7 @@ func TestAResumeThatEndsLaterFallsBackToAProvedFreshStart(t *testing.T) {
 	p.resumable = true
 	var log bytes.Buffer
 
-	resumed, err := withWait(m, p, time.Hour, &log).StartLead(leadSpec)
+	resumed, err := withWait(t, m, p, time.Hour, &log).StartLead(leadSpec)
 
 	if err != nil || resumed {
 		t.Fatalf("resumed %v, err %v", resumed, err)
@@ -195,7 +196,7 @@ func TestAResumeGetsAtMostOneFreshStart(t *testing.T) {
 		m, p := leadRig(t, c.runs...)
 		p.resumable, m.stopErr = true, c.stopErr
 
-		resumed, err := withWait(m, p, time.Millisecond, nil).StartLead(leadSpec)
+		resumed, err := withWait(t, m, p, time.Millisecond, nil).StartLead(leadSpec)
 
 		var failed *LeadStartError
 		if resumed != c.wantResumed || len(m.starts) != c.wantStarts || errors.As(err, &failed) != c.wantFailed ||
@@ -232,7 +233,7 @@ func TestAFailedLeadStartKeepsTheLastTextOfItsTerminal(t *testing.T) {
 		m, p := leadRig(t, leadRun{alive: []check{gone}, hookAt: never, panes: c.panes})
 		m.captureErr = c.captureErr
 
-		_, err := withWait(m, p, time.Hour, nil).StartLead(leadSpec)
+		_, err := withWait(t, m, p, time.Hour, nil).StartLead(leadSpec)
 
 		var failed *LeadStartError
 		if !errors.As(err, &failed) {
@@ -251,7 +252,7 @@ func TestAFailedResumeAndFreshStartReportThePaneOfTheFreshStart(t *testing.T) {
 	)
 	p.resumable = true
 
-	_, err := withWait(m, p, time.Hour, nil).StartLead(leadSpec)
+	_, err := withWait(t, m, p, time.Hour, nil).StartLead(leadSpec)
 
 	var failed *LeadStartError
 	if !errors.As(err, &failed) || failed.Pane != "fresh text" {
@@ -271,7 +272,7 @@ func TestALeadStartOfTheEngineWaitsForTheSameProof(t *testing.T) {
 	m, p := leadRig(t, leadRun{alive: []check{gone}, hookAt: never}, provedRun)
 	p.resumable = true
 
-	err := withWait(m, p, time.Hour, nil).Start(leadSpec)
+	err := withWait(t, m, p, time.Hour, nil).Start(leadSpec)
 
 	if err != nil || len(p.specs) != 2 || !p.specs[1].Fresh {
 		t.Fatalf("err %v, specs %+v", err, p.specs)

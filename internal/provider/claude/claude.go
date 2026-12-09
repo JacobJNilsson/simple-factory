@@ -92,34 +92,34 @@ type settings struct {
 
 var sessionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// Command writes the session's settings file and returns the argv that starts claude.
-func (a adapter) Command(s provider.Session) ([]string, error) {
+// Command writes the session's settings file and returns the command that starts claude.
+func (a adapter) Command(s provider.Session) (provider.Command, error) {
 	spec := s.Spec
 	switch spec.Kind {
 	case "lead", "worker", "reviewer":
 	default:
-		return nil, fmt.Errorf("claude: unknown session kind %q", spec.Kind)
+		return provider.Command{}, fmt.Errorf("claude: unknown session kind %q", spec.Kind)
 	}
 	if spec.Kind != "lead" && spec.TaskFile == "" {
-		return nil, fmt.Errorf("claude: %s has no task file", spec.Name)
+		return provider.Command{}, fmt.Errorf("claude: %s has no task file", spec.Name)
 	}
 	if !sessionName.MatchString(spec.Name) {
-		return nil, fmt.Errorf("claude: bad session name %q", spec.Name)
+		return provider.Command{}, fmt.Errorf("claude: bad session name %q", spec.Name)
 	}
 	// A failed resume must leave the session's files and token as they are.
 	if spec.Resume && !a.Resumes(spec) {
-		return nil, &NoConversationError{Name: spec.Name}
+		return provider.Command{}, &NoConversationError{Name: spec.Name}
 	}
 	path, err := a.writeSettings(spec, s.Folder)
 	if err != nil {
-		return nil, err
+		return provider.Command{}, err
 	}
 	if err := removeStaleNote(a.home, spec.Name); err != nil {
-		return nil, err
+		return provider.Command{}, err
 	}
 	// The token stays in its file, because every child of the session sees the environment and may print it.
 	if _, err := (identity.Folder{Home: a.home}).Issue(spec.Name); err != nil {
-		return nil, err
+		return provider.Command{}, err
 	}
 	env := []string{"SFY_AGENT=" + spec.Name}
 	if spec.Task != "" {
@@ -143,12 +143,12 @@ func (a adapter) Command(s provider.Session) ([]string, error) {
 	// The lead gets the skills too, because it runs in the working folder and sees no skill in the factory folder.
 	plugin, err := a.pluginArgs(filepath.Dir(path))
 	if err != nil {
-		return nil, err
+		return provider.Command{}, err
 	}
 	argv = append(argv, plugin...)
 	conversation, resumed, err := a.conversation(spec)
 	if err != nil {
-		return nil, err
+		return provider.Command{}, err
 	}
 	argv = append(argv, conversation...)
 	if resumed && spec.ResumePrompt != "" {
@@ -157,7 +157,8 @@ func (a adapter) Command(s provider.Session) ([]string, error) {
 	argv = append(argv, prompt)
 	// sfy run keeps the values out of argv, and the process becomes claude itself after the exec.
 	// Its record of that process lets the CLI read the token file from inside the session.
-	return envrun.Wrap(filepath.Dir(path), env, clean, true, a.sfyBin, argv)
+	wrapped, err := envrun.Wrap(filepath.Dir(path), env, clean, true, a.sfyBin, argv)
+	return provider.Command{Argv: wrapped}, err
 }
 
 // rulesKey returns the name that the session's session_rules and session_settings tables have: its agent, or its kind.
