@@ -13,11 +13,11 @@ import (
 	"strings"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // EnvPrefixes lists the prefixes of the variables that Claude Code reads, which the sfy process passes on to its sessions.
@@ -94,7 +94,7 @@ type settings struct {
 var sessionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // Command writes the session's settings file and returns the argv that starts claude.
-func (a adapter) Command(spec engine.SessionSpec) ([]string, error) {
+func (a adapter) Command(spec session.Spec) ([]string, error) {
 	switch spec.Kind {
 	case "lead", "worker", "reviewer":
 	default:
@@ -169,7 +169,7 @@ func (a adapter) Command(spec engine.SessionSpec) ([]string, error) {
 }
 
 // role returns the prompt of a session. A spec with a Role takes that prompt, and its RepoRole part for a task with a repo.
-func (a adapter) role(spec engine.SessionSpec) (string, error) {
+func (a adapter) role(spec session.Spec) (string, error) {
 	if spec.Role == "" {
 		return prompts.Role(spec.Kind, a.layers, spec.HasRepo)
 	}
@@ -185,7 +185,7 @@ func (a adapter) role(spec engine.SessionSpec) (string, error) {
 }
 
 // rulesKey returns the name that the session's session_rules and session_settings tables have: its agent, or its kind.
-func rulesKey(spec engine.SessionSpec) string {
+func rulesKey(spec session.Spec) string {
 	if spec.Agent != "" {
 		return spec.Agent
 	}
@@ -222,7 +222,7 @@ func (a adapter) inherited(passEnv []string) []string {
 	return out
 }
 
-func (a adapter) writeSettings(spec engine.SessionSpec) (string, error) {
+func (a adapter) writeSettings(spec session.Spec) (string, error) {
 	s := settings{
 		Permissions: permissions{Allow: a.allow(spec), Deny: deny(spec)},
 		Hooks: map[string][]hookGroup{
@@ -345,7 +345,7 @@ func appendsExtra(key string) bool {
 
 // sandboxFor turns on the sandbox for s, with no fallback to unsandboxed commands. The excluded patterns run outside it.
 // A Linux sandbox ignores a write path that does not exist, so each one is created first.
-func (a adapter) sandboxFor(s *settings, spec engine.SessionSpec, excluded []string) error {
+func (a adapter) sandboxFor(s *settings, spec session.Spec, excluded []string) error {
 	allowWrite, denyRead := own(spec.AllowWrite, a.cfg.AllowWrite), own(spec.DenyRead, a.cfg.DenyRead)
 	for _, p := range allowWrite {
 		dir, err := expandHome(p)
@@ -432,7 +432,7 @@ func shellWord(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func (a adapter) allow(spec engine.SessionSpec) []string {
+func (a adapter) allow(spec session.Spec) []string {
 	rules := []string{}
 	if spec.Kind == "lead" {
 		for _, c := range a.cfg.Allow {
@@ -482,7 +482,7 @@ const pushWithGitOptions = "Bash(git -* push*)"
 
 // deny returns the deny rules of a session. The lead gets none, and its merge guard hook limits no-merge repos.
 // A worker gets no git push rule, because it pushes its own branch when sfy asks after a pass.
-func deny(spec engine.SessionSpec) []string {
+func deny(spec session.Spec) []string {
 	rules := []string{}
 	switch spec.Kind {
 	case "reviewer":

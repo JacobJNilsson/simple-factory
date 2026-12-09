@@ -7,6 +7,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 	"github.com/JacobJNilsson/simple-factory/internal/workspace"
@@ -18,7 +19,7 @@ import (
 // A launcher with nil channels starts at once.
 type heldLauncher struct{ entered, release chan struct{} }
 
-func (l heldLauncher) Start(engine.SessionSpec) error {
+func (l heldLauncher) Start(session.Spec) error {
 	if l.entered != nil {
 		close(l.entered)
 		<-l.release

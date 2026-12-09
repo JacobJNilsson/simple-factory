@@ -15,6 +15,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 	"github.com/JacobJNilsson/simple-factory/internal/workspace"
@@ -29,11 +30,11 @@ type fakeLauncher struct {
 	aliveErrOf map[string]error
 	startErr   error
 	// onStart runs after each start that worked.
-	onStart func(engine.SessionSpec)
+	onStart func(session.Spec)
 	stopErr error
 	// stopCalls counts the calls to Stop.
 	stopCalls int
-	started   []engine.SessionSpec
+	started   []session.Spec
 	stopped   []string
 	notified  []string
 	// notifyErr makes Notify fail.
@@ -79,7 +80,7 @@ func (f *fakeChannel) Deliver(name, text, _ string) (bool, error) {
 	return true, nil
 }
 
-func (f *fakeLauncher) Start(s engine.SessionSpec) error {
+func (f *fakeLauncher) Start(s session.Spec) error {
 	if f.startErr != nil {
 		return f.startErr
 	}

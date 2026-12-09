@@ -6,18 +6,18 @@ import (
 	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 func TestStartPicksTheAdapterOfTheHarness(t *testing.T) {
 	m, claude, other := &fakeMux{}, &fakeProvider{}, &fakeProvider{}
 	l := WithAdapters(m, map[string]provider.Provider{"claude": claude, "other": other}, "claude", time.Hour, agentprefix.Prefix{}, nil)
 
-	if err := l.Start(engine.SessionSpec{Name: "worker-t1", Kind: "worker", Harness: "other"}); err != nil {
+	if err := l.Start(session.Spec{Name: "worker-t1", Kind: "worker", Harness: "other"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Start(engine.SessionSpec{Name: "review-t1-1", Kind: "reviewer"}); err != nil {
+	if err := l.Start(session.Spec{Name: "review-t1-1", Kind: "reviewer"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(other.specs) != 1 || other.specs[0].Name != "worker-t1" || len(claude.specs) != 1 || claude.specs[0].Name != "review-t1-1" {
@@ -36,7 +36,7 @@ func TestRefusedCommandAsksTheLeadAdapter(t *testing.T) {
 
 func TestStartRefusesAHarnessWithNoAdapter(t *testing.T) {
 	m := &fakeMux{}
-	err := New(m, &fakeProvider{}, nil).Start(engine.SessionSpec{Name: "worker-t1", Kind: "worker", Harness: "other"})
+	err := New(m, &fakeProvider{}, nil).Start(session.Spec{Name: "worker-t1", Kind: "worker", Harness: "other"})
 
 	var unknown *UnknownHarnessError
 	if !errors.As(err, &unknown) || unknown.Harness != "other" || len(m.starts) != 0 {

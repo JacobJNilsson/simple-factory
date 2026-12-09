@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
 	"github.com/JacobJNilsson/simple-factory/internal/launcher"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // fakeMux is one multiplexer for both the sfy process and the agent sessions.
@@ -86,7 +86,7 @@ func (m *fakeMux) ShowLead(name string) error {
 // fakeLauncher records the lead's spec and marks its session alive.
 type fakeLauncher struct {
 	*fakeMux
-	specs []engine.SessionSpec
+	specs []session.Spec
 	err   error
 	// warning is what TrustWarning returns, and trustAsked lists the folders it was asked about.
 	warning    string
@@ -94,7 +94,7 @@ type fakeLauncher struct {
 	// resumes is what StartLead reports.
 	resumes bool
 	// commands lists the specs that LeadCommand received.
-	commands []engine.SessionSpec
+	commands []session.Spec
 }
 
 func (l *fakeLauncher) TrustWarning(dir string) string {
@@ -104,13 +104,13 @@ func (l *fakeLauncher) TrustWarning(dir string) string {
 
 func (l *fakeLauncher) RefusedCommand(string) bool { return false }
 
-func (l *fakeLauncher) Start(s engine.SessionSpec) error {
+func (l *fakeLauncher) Start(s session.Spec) error {
 	_, err := l.StartLead(s)
 	return err
 }
 
 // StartLead records the spec and reports l.resumes as the outcome.
-func (l *fakeLauncher) StartLead(s engine.SessionSpec) (bool, error) {
+func (l *fakeLauncher) StartLead(s session.Spec) (bool, error) {
 	if l.err != nil {
 		return false, l.err
 	}
@@ -120,7 +120,7 @@ func (l *fakeLauncher) StartLead(s engine.SessionSpec) (bool, error) {
 }
 
 // LeadCommand records the spec and returns a fixed argv.
-func (l *fakeLauncher) LeadCommand(s engine.SessionSpec) ([]string, bool, error) {
+func (l *fakeLauncher) LeadCommand(s session.Spec) ([]string, bool, error) {
 	if l.err != nil {
 		return nil, false, l.err
 	}

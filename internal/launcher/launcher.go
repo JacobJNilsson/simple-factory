@@ -15,6 +15,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // Launcher is the engine's Launcher with the calls that starting sfy needs for the lead.
@@ -23,10 +24,10 @@ type Launcher interface {
 	// ShowLead shows the lead's session again with the show_lead template.
 	ShowLead(name string) error
 	// StartLead starts the lead. It resumes the last conversation when it can, and reports whether it did.
-	StartLead(spec engine.SessionSpec) (resumed bool, err error)
+	StartLead(spec session.Spec) (resumed bool, err error)
 	// LeadCommand prepares the lead's session and returns the argv that runs it, without starting a session.
 	// The caller runs the argv in its own terminal. resumed reports whether the argv resumes the last conversation.
-	LeadCommand(spec engine.SessionSpec) (argv []string, resumed bool, err error)
+	LeadCommand(spec session.Spec) (argv []string, resumed bool, err error)
 	// TrustWarning returns a warning when the provider would stop the lead at a trust prompt for dir.
 	TrustWarning(dir string) string
 }
@@ -111,7 +112,7 @@ func (l launcher) Preflight(harness, kind string) error {
 // The lead runs the show_lead template and every other agent runs the show template.
 // A failed show leaves the start successful, because the agent runs either way.
 // A worker or a reviewer spec with Resume goes to resume, which never starts a new conversation.
-func (l launcher) Start(spec engine.SessionSpec) error {
+func (l launcher) Start(spec session.Spec) error {
 	if spec.Kind == "lead" {
 		_, err := l.StartLead(spec)
 		return err
@@ -131,7 +132,7 @@ func (e *ResumeError) Error() string {
 
 // resume continues the recorded conversation of a worker or a reviewer.
 // It fails when the provider has no recorded conversation, or when the resumed session ends within the grace time.
-func (l launcher) resume(spec engine.SessionSpec) error {
+func (l launcher) resume(spec session.Spec) error {
 	p, err := l.adapter(spec.Harness)
 	if err != nil {
 		return err
@@ -156,7 +157,7 @@ func (l launcher) resume(spec engine.SessionSpec) error {
 // StartLead starts the lead and resumes its last conversation when the provider can.
 // It returns only after the provider proves the start, or with an error, such as a *LeadStartError.
 // When a resume gives no proof, it logs why and starts a new conversation once.
-func (l launcher) StartLead(spec engine.SessionSpec) (bool, error) {
+func (l launcher) StartLead(spec session.Spec) (bool, error) {
 	p, err := l.adapter(spec.Harness)
 	if err != nil {
 		return false, err
@@ -174,7 +175,7 @@ func (l launcher) StartLead(spec engine.SessionSpec) (bool, error) {
 
 // tryLead stops what remains of the lead, starts it once and waits for the proof of the start.
 // It reports retry when the start gave no proof and its session is gone, so another start cannot meet the old one.
-func (l launcher) tryLead(p provider.Provider, spec engine.SessionSpec) (retry bool, err error) {
+func (l launcher) tryLead(p provider.Provider, spec session.Spec) (retry bool, err error) {
 	if err := l.stopRemains(spec.Name); err != nil {
 		return false, err
 	}
@@ -245,7 +246,7 @@ func (l launcher) confirmLead(p provider.Provider, name string, pane *leadPane) 
 
 // LeadCommand returns the provider's argv for the lead and whether it resumes the last conversation.
 // It starts no session and runs no show template.
-func (l launcher) LeadCommand(spec engine.SessionSpec) ([]string, bool, error) {
+func (l launcher) LeadCommand(spec session.Spec) ([]string, bool, error) {
 	// The provider records a new conversation in Command, so it must answer Resumes first.
 	p, err := l.adapter(spec.Harness)
 	if err != nil {
@@ -261,7 +262,7 @@ func (l launcher) LeadCommand(spec engine.SessionSpec) ([]string, bool, error) {
 
 // begin runs the provider's command in a new session and shows the session.
 // A worker or a reviewer runs behind the prefix, and starts nothing when the prefix's probe fails.
-func (l launcher) begin(spec engine.SessionSpec) error {
+func (l launcher) begin(spec session.Spec) error {
 	p, err := l.adapter(spec.Harness)
 	if err != nil {
 		return err
@@ -287,7 +288,7 @@ func (l launcher) begin(spec engine.SessionSpec) error {
 }
 
 // command returns the provider's argv. A worker or a reviewer gets it behind the probed prefix, after a trust of its folder.
-func (l launcher) command(p provider.Provider, spec engine.SessionSpec) ([]string, error) {
+func (l launcher) command(p provider.Provider, spec session.Spec) ([]string, error) {
 	if spec.Kind != "worker" && spec.Kind != "reviewer" {
 		return p.Command(spec)
 	}
@@ -304,7 +305,7 @@ func (l launcher) command(p provider.Provider, spec engine.SessionSpec) ([]strin
 
 // trust asks the provider to trust the session's TrustDir, so the agent shows no trust dialog.
 // A failure never stops the start. sfy logs each failure and tells the lead about the first one of this process.
-func (l launcher) trust(p provider.Provider, spec engine.SessionSpec) {
+func (l launcher) trust(p provider.Provider, spec session.Spec) {
 	err := p.Trust(spec.TrustDir)
 	if err == nil {
 		return

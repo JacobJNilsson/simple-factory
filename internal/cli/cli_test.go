@@ -18,6 +18,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 )
 
@@ -155,13 +156,13 @@ func TestRunBadForm(t *testing.T) {
 // quietLauncher accepts every call and starts nothing.
 type quietLauncher struct{}
 
-func (quietLauncher) Start(engine.SessionSpec) error { return nil }
-func (quietLauncher) Send(string, string) error      { return nil }
-func (quietLauncher) Alive(string) (bool, error)     { return true, nil }
-func (quietLauncher) Stop(string) error              { return nil }
-func (quietLauncher) Notify(string, string) error    { return nil }
-func (quietLauncher) Escape(string) error            { return nil }
-func (quietLauncher) RefusedCommand(string) bool     { return false }
+func (quietLauncher) Start(session.Spec) error    { return nil }
+func (quietLauncher) Send(string, string) error   { return nil }
+func (quietLauncher) Alive(string) (bool, error)  { return true, nil }
+func (quietLauncher) Stop(string) error           { return nil }
+func (quietLauncher) Notify(string, string) error { return nil }
+func (quietLauncher) Escape(string) error         { return nil }
+func (quietLauncher) RefusedCommand(string) bool  { return false }
 
 type fixedClock struct{}
 

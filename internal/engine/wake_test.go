@@ -11,6 +11,7 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -42,7 +43,7 @@ type permissions struct {
 	Dir, Model, Branch, TaskFile  string
 }
 
-func permissionsOf(s engine.SessionSpec) permissions {
+func permissionsOf(s session.Spec) permissions {
 	return permissions{
 		ReadOnly: s.ReadOnly, Unsandboxed: s.Unsandboxed,
 		AllowWrite: s.AllowWrite, DenyRead: s.DenyRead, PassEnv: s.PassEnv, Protected: s.Protected,
@@ -51,8 +52,8 @@ func permissionsOf(s engine.SessionSpec) permissions {
 }
 
 // resumes returns the specs that resumed a session.
-func (v env) resumes() []engine.SessionSpec {
-	var out []engine.SessionSpec
+func (v env) resumes() []session.Spec {
+	var out []session.Spec
 	for _, s := range v.l.started {
 		if s.Resume {
 			out = append(out, s)
@@ -62,7 +63,7 @@ func (v env) resumes() []engine.SessionSpec {
 }
 
 // startedWorker queues task t1 with a repo, starts its worker, and ends the worker's session.
-func (v env) startedWorker(t *testing.T) engine.SessionSpec {
+func (v env) startedWorker(t *testing.T) session.Spec {
 	t.Helper()
 	tk := task.Task{ID: "t1", Title: "Title", Description: "Do it.", Goal: "Done.", Repo: "some/repo", State: task.Queued, Source: "lead"}
 	if err := v.st.Create(tk); err != nil {
@@ -138,7 +139,7 @@ func TestTheEndOfATaskStopsAWokenWorker(t *testing.T) {
 	v.seed(t, task.Working, 1)
 	v.l.dead = map[string]bool{"worker-t1": true}
 	// The failed alive check after the wake neither sets nor clears the gone mark, so only the wake can clear it.
-	v.l.onStart = func(engine.SessionSpec) {
+	v.l.onStart = func(session.Spec) {
 		v.l.aliveErrOf = map[string]error{"worker-t1": errors.New("no answer")}
 	}
 	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hello"))
@@ -401,7 +402,7 @@ func TestAFreedSlotWakesTheGoneWorker(t *testing.T) {
 			v.goneWorkerInFullSlot(t)
 			mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hello"))
 			v.tick(t)
-			v.l.onStart = func(s engine.SessionSpec) { delete(v.l.dead, s.Name) }
+			v.l.onStart = func(s session.Spec) { delete(v.l.dead, s.Name) }
 			v.l.startErr = tc.startErr
 
 			v.setState(t, "t2", task.Done)

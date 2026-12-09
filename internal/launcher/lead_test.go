@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // check is one answer of Alive for the lead.
@@ -107,7 +107,7 @@ func withWait(m *fakeMux, p *fakeProvider, wait time.Duration, log io.Writer) La
 	return WithAdapters(m, map[string]provider.Provider{"claude": p}, "claude", wait, agentprefix.Prefix{}, log)
 }
 
-var leadSpec = engine.SessionSpec{Name: "lead", Kind: "lead"}
+var leadSpec = session.Spec{Name: "lead", Kind: "lead"}
 
 func TestAFreshLeadThatExitsAtOnceFailsAndIsStopped(t *testing.T) {
 	m, p := leadRig(t, leadRun{alive: []check{gone}, hookAt: never})

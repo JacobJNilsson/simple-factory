@@ -10,6 +10,7 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 type fakeMux struct {
@@ -95,8 +96,8 @@ func (f *fakeMux) Capture(name string) (string, error) {
 }
 
 type fakeProvider struct {
-	spec  engine.SessionSpec
-	specs []engine.SessionSpec
+	spec  session.Spec
+	specs []session.Spec
 	// resumable is what Resumes reports for a spec that is not fresh.
 	resumable bool
 	// deliverable makes Deliver take a text, deliverErr makes it fail, and delivered lists the texts it took.
@@ -146,14 +147,14 @@ func (p *fakeProvider) Deliver(name, text, _ string) (bool, error) {
 	return p.deliverable, nil
 }
 
-func (p *fakeProvider) Resumes(spec engine.SessionSpec) bool {
+func (p *fakeProvider) Resumes(spec session.Spec) bool {
 	if spec.Kind == "lead" {
 		return p.resumable && !spec.Fresh
 	}
 	return p.resumable && spec.Resume
 }
 
-func (p *fakeProvider) Command(spec engine.SessionSpec) ([]string, error) {
+func (p *fakeProvider) Command(spec session.Spec) ([]string, error) {
 	p.spec = spec
 	p.specs = append(p.specs, spec)
 	return []string{"agent", "--flag"}, nil
@@ -163,7 +164,7 @@ func TestAFailedPreflightStartsNoSession(t *testing.T) {
 	want := &engine.PreflightError{Msg: "no sandbox"}
 	m, p := &fakeMux{}, &fakeProvider{preflight: want}
 
-	err := New(m, p, nil).Start(engine.SessionSpec{Name: "worker-t1", Kind: "worker"})
+	err := New(m, p, nil).Start(session.Spec{Name: "worker-t1", Kind: "worker"})
 
 	if !errors.Is(err, want) || len(m.starts) != 0 || len(p.specs) != 0 {
 		t.Fatalf("err %v, starts %v, commands %d", err, m.starts, len(p.specs))
@@ -173,7 +174,7 @@ func TestAFailedPreflightStartsNoSession(t *testing.T) {
 func TestStartNeverResumesAWorker(t *testing.T) {
 	workerResumeGrace = 0
 	m, p := &fakeMux{}, &fakeProvider{resumable: true}
-	if err := New(m, p, nil).Start(engine.SessionSpec{Name: "worker-t1", Kind: "worker"}); err != nil {
+	if err := New(m, p, nil).Start(session.Spec{Name: "worker-t1", Kind: "worker"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(m.starts) != 1 {
@@ -181,8 +182,8 @@ func TestStartNeverResumesAWorker(t *testing.T) {
 	}
 }
 
-func resumeSpec() engine.SessionSpec {
-	return engine.SessionSpec{Name: "worker-t1", Kind: "worker", Resume: true}
+func resumeSpec() session.Spec {
+	return session.Spec{Name: "worker-t1", Kind: "worker", Resume: true}
 }
 
 func TestResumeThatEndsWithinTheGraceFails(t *testing.T) {
@@ -229,7 +230,7 @@ func TestResumeThatKeepsRunningShowsTheSessionOnce(t *testing.T) {
 func TestStartPassesArgvNameAndDir(t *testing.T) {
 	m, p := &fakeMux{}, &fakeProvider{}
 	l := New(m, p, nil)
-	spec := engine.SessionSpec{Name: "worker-t1", Dir: "/work/t1", Kind: "worker"}
+	spec := session.Spec{Name: "worker-t1", Dir: "/work/t1", Kind: "worker"}
 	if err := l.Start(spec); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +285,7 @@ func TestWorkerAndReviewerFoldersAreTrustedBeforeTheSessionStarts(t *testing.T) 
 		startsAtTrust := -1
 		p.onTrust = func() { startsAtTrust = len(m.starts) }
 
-		if err := New(m, p, nil).Start(engine.SessionSpec{Name: "a", Kind: kind, Dir: "/w/t1", TrustDir: "/repos/r"}); err != nil {
+		if err := New(m, p, nil).Start(session.Spec{Name: "a", Kind: kind, Dir: "/w/t1", TrustDir: "/repos/r"}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -296,7 +297,7 @@ func TestWorkerAndReviewerFoldersAreTrustedBeforeTheSessionStarts(t *testing.T) 
 
 func TestTheLeadFolderIsNotTrusted(t *testing.T) {
 	m, p := leadRig(t, provedRun)
-	if err := New(m, p, nil).Start(engine.SessionSpec{Name: "lead", Kind: "lead", Dir: "/w"}); err != nil {
+	if err := New(m, p, nil).Start(session.Spec{Name: "lead", Kind: "lead", Dir: "/w"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.trusted) != 0 {
@@ -310,7 +311,7 @@ func TestFailedTrustIsLoggedAndTheLeadHearsOnce(t *testing.T) {
 	l := New(m, p, &log)
 
 	for _, name := range []string{"worker-t1", "worker-t2"} {
-		if err := l.Start(engine.SessionSpec{Name: name, Kind: "worker", Dir: "/work/" + name, TrustDir: "/w/" + name}); err != nil {
+		if err := l.Start(session.Spec{Name: name, Kind: "worker", Dir: "/work/" + name, TrustDir: "/w/" + name}); err != nil {
 			t.Fatalf("start failed: %v", err)
 		}
 	}
@@ -333,7 +334,7 @@ func TestFailedShowIsLoggedAndStartSucceeds(t *testing.T) {
 	m, p := leadRig(t, provedRun)
 	m.showErr = errors.New("no pane")
 	var log bytes.Buffer
-	if err := New(m, p, &log).Start(engine.SessionSpec{Name: "lead", Kind: "lead", Dir: "/w"}); err != nil {
+	if err := New(m, p, &log).Start(session.Spec{Name: "lead", Kind: "lead", Dir: "/w"}); err != nil {
 		t.Fatalf("start failed: %v", err)
 	}
 	if !strings.Contains(log.String(), "show of lead failed: no pane") {
@@ -344,7 +345,7 @@ func TestFailedShowIsLoggedAndStartSucceeds(t *testing.T) {
 func TestStartShowsTheLeadWithShowLead(t *testing.T) {
 	m, p := leadRig(t, provedRun)
 	l := New(m, p, nil)
-	if err := l.Start(engine.SessionSpec{Name: "lead", Kind: "lead"}); err != nil {
+	if err := l.Start(session.Spec{Name: "lead", Kind: "lead"}); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(m.shownLead, []string{"lead"}) || len(m.shown) != 0 {
@@ -354,7 +355,7 @@ func TestStartShowsTheLeadWithShowLead(t *testing.T) {
 
 func TestLeadCommandReturnsTheArgvAndStartsNoSession(t *testing.T) {
 	m, p := &fakeMux{}, &fakeProvider{resumable: true}
-	argv, resumed, err := New(m, p, nil).LeadCommand(engine.SessionSpec{Name: "lead", Kind: "lead"})
+	argv, resumed, err := New(m, p, nil).LeadCommand(session.Spec{Name: "lead", Kind: "lead"})
 	if err != nil || !resumed {
 		t.Fatalf("resumed %v, err %v", resumed, err)
 	}
@@ -368,7 +369,7 @@ func TestLeadCommandReturnsTheArgvAndStartsNoSession(t *testing.T) {
 
 func TestLeadCommandOfAFreshSpecDoesNotResume(t *testing.T) {
 	m, p := &fakeMux{}, &fakeProvider{resumable: true}
-	_, resumed, err := New(m, p, nil).LeadCommand(engine.SessionSpec{Name: "lead", Kind: "lead", Fresh: true})
+	_, resumed, err := New(m, p, nil).LeadCommand(session.Spec{Name: "lead", Kind: "lead", Fresh: true})
 	if err != nil || resumed {
 		t.Fatalf("resumed %v, err %v", resumed, err)
 	}
@@ -378,7 +379,7 @@ func TestStartShowsWorkersAndReviewersWithShow(t *testing.T) {
 	m := &fakeMux{}
 	l := New(m, &fakeProvider{}, nil)
 	for _, kind := range []string{"worker", "reviewer"} {
-		if err := l.Start(engine.SessionSpec{Name: kind + "-t1", Kind: kind}); err != nil {
+		if err := l.Start(session.Spec{Name: kind + "-t1", Kind: kind}); err != nil {
 			t.Fatal(err)
 		}
 	}

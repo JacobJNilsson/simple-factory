@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // withSkills gives the factory folder home a skills folder with one skill.
@@ -33,7 +33,7 @@ func pluginDir(home, name string) string {
 }
 
 func TestEachSessionKindLoadsTheFactorySkillsAsAPlugin(t *testing.T) {
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec(), leadSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec(), leadSpec()} {
 		t.Run(spec.Kind, func(t *testing.T) {
 			p, home := setup(t, bin)
 			withSkills(t, home)
