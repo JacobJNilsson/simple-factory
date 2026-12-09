@@ -13,6 +13,11 @@ import (
 
 var leadWake = session.Spec{Name: "lead", Kind: "lead", Dir: "/work", Model: "opus", Prompt: "Start.", ResumePrompt: "sfy woke you."}
 
+// fakeLead gives the engine the spec leadWake, or fails with err when err is set.
+type fakeLead struct{ err error }
+
+func (f fakeLead) WakeSpec() (session.Spec, error) { return leadWake, f.err }
+
 // leadEnv is an env whose engine holds back each launcher call that it would run outside its lock.
 // A test runs the held calls with startLead, so it sees the engine both before and after the lead starts.
 type leadEnv struct {
@@ -35,7 +40,7 @@ func goneLead(t *testing.T, on, spec bool) leadEnv {
 	v := leadEnv{newWakeEnv(t, config.Wake{Lead: on, MaxPerHour: 3}), new([]func())}
 	v.e.SetBackground(func(call func()) { *v.held = append(*v.held, call) })
 	if spec {
-		v.e.SetLeadSpec(func() (session.Spec, error) { return leadWake, nil })
+		v.e.SetLead(fakeLead{})
 	}
 	v.l.dead = map[string]bool{"lead": true}
 	return v
@@ -127,6 +132,22 @@ func TestAFailedLeadWakeNotifiesAndStoresNoMessage(t *testing.T) {
 	}
 	if msgs := v.inbox(t, "lead"); len(msgs) != 1 || msgs[0].Body != "hello" {
 		t.Errorf("lead inbox %+v, want only the message", msgs)
+	}
+}
+
+func TestAFailedWakeSpecStopsTheWakeBeforeTheReset(t *testing.T) {
+	v := goneLead(t, true, true)
+	v.e.SetLead(fakeLead{err: errors.New("no prompt")})
+
+	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
+	v.tick(t)
+	v.startLead()
+
+	if len(v.l.stopped) != 0 || len(v.l.started) != 0 {
+		t.Errorf("stopped %v, started %+v", v.l.stopped, v.l.started)
+	}
+	if want := []string{"lead: sfy could not wake the lead: no prompt"}; !reflect.DeepEqual(v.l.notified, want) {
+		t.Errorf("notified %q", v.l.notified)
 	}
 }
 

@@ -127,8 +127,8 @@ type Engine struct {
 	wakeTimes map[string][]time.Time
 	// wakeCapTold holds the sessions for which sfy told the lead that the cap stops their wakes.
 	wakeCapTold map[string]bool
-	// leadSpec returns the spec of a lead wake. Without it, the lead never wakes.
-	leadSpec func() (session.Spec, error)
+	// lead gives the spec of a lead wake. Without it, the lead never wakes.
+	lead LeadSpecs
 	// background runs a launcher call outside the lock, so a slow lead start blocks no command or tick.
 	background func(func())
 	// leadStarting is true from a lead wake until its start returns, so no second wake starts a second lead.
@@ -146,11 +146,17 @@ func (e *Engine) SetNotesFile(path string) {
 	e.notesFile = path
 }
 
-// SetLeadSpec sets how the engine builds the spec of a lead wake. Without it, the lead never wakes.
-func (e *Engine) SetLeadSpec(f func() (session.Spec, error)) {
+// LeadSpecs gives the engine the spec that starts the lead again.
+type LeadSpecs interface {
+	// WakeSpec returns the spec of a lead wake. The engine calls it under its lock, so it must not call the engine.
+	WakeSpec() (session.Spec, error)
+}
+
+// SetLead sets where the engine gets the spec of a lead wake. Without it, the lead never wakes.
+func (e *Engine) SetLead(l LeadSpecs) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.leadSpec = f
+	e.lead = l
 }
 
 // SetBackground sets how the engine runs a launcher call outside its lock. New runs each call in a new goroutine.

@@ -49,16 +49,6 @@ func (o options) newLead() lead.Lead {
 	return lead.New(o.home, o.leadDir(), o.layers, o.config.Models.Lead, o.launcher)
 }
 
-// wakeSpec returns the func that gives the engine the spec of a lead wake. It records the prompt first, as every lead start does.
-func (o options) wakeSpec() func() (session.Spec, error) {
-	return func() (session.Spec, error) {
-		if _, err := lead.RecordPrompt(o.home, o.layers); err != nil {
-			return session.Spec{}, err
-		}
-		return o.newLead().Spec(lead.WakeMessage(o.home)), nil
-	}
-}
-
 // options holds what run needs, so tests can replace each part.
 type options struct {
 	home string

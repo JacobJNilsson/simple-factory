@@ -32,7 +32,7 @@ func (e *Engine) wakes(name string) bool {
 		return e.cfg.Wake.Reviewer
 	case lead:
 		// sfy did not start a registered lead, so it has no settings or conversation to resume.
-		return name == protocol.Lead && e.cfg.Wake.Lead && e.leadSpec != nil && !e.registeredLead()
+		return name == protocol.Lead && e.cfg.Wake.Lead && e.lead != nil && !e.registeredLead()
 	}
 	return false
 }
@@ -175,7 +175,7 @@ func (e *Engine) wakeOne(name string) (bool, error) {
 // wakeLead resumes the lead's conversation, and the launcher may take long to start it.
 // So wakeLead prepares the start under the lock and runs the launcher's start in the background.
 func (e *Engine) wakeLead() {
-	spec, err := e.leadSpec()
+	spec, err := e.lead.WakeSpec()
 	if err == nil {
 		err = e.sess.resetLead(spec.Name)
 	}
