@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
@@ -38,7 +37,7 @@ func TestEachSessionKindLoadsTheFactorySkillsAsAPlugin(t *testing.T) {
 			p, home := setup(t, bin)
 			withSkills(t, home)
 
-			cmd := envruntest.Parse(t, command(t, p, spec)).Cmd
+			cmd := command(t, p, spec)
 
 			if got := flagValue(t, cmd, "--plugin-dir"); got != pluginDir(home, spec.Name) {
 				t.Errorf("--plugin-dir %q, want %q", got, pluginDir(home, spec.Name))
@@ -108,7 +107,7 @@ func TestAFactoryWithoutSkillsAddsNoPluginAndRemovesAnEarlierOne(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := envruntest.Parse(t, command(t, p, worker())).Cmd
+	cmd := command(t, p, worker())
 
 	if slices.Contains(cmd, "--plugin-dir") {
 		t.Errorf("argv holds --plugin-dir: %v", cmd)

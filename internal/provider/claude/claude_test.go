@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
@@ -292,116 +291,27 @@ func TestWorkersGetNoMergeGuardHook(t *testing.T) {
 	}
 }
 
-func TestWorkerAndReviewerArgvUseTheCleanFlag(t *testing.T) {
-	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
-		p, _ := setup(t, bin)
-
-		c := envruntest.Parse(t, command(t, p, spec))
-
-		if c.Bin != bin || !c.Clean {
-			t.Errorf("%s: bin %q, clean %v", spec.Kind, c.Bin, c.Clean)
-		}
-	}
-}
-
-func TestLeadArgvKeepsTheInheritedEnvironment(t *testing.T) {
-	p, _ := setup(t, bin)
-
-	c := envruntest.Parse(t, command(t, p, leadSpec()))
-
-	if c.Bin != bin || c.Clean {
-		t.Errorf("bin %q, clean %v", c.Bin, c.Clean)
-	}
-}
-
-func TestWorkerEnvKeepsListedVariablesAndDropsSecrets(t *testing.T) {
-	t.Setenv("GITHUB_TOKEN", "secret")
-	t.Setenv("ANTHROPIC_API_KEY", "secret")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
-	t.Setenv("MY_PASS", "kept")
-	t.Setenv("LC_ALL", "C")
-	t.Setenv("CLAUDE_CONFIG_DIR", "/cfg")
-	t.Setenv("SSH_AUTH_SOCK", "/tmp/agent.sock")
-	t.Setenv("HOME", "/h")
-	p := claude.New(config.Config{PassEnv: []string{"MY_PASS"}}, t.TempDir(), bin, nil)
-
-	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
-		c := envruntest.Parse(t, command(t, p, spec))
-
-		for _, e := range c.Env {
-			if strings.HasSuffix(e, "=secret") {
-				t.Errorf("%s env holds %q", spec.Kind, e)
-			}
-		}
-		for _, want := range []string{"MY_PASS=kept", "LC_ALL=C", "CLAUDE_CONFIG_DIR=/cfg", "SSH_AUTH_SOCK=/tmp/agent.sock", "HOME=/h"} {
-			if !slices.Contains(c.Env, want) {
-				t.Errorf("%s env lacks %s: %v", spec.Kind, want, c.Env)
-			}
-		}
-	}
-}
-
 func TestArgvRunsClaude(t *testing.T) {
 	p, _ := setup(t, bin)
 
-	c := envruntest.Parse(t, command(t, p, worker()))
+	argv := command(t, p, worker())
 
-	if c.Cmd[0] != "claude" {
-		t.Errorf("command %q", c.Cmd[0])
+	if argv[0] != "claude" {
+		t.Errorf("command %q", argv[0])
 	}
 }
 
-func TestArgvHoldsNoEnvironmentValue(t *testing.T) {
+func TestCommandKeepsTheClaudeConfigDir(t *testing.T) {
 	p, _ := setup(t, bin)
 
-	for _, a := range command(t, p, worker()) {
-		if strings.HasPrefix(a, "SFY_") || strings.HasPrefix(a, "PATH=") {
-			t.Errorf("argv holds a value: %s", a)
-		}
+	cmd, err := p.Command(claude.Session(p, worker()))
+	if err != nil {
+		t.Fatalf("Command: %s", err)
 	}
-}
 
-func TestEnvHoldsTheAgentIdentity(t *testing.T) {
-	p, home := setup(t, bin)
-
-	c := envruntest.Parse(t, command(t, p, worker()))
-
-	for _, want := range []string{"SFY_AGENT=worker-t1", "SFY_TASK=t1", "SFY_HOME=" + home} {
-		if !slices.Contains(c.Env, want) {
-			t.Errorf("env lacks %s: %v", want, c.Env)
-		}
-	}
-}
-
-func TestEnvFileIsPrivate(t *testing.T) {
-	p, _ := setup(t, bin)
-
-	c := envruntest.Parse(t, command(t, p, worker()))
-
-	info, err := os.Stat(c.File)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("env file %v, %v", info, err)
-	}
-}
-
-func TestEnvFileIsInsideTheSessionFolder(t *testing.T) {
-	p, home := setup(t, bin)
-
-	c := envruntest.Parse(t, command(t, p, worker()))
-
-	if filepath.Dir(c.File) != filepath.Join(home, "sessions", "worker-t1") {
-		t.Errorf("env file %s", c.File)
-	}
-}
-
-func TestEnvPutsTheSfyBinaryFolderFirstOnThePath(t *testing.T) {
-	t.Setenv("PATH", "/usr/bin:/bin")
-	p, _ := setup(t, bin)
-
-	c := envruntest.Parse(t, command(t, p, worker()))
-
-	if !slices.Contains(c.Env, "PATH=/opt/sfy:/usr/bin:/bin") {
-		t.Errorf("env %v", c.Env)
+	want := []string{"CLAUDE_CONFIG_DIR"}
+	if !slices.Equal(cmd.Keep, want) {
+		t.Errorf("Keep %q, want %q", cmd.Keep, want)
 	}
 }
 
@@ -531,18 +441,6 @@ func TestArgvEndsWithThePrompt(t *testing.T) {
 
 	if got := argv[len(argv)-1]; got != "Do this task." {
 		t.Errorf("last element %q", got)
-	}
-}
-
-func TestLeadEnvOmitsTheTask(t *testing.T) {
-	p, _ := setup(t, bin)
-
-	c := envruntest.Parse(t, command(t, p, leadSpec()))
-
-	for _, a := range c.Env {
-		if strings.HasPrefix(a, "SFY_TASK=") {
-			t.Errorf("env has %s", a)
-		}
 	}
 }
 
@@ -908,16 +806,6 @@ func TestWorkerAndReviewerSandboxExcludesOnlyTheirSfyCommands(t *testing.T) {
 		}
 		if slices.Contains(s.Sandbox.ExcludedCommands, "sfy *") || slices.Contains(s.Permissions.Allow, "Bash(sfy *)") {
 			t.Errorf("%s has the wide sfy rule", name)
-		}
-	}
-}
-
-func TestEverySessionRecordsItsProcess(t *testing.T) {
-	for _, spec := range []session.Spec{worker(), reviewerSpec(), leadSpec()} {
-		p, _ := setup(t, bin)
-
-		if c := envruntest.Parse(t, command(t, p, spec)); !c.Record {
-			t.Errorf("%s starts without --record", spec.Name)
 		}
 	}
 }

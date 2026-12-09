@@ -13,10 +13,13 @@ type Session struct {
 	Folder string
 }
 
-// Command is how the agent CLI of one session runs.
+// Command is how the agent CLI of one session runs. The core adds the session's token and environment to it.
 type Command struct {
 	// Argv runs the agent CLI in the session's working folder. It holds one element for each word, unquoted. The mux package quotes them.
 	Argv []string
+	// Keep names the variables of sfy's environment that the agent CLI needs in a clean session, beyond the core's list.
+	// The lead's session is not clean, so Keep has no effect there.
+	Keep []string
 }
 
 // Provider turns a session into the command that runs the agent CLI.

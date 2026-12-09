@@ -49,6 +49,10 @@ type Options struct {
 	// Layers are the folders that the role prompts come from, lowest first, as config.Layers returns them.
 	// Without layers, each session gets the built-in prompts.
 	Layers []string
+	// Bin is the path of the sfy binary. Each session starts through its run command and finds it first on PATH.
+	Bin string
+	// PassEnv names the variables of sfy's environment that workers and reviewers keep, unless their agent has its own list.
+	PassEnv []string
 	// LeadWait is how long a started lead may take to prove its start, before the start counts as failed.
 	LeadWait time.Duration
 	// Prefix goes in front of each worker's and reviewer's command, and never in front of the lead's. Its zero value adds nothing.
@@ -117,7 +121,7 @@ func (l launcher) Preflight(harness, kind string) error {
 	return p.Preflight(kind)
 }
 
-// Start asks the provider for the session's command, runs it in a new session, and shows the session.
+// Start prepares the session's command, runs it in a new session, and shows the session.
 // The lead runs the show_lead template and every other agent runs the show template.
 // A failed show leaves the start successful, because the agent runs either way.
 // A worker or a reviewer spec with Resume goes to resume, which never starts a new conversation.
@@ -253,7 +257,7 @@ func (l launcher) confirmLead(p provider.Provider, name string, pane *leadPane) 
 	}
 }
 
-// LeadCommand returns the provider's argv for the lead and whether it resumes the last conversation.
+// LeadCommand returns the argv that runs the lead and whether it resumes the last conversation.
 // It starts no session and runs no show template.
 func (l launcher) LeadCommand(spec session.Spec) ([]string, bool, error) {
 	// The provider records a new conversation in Command, so it must answer Resumes first.
@@ -269,7 +273,7 @@ func (l launcher) LeadCommand(spec session.Spec) ([]string, bool, error) {
 	return argv, resumed, err
 }
 
-// begin runs the provider's command in a new session and shows the session.
+// begin runs the session's command in a new session and shows the session.
 // A worker or a reviewer runs behind the prefix, and starts nothing when the prefix's probe fails.
 func (l launcher) begin(spec session.Spec) error {
 	p, err := l.adapter(spec.Harness)
@@ -296,7 +300,7 @@ func (l launcher) begin(spec session.Spec) error {
 	return nil
 }
 
-// command returns the provider's argv. A worker or a reviewer gets it behind the probed prefix, after a trust of its folder.
+// command returns the session's argv. A worker or a reviewer gets it behind the probed prefix, after a trust of its folder.
 func (l launcher) command(p provider.Provider, spec session.Spec) ([]string, error) {
 	if spec.Kind != "worker" && spec.Kind != "reviewer" {
 		return l.prepare(p, spec)

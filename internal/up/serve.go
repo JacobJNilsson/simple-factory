@@ -114,6 +114,8 @@ func newParts(env func(string) string) (parts, error) {
 	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), launcher.Options{
 		Home:     home,
 		Layers:   layers,
+		Bin:      bin,
+		PassEnv:  cfg.PassEnv,
 		Adapters: adapters, Fallback: cfg.Provider, LeadWait: cfg.LeadStartTimeout, Prefix: agentPrefix,
 		Log: logAppender{path: filepath.Join(home, logName)},
 	})
