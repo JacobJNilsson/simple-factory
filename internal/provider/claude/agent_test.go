@@ -1,56 +1,19 @@
 package claude_test
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
-	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
-
-// loader returns the spec of a session of an agent named loader, whose prompt is prompts/loader.md.
-func loader() session.Spec {
-	spec := worker()
-	spec.Name, spec.Agent, spec.Role, spec.RepoRole = "loader-t1", "loader", "loader", "worker-repo"
-	return spec
-}
-
-func TestAnAgentSessionTakesThePromptOfItsRole(t *testing.T) {
-	p, home := setup(t, bin)
-	if err := os.MkdirAll(filepath.Join(home, "prompts"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "prompts", "loader.md"), []byte("Load the source.\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	spec := loader()
-	spec.HasRepo = true
-
-	role := flagValue(t, command(t, p, spec), "--append-system-prompt")
-
-	if !strings.HasPrefix(role, "Load the source.\n\n## Your task has a repo") {
-		t.Fatalf("role = %q, want the loader prompt and then the repo part", role)
-	}
-}
-
-func TestAnAgentSessionWithoutAPromptFileFails(t *testing.T) {
-	p, _ := setup(t, bin)
-
-	if _, err := p.Command(loader()); err == nil {
-		t.Fatal("a session with no prompts/loader.md started")
-	}
-}
 
 func TestAnAgentSessionTakesTheRulesOfItsAgent(t *testing.T) {
 	home := t.TempDir()
 	cfg := config.Config{SessionRules: map[string]config.SessionRule{"loader": {Allow: []string{"Bash(dbt run *)"}}}}
 	p := claude.New(cfg, home, bin, []string{home})
-	spec := loader()
-	spec.Role = ""
+	spec := worker()
+	spec.Name, spec.Agent = "loader-t1", "loader"
 
 	command(t, p, spec)
 

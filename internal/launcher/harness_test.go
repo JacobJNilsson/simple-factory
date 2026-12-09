@@ -17,10 +17,12 @@ func testOptions(p provider.Provider, log io.Writer) Options {
 	return Options{Adapters: map[string]provider.Provider{"claude": p}, Fallback: "claude", LeadWait: config.DefaultLeadStartTimeout, Log: log}
 }
 
-// testLauncher returns a Launcher over m with the Options of testOptions.
+// testLauncher returns a Launcher over m with the Options of testOptions and a temporary factory folder.
 func testLauncher(t *testing.T, m mux.Mux, p provider.Provider, log io.Writer) Launcher {
 	t.Helper()
-	return WithAdapters(m, testOptions(p, log))
+	o := testOptions(p, log)
+	o.Home = t.TempDir()
+	return WithAdapters(m, o)
 }
 
 func TestReadyAndDeliverReachTheFallbackAdapter(t *testing.T) {

@@ -76,7 +76,7 @@ func setupSandbox(t *testing.T) (provider.Provider, string) {
 
 func command(t *testing.T, p provider.Provider, spec session.Spec) []string {
 	t.Helper()
-	argv, err := p.Command(spec)
+	argv, err := p.Command(claude.Session(p, spec))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,42 +432,19 @@ func TestArgvAcceptsEditsAndPointsAtTheSettingsFile(t *testing.T) {
 	}
 }
 
-func TestArgvAppendsTheRolePrompt(t *testing.T) {
+func TestArgvPassesTheSessionsRoleToClaude(t *testing.T) {
 	p, _ := setup(t, bin)
+	s := claude.Session(p, worker())
+	s.Role = "Count the parts."
 
-	argv := command(t, p, worker())
-
-	if got := flagValue(t, argv, "--append-system-prompt"); !strings.HasPrefix(got, "# Worker") {
-		t.Errorf("system prompt starts %.20q", got)
+	argv, err := p.Command(s)
+	if err != nil {
+		t.Fatalf("Command: %s", err)
 	}
-}
 
-func TestArgvAddsTheRepoPartOnlyForATaskWithARepo(t *testing.T) {
-	p, _ := setup(t, bin)
-	plain := worker()
-	withRepo := worker()
-	withRepo.HasRepo = true
-
-	got := flagValue(t, command(t, p, plain), "--append-system-prompt")
-	gotRepo := flagValue(t, command(t, p, withRepo), "--append-system-prompt")
-
-	if strings.Contains(got, "git push origin") {
-		t.Error("a task with no repo gets push steps")
-	}
-	if !strings.Contains(gotRepo, "git push origin") {
-		t.Error("a task with a repo lacks push steps")
-	}
-}
-
-func TestWorkerPromptNamesTheTaskBranchInItsPush(t *testing.T) {
-	p, _ := setup(t, bin)
-	spec := worker()
-	spec.HasRepo, spec.Branch = true, "fix/refuse-packaging-writes"
-
-	prompt := flagValue(t, command(t, p, spec), "--append-system-prompt")
-
-	if !strings.Contains(prompt, "`git push origin fix/refuse-packaging-writes`") || strings.Contains(prompt, "<branch>") {
-		t.Errorf("the prompt does not name the branch in its push:\n%s", prompt)
+	got := flagValue(t, argv, "--append-system-prompt")
+	if got != "Count the parts." {
+		t.Errorf("system prompt %q, want the session's role", got)
 	}
 }
 
@@ -587,7 +564,7 @@ func TestSettingsFilePermissions(t *testing.T) {
 func TestCommandRejectsAnUnknownKind(t *testing.T) {
 	p, _ := setup(t, bin)
 
-	if _, err := p.Command(session.Spec{Name: "x", Kind: "boss"}); err == nil {
+	if _, err := p.Command(claude.Session(p, session.Spec{Name: "x", Kind: "boss"})); err == nil {
 		t.Error("unknown kind accepted")
 	}
 }
@@ -595,7 +572,7 @@ func TestCommandRejectsAnUnknownKind(t *testing.T) {
 func TestCommandRejectsAPathInTheName(t *testing.T) {
 	p, _ := setup(t, bin)
 
-	if _, err := p.Command(session.Spec{Name: "../x", Kind: "worker"}); err == nil {
+	if _, err := p.Command(claude.Session(p, session.Spec{Name: "../x", Kind: "worker"})); err == nil {
 		t.Error("path in name accepted")
 	}
 }
@@ -758,7 +735,7 @@ func TestCommandRefusesAWorkerOrReviewerWithoutATaskFile(t *testing.T) {
 		spec.TaskFile = ""
 		p, home := setup(t, bin)
 
-		if _, err := p.Command(spec); err == nil {
+		if _, err := p.Command(claude.Session(p, spec)); err == nil {
 			t.Errorf("%s: Command accepted a spec with no task file", spec.Name)
 		}
 		if _, err := os.Stat(settingsPath(home, spec.Name)); err == nil {

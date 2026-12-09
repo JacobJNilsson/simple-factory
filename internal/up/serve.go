@@ -112,6 +112,8 @@ func newParts(env func(string) string) (parts, error) {
 	agentPrefix := agentprefix.New(cfg.AgentPrefix, env("HOME"))
 	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
 	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), launcher.Options{
+		Home:     home,
+		Layers:   layers,
 		Adapters: adapters, Fallback: cfg.Provider, LeadWait: cfg.LeadStartTimeout, Prefix: agentPrefix,
 		Log: logAppender{path: filepath.Join(home, logName)},
 	})

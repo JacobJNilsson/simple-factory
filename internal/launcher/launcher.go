@@ -44,6 +44,11 @@ type Options struct {
 	Adapters map[string]provider.Provider
 	// Fallback names the adapter of a spec with no harness, such as the lead. It must be a key of Adapters.
 	Fallback string
+	// Home is the factory folder. Each session gets a folder below its sessions folder.
+	Home string
+	// Layers are the folders that the role prompts come from, lowest first, as config.Layers returns them.
+	// Without layers, each session gets the built-in prompts.
+	Layers []string
 	// LeadWait is how long a started lead may take to prove its start, before the start counts as failed.
 	LeadWait time.Duration
 	// Prefix goes in front of each worker's and reviewer's command, and never in front of the lead's. Its zero value adds nothing.
@@ -260,7 +265,7 @@ func (l launcher) LeadCommand(spec session.Spec) ([]string, bool, error) {
 		return nil, false, err
 	}
 	resumed := !spec.Fresh && p.Resumes(spec)
-	argv, err := p.Command(spec)
+	argv, err := l.prepare(p, spec)
 	return argv, resumed, err
 }
 
@@ -294,13 +299,13 @@ func (l launcher) begin(spec session.Spec) error {
 // command returns the provider's argv. A worker or a reviewer gets it behind the probed prefix, after a trust of its folder.
 func (l launcher) command(p provider.Provider, spec session.Spec) ([]string, error) {
 	if spec.Kind != "worker" && spec.Kind != "reviewer" {
-		return p.Command(spec)
+		return l.prepare(p, spec)
 	}
 	if err := l.Prefix.Probe(context.Background()); err != nil {
 		return nil, err
 	}
 	l.trust(p, spec)
-	argv, err := p.Command(spec)
+	argv, err := l.prepare(p, spec)
 	if err != nil {
 		return nil, err
 	}
