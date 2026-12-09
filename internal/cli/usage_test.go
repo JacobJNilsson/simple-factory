@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 )
 
 func printedUsage() string {
@@ -42,17 +44,20 @@ func usageLine(text, name string) (string, bool) {
 
 func TestUsageListsEveryFormFlag(t *testing.T) {
 	text := printedUsage()
-	for name, f := range forms {
-		want := f.flags
-		if f.option != "" {
-			want = append(want, f.option)
+	for _, c := range protocol.Commands {
+		if c.Form == nil {
+			continue
+		}
+		want := c.Form.Flags
+		if c.Form.Option != "" {
+			want = append(want, c.Form.Option)
 		}
 		if len(want) == 0 {
 			continue
 		}
-		line, ok := usageLine(text, name)
+		line, ok := usageLine(text, c.Name)
 		if !ok {
-			t.Errorf("the usage has no line for %q", name)
+			t.Errorf("the usage has no line for %q", c.Name)
 			continue
 		}
 		for _, flag := range want {

@@ -1,4 +1,4 @@
-// Package protocol defines the request and answer that the CLI and the sfy process exchange.
+// Package protocol defines the socket commands, and the request and answer that the CLI and the sfy process exchange.
 package protocol
 
 // Caller identifies who runs a command.
