@@ -560,7 +560,7 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 		return "", err
 	}
 	// Feedback kept during the escalation ends a push wait, as feedback in a push wait does.
-	if len(pending) > 0 && t.Pushing && e.atPushAgent(t) {
+	if len(pending) > 0 && t.AwaitsPush() && e.atPushAgent(t) {
 		t.State = task.Feedback
 		t.LeavePush()
 		t.MoveTo(e.workerPosition(t))
@@ -592,7 +592,7 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 		note += "\n\nFeedback:\n\n" + f
 	}
 	names := []string{e.workerOf(t)}
-	if t.State == task.Review && !t.Pushing {
+	if t.AwaitsVerdict() {
 		names = append(names, e.reviewerOf(t))
 	}
 	var errs []error
@@ -791,7 +791,7 @@ func (e *Engine) reportBlocked(req protocol.Request) (string, error) {
 	} else {
 		t, err = e.worker(req, task.Working, task.Feedback, task.Review)
 		// A worker in review may report only while it waits to push.
-		if err == nil && !t.Pushing && t.State == task.Review {
+		if err == nil && t.AwaitsVerdict() {
 			err = need(t, task.Working, task.Feedback)
 		}
 	}
@@ -831,7 +831,7 @@ func (e *Engine) reviewing(req protocol.Request) (task.Task, error) {
 	if err := need(t, task.Review); err != nil {
 		return task.Task{}, err
 	}
-	if t.Pushing {
+	if t.AwaitsPush() {
 		return task.Task{}, fmt.Errorf("round %d of task %s already has its verdict", t.Round, t.ID)
 	}
 	if req.Caller.Agent != e.reviewerOf(t) {
@@ -915,7 +915,7 @@ func (e *Engine) reportPushed(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !t.Pushing || !e.atPushAgent(t) {
+	if !t.AwaitsPush() || !e.atPushAgent(t) {
 		return "", fmt.Errorf("task %s waits for no push, so sfy report pushed has nothing to report", t.ID)
 	}
 	// A shell agent after the push runs while the task keeps the push agent's position.
@@ -1162,7 +1162,7 @@ func (e *Engine) waitsForReview(name string, k kind) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return t.State == task.Review && !t.Pushing, nil
+	return t.AwaitsVerdict(), nil
 }
 
 // waitNoteOnce returns the wait note the first time after a report and no text after that, so the note cannot wake the worker in a loop.

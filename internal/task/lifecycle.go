@@ -29,6 +29,14 @@ func (t Task) HoldsSlot() bool {
 	return t.State.Active() && t.SlotWait.IsZero() && !t.Blocked.Worker && !t.Pushing && t.Gone == ""
 }
 
+// AwaitsPush reports whether the task is in review and waits for its worker to report a push.
+// An escalated task keeps Pushing and does not wait.
+func (t Task) AwaitsPush() bool { return t.State == Review && t.Pushing }
+
+// AwaitsVerdict reports whether the task is in review and does not wait for a push.
+// It is also true while sfy runs a check of that review, when no reviewer session works on the verdict.
+func (t Task) AwaitsVerdict() bool { return t.State == Review && !t.Pushing }
+
 // Queue moves a new task to queued.
 func (t *Task) Queue() { t.State = Queued }
 
