@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"github.com/JacobJNilsson/simple-factory/internal/engine/slots"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -45,7 +46,7 @@ func (e *Engine) queuedWait(t task.Task, all []task.Task) store.StatusWait {
 	if waiting := t.WaitingOn(all); len(waiting) > 0 {
 		return store.StatusWait{Kind: "after", Tasks: waiting}
 	}
-	if holders, _ := slotsAndReady(all); holders >= e.cfg.MaxWorkers {
+	if holders, _ := slots.Count(all); holders >= e.cfg.MaxWorkers {
 		return store.StatusWait{Kind: "slot"}
 	}
 	return store.StatusWait{}
