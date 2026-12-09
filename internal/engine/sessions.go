@@ -8,6 +8,7 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -222,10 +223,10 @@ func (s *sessions) isStartAgent(t task.Task, owner string) bool {
 }
 
 // specFor returns the spec of the session of a claude agent for a task. An agent with like gets the spec of the agent it copies.
-func (s *sessions) specFor(t task.Task, agent, prompt string) SessionSpec {
+func (s *sessions) specFor(t task.Task, agent, prompt string) session.Spec {
 	o := s.proc.Owner(agent)
 	perm := o.Permissions
-	spec := SessionSpec{
+	spec := session.Spec{
 		Name: s.nameOf(t, agent), Kind: string(s.kindOfOwner(o.Name)), Harness: o.Harness, Task: t.ID, Dir: t.Dir,
 		Prompt: prompt, Protected: t.Protected, Agent: o.Name, Role: o.Prompt, RepoRole: o.RepoPrompt,
 		ReadOnly: !perm.Edit, Unsandboxed: !perm.Sandbox, AllowWrite: perm.AllowWrite, DenyRead: perm.DenyRead, PassEnv: perm.PassEnv,
@@ -282,7 +283,7 @@ func (s *sessions) resetLead(name string) error {
 }
 
 // launch starts a session from its spec and the task's task file, and resets what sfy knows of the session.
-func (s *sessions) launch(t task.Task, spec SessionSpec) error {
+func (s *sessions) launch(t task.Task, spec session.Spec) error {
 	file, err := s.taskFile(t.ID)
 	if err != nil {
 		return err

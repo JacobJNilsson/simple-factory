@@ -10,6 +10,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -22,7 +23,7 @@ type heldLauncher struct {
 	entered, release chan struct{}
 }
 
-func (l heldLauncher) Start(s engine.SessionSpec) error {
+func (l heldLauncher) Start(s session.Spec) error {
 	close(l.entered)
 	<-l.release
 	return l.launcher.Start(s)

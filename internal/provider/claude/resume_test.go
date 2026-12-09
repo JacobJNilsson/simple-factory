@@ -8,15 +8,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // resumeSpec is the spec of a wake of the worker.
-func resumeSpec() engine.SessionSpec {
+func resumeSpec() session.Spec {
 	spec := worker()
 	spec.Resume, spec.ResumePrompt = true, "sfy woke this session."
 	return spec

@@ -9,12 +9,12 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 const bin = "/opt/sfy/sfy"
@@ -74,7 +74,7 @@ func setupSandbox(t *testing.T) (provider.Provider, string) {
 	return claude.New(cfg, home, bin, []string{home}), home
 }
 
-func command(t *testing.T, p provider.Provider, spec engine.SessionSpec) []string {
+func command(t *testing.T, p provider.Provider, spec session.Spec) []string {
 	t.Helper()
 	argv, err := p.Command(spec)
 	if err != nil {
@@ -100,16 +100,16 @@ func readSettings(t *testing.T, home, name string) settings {
 	return s
 }
 
-func worker() engine.SessionSpec {
-	return engine.SessionSpec{
+func worker() session.Spec {
+	return session.Spec{
 		Name: "worker-t1", Kind: "worker", Task: "t1", Dir: "/work/t1", Model: "sonnet",
 		Prompt: "Do this task.", Protected: []string{"SPEC.md", "/abs/dir"}, Branch: "sfy/t1",
 		TaskFile: "/state/tasks/t1/task.md",
 	}
 }
 
-func leadSpec() engine.SessionSpec {
-	return engine.SessionSpec{Name: "lead", Kind: "lead", Dir: "/state", Model: "opus", Prompt: "Start."}
+func leadSpec() session.Spec {
+	return session.Spec{Name: "lead", Kind: "lead", Dir: "/state", Model: "opus", Prompt: "Start."}
 }
 
 func hookOf(t *testing.T, s settings, event string) hookEntry {
@@ -294,7 +294,7 @@ func TestWorkersGetNoMergeGuardHook(t *testing.T) {
 }
 
 func TestWorkerAndReviewerArgvUseTheCleanFlag(t *testing.T) {
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		p, _ := setup(t, bin)
 
 		c := envruntest.Parse(t, command(t, p, spec))
@@ -326,7 +326,7 @@ func TestWorkerEnvKeepsListedVariablesAndDropsSecrets(t *testing.T) {
 	t.Setenv("HOME", "/h")
 	p := claude.New(config.Config{PassEnv: []string{"MY_PASS"}}, t.TempDir(), bin, nil)
 
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		c := envruntest.Parse(t, command(t, p, spec))
 
 		for _, e := range c.Env {
@@ -472,12 +472,12 @@ func TestWorkerPromptNamesTheTaskBranchInItsPush(t *testing.T) {
 }
 
 // pushReviewers lists the reviewer sessions whose settings must deny every git push.
-func pushReviewers() map[string]engine.SessionSpec {
+func pushReviewers() map[string]session.Spec {
 	editReviewer := reviewerSpec()
 	editReviewer.Agent = "checker"
 	unsandboxedReviewer := reviewerSpec()
 	unsandboxedReviewer.Unsandboxed = true
-	return map[string]engine.SessionSpec{
+	return map[string]session.Spec{
 		"reviewer": reviewerSpec(), "reviewer with edit": editReviewer, "unsandboxed reviewer": unsandboxedReviewer,
 	}
 }
@@ -490,7 +490,7 @@ func TestAWorkerGetsNoGitPushRule(t *testing.T) {
 	custom.Name, custom.Agent = "loader-t1", "loader"
 	readOnly := worker()
 	readOnly.ReadOnly = true
-	for name, spec := range map[string]engine.SessionSpec{"sandboxed worker": worker(), "unsandboxed worker": unsandboxed, "custom push agent": custom, "read-only worker": readOnly} {
+	for name, spec := range map[string]session.Spec{"sandboxed worker": worker(), "unsandboxed worker": unsandboxed, "custom push agent": custom, "read-only worker": readOnly} {
 		t.Run(name, func(t *testing.T) {
 			p, home := setupSandbox(t)
 			command(t, p, spec)
@@ -587,7 +587,7 @@ func TestSettingsFilePermissions(t *testing.T) {
 func TestCommandRejectsAnUnknownKind(t *testing.T) {
 	p, _ := setup(t, bin)
 
-	if _, err := p.Command(engine.SessionSpec{Name: "x", Kind: "boss"}); err == nil {
+	if _, err := p.Command(session.Spec{Name: "x", Kind: "boss"}); err == nil {
 		t.Error("unknown kind accepted")
 	}
 }
@@ -595,7 +595,7 @@ func TestCommandRejectsAnUnknownKind(t *testing.T) {
 func TestCommandRejectsAPathInTheName(t *testing.T) {
 	p, _ := setup(t, bin)
 
-	if _, err := p.Command(engine.SessionSpec{Name: "../x", Kind: "worker"}); err == nil {
+	if _, err := p.Command(session.Spec{Name: "../x", Kind: "worker"}); err == nil {
 		t.Error("path in name accepted")
 	}
 }
@@ -653,7 +653,7 @@ func TestReviewerKeepsAcceptEditsFlag(t *testing.T) {
 }
 
 func TestWorkerAndReviewerMayReadOnlyTheirOwnTaskFile(t *testing.T) {
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		p, home := setup(t, bin)
 		command(t, p, spec)
 
@@ -680,7 +680,7 @@ func TestWorkerAndReviewerMayReadOnlyTheirOwnTaskFile(t *testing.T) {
 }
 
 func TestWorkerAndReviewerKeepSecretsHiddenFromRead(t *testing.T) {
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		p, home := setupSandbox(t)
 		command(t, p, spec)
 
@@ -704,7 +704,7 @@ func TestWorkerAndReviewerKeepSecretsHiddenFromRead(t *testing.T) {
 }
 
 func TestWorkerAndReviewerSandboxHidesEveryFactorysSessionsAndPrivateFoldersAndTheArchive(t *testing.T) {
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		p, home := setupSandbox(t)
 		userHome := os.Getenv("HOME")
 		other := filepath.Join(userHome, ".sfy", "factories", "other")
@@ -730,7 +730,7 @@ func TestWorkerAndReviewerSandboxHidesEveryFactorysSessionsAndPrivateFoldersAndT
 }
 
 func TestWorkerAndReviewerSandboxNamesTheOwnFactoryFoldersFirstAndOnce(t *testing.T) {
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		t.Setenv("HOME", t.TempDir())
 		userHome := os.Getenv("HOME")
 		home := filepath.Join(userHome, ".sfy", "factories", "web")
@@ -754,7 +754,7 @@ func TestWorkerAndReviewerSandboxNamesTheOwnFactoryFoldersFirstAndOnce(t *testin
 }
 
 func TestCommandRefusesAWorkerOrReviewerWithoutATaskFile(t *testing.T) {
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		spec.TaskFile = ""
 		p, home := setup(t, bin)
 
@@ -773,7 +773,7 @@ func TestCommandRefusesAWorkerOrReviewerWithoutATaskFile(t *testing.T) {
 func sandboxed(t *testing.T) map[string]settings {
 	t.Helper()
 	out := map[string]settings{}
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		p, home := setupSandbox(t)
 		command(t, p, spec)
 		out[spec.Name] = readSettings(t, home, spec.Name)
@@ -819,7 +819,7 @@ func TestWorkerAndReviewerAcceptEditsAndFetchAnyDomain(t *testing.T) {
 
 func TestSandboxReachesTLSTrustServiceOnMacOnly(t *testing.T) {
 	for goos, want := range map[string]bool{"darwin": true, "linux": false} {
-		for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+		for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 			t.Setenv("HOME", t.TempDir())
 			home := t.TempDir()
 			p := claude.NewForOS(config.Config{}, home, bin, goos, 501)
@@ -838,7 +838,7 @@ func TestSandboxAllowsUnixSocketsInItsTempFolderOnMacOnly(t *testing.T) {
 		"linux":  nil,
 	}
 	for goos, sockets := range want {
-		for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+		for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 			t.Setenv("HOME", t.TempDir())
 			home := t.TempDir()
 			p := claude.NewForOS(config.Config{}, home, bin, goos, 501)
@@ -874,7 +874,7 @@ func TestCommandCreatesEachAllowWriteFolder(t *testing.T) {
 	}
 }
 
-func reviewerSpec() engine.SessionSpec {
+func reviewerSpec() session.Spec {
 	spec := worker()
 	spec.Name, spec.Kind = "review-t1-1", "reviewer"
 	return spec
@@ -897,7 +897,7 @@ func TestWorkerAndReviewerBashRulesAreExact(t *testing.T) {
 	workerWant := []string{"Bash(sfy report *)", "Bash(sfy inbox)"}
 	reviewerWant := []string{"Bash(sfy verdict *)", "Bash(sfy report blocked *)", "Bash(sfy inbox)"}
 	cases := map[string]struct {
-		spec engine.SessionSpec
+		spec session.Spec
 		want []string
 	}{
 		"worker":   {worker(), workerWant},
@@ -937,7 +937,7 @@ func TestWorkerAndReviewerSandboxExcludesOnlyTheirSfyCommands(t *testing.T) {
 }
 
 func TestTheSessionTokenStaysOutOfTheEnvironmentAndArgv(t *testing.T) {
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec(), leadSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec(), leadSpec()} {
 		p, home := setup(t, bin)
 		argv := command(t, p, spec)
 		c := envruntest.Parse(t, argv)
@@ -960,7 +960,7 @@ func TestTheSessionTokenStaysOutOfTheEnvironmentAndArgv(t *testing.T) {
 }
 
 func TestEverySessionRecordsItsProcess(t *testing.T) {
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec(), leadSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec(), leadSpec()} {
 		p, _ := setup(t, bin)
 
 		if c := envruntest.Parse(t, command(t, p, spec)); !c.Record {
@@ -1010,7 +1010,7 @@ func extraSettings(t *testing.T, kind string, cfg config.Config) config.SessionV
 	t.Helper()
 	home := t.TempDir()
 	p := claude.New(cfg, home, bin, []string{home})
-	spec := map[string]engine.SessionSpec{"lead": leadSpec(), "worker": worker(), "reviewer": reviewerSpec()}[kind]
+	spec := map[string]session.Spec{"lead": leadSpec(), "worker": worker(), "reviewer": reviewerSpec()}[kind]
 	command(t, p, spec)
 	b, err := os.ReadFile(settingsPath(home, spec.Name))
 	if err != nil {
@@ -1159,7 +1159,7 @@ func TestSessionSettingsCannotTurnOffDenyInsteadOfPrompting(t *testing.T) {
 func TestWorkerAndReviewerDenyInsteadOfPrompting(t *testing.T) {
 	unsandboxed := worker()
 	unsandboxed.Unsandboxed = true
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec(), unsandboxed} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec(), unsandboxed} {
 		p, home := setupSandbox(t)
 		command(t, p, spec)
 

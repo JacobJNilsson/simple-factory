@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 const recordedID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
@@ -179,7 +179,7 @@ func sessionConversationFile(home, name string) string {
 }
 
 func TestWorkerAndReviewerStartsRecordANewConversation(t *testing.T) {
-	for _, spec := range []engine.SessionSpec{worker(), reviewerSpec()} {
+	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		t.Run(spec.Kind, func(t *testing.T) {
 			p, home := setup(t, bin)
 			argv := command(t, p, spec)

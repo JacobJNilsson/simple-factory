@@ -14,7 +14,6 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/agentproc"
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun"
 	"github.com/JacobJNilsson/simple-factory/internal/launcher"
 	"github.com/JacobJNilsson/simple-factory/internal/loginpath"
@@ -23,6 +22,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // ErrNotAnswering reports that the sfy process did not answer in time after it started.
@@ -62,18 +62,18 @@ func leadWakePrompt(home string) string {
 }
 
 // leadSpec returns the spec of the lead, with resume as the first message of a resumed conversation.
-func (o options) leadSpec(resume string) engine.SessionSpec {
-	return engine.SessionSpec{
+func (o options) leadSpec(resume string) session.Spec {
+	return session.Spec{
 		Name: leadSession, Kind: protocol.Lead, Dir: o.leadDir(), Model: o.config.Models.Lead, Prompt: leadPrompt(o.home),
 		ResumePrompt: resume,
 	}
 }
 
 // wakeSpec returns the func that gives the engine the spec of a lead wake. It records the prompt first, as every lead start does.
-func (o options) wakeSpec() func() (engine.SessionSpec, error) {
-	return func() (engine.SessionSpec, error) {
+func (o options) wakeSpec() func() (session.Spec, error) {
+	return func() (session.Spec, error) {
 		if _, err := recordLeadPrompt(o.home, o.layers); err != nil {
-			return engine.SessionSpec{}, err
+			return session.Spec{}, err
 		}
 		return o.leadSpec(leadWakePrompt(o.home)), nil
 	}
@@ -316,7 +316,7 @@ func (o options) printLeadPane(err error) {
 // A failed whoami goes to warn. The address and the process record are written before the replacement, and removed when it fails.
 // After it records the address, startInPlace runs show_lead. A failure of show_lead goes to warn and does not stop the start.
 // A real replacement never returns. A test replacement returns nil, and startInPlace then reports true.
-func (o options) startInPlace(spec engine.SessionSpec, started []string) (bool, error) {
+func (o options) startInPlace(spec session.Spec, started []string) (bool, error) {
 	if o.whoami == nil || o.exec == nil || o.terminal == nil || !o.terminal() {
 		return false, nil
 	}

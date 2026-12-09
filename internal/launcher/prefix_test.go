@@ -9,6 +9,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // These tests pin which sessions start behind agent_prefix: workers and reviewers do, and the lead never does.
@@ -24,13 +25,13 @@ func TestWorkersAndReviewersStartBehindThePrefix(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		words []string
-		spec  engine.SessionSpec
+		spec  session.Spec
 		want  []string
 	}{
-		{"worker", []string{"/usr/bin/env"}, engine.SessionSpec{Name: "worker-t1", Kind: "worker"}, []string{"/usr/bin/env", "agent", "--flag"}},
-		{"reviewer", []string{"/usr/bin/env"}, engine.SessionSpec{Name: "reviewer-t1", Kind: "reviewer"}, []string{"/usr/bin/env", "agent", "--flag"}},
+		{"worker", []string{"/usr/bin/env"}, session.Spec{Name: "worker-t1", Kind: "worker"}, []string{"/usr/bin/env", "agent", "--flag"}},
+		{"reviewer", []string{"/usr/bin/env"}, session.Spec{Name: "reviewer-t1", Kind: "reviewer"}, []string{"/usr/bin/env", "agent", "--flag"}},
 		{"resumed worker", []string{"/usr/bin/env"}, resumeSpec(), []string{"/usr/bin/env", "agent", "--flag"}},
-		{"empty prefix", nil, engine.SessionSpec{Name: "worker-t1", Kind: "worker"}, []string{"agent", "--flag"}},
+		{"empty prefix", nil, session.Spec{Name: "worker-t1", Kind: "worker"}, []string{"agent", "--flag"}},
 	} {
 		m, p := &fakeMux{endAfterStart: map[string]bool{}}, &fakeProvider{resumable: true}
 
@@ -59,7 +60,7 @@ func TestTheLeadStartsWithoutThePrefix(t *testing.T) {
 func TestAFailedPrefixProbeStartsNoSession(t *testing.T) {
 	m, p := &fakeMux{}, &fakeProvider{}
 
-	err := withPrefix(m, p, []string{"/nonexistent/prefix"}).Start(engine.SessionSpec{Name: "worker-t1", Kind: "worker", Dir: "/w"})
+	err := withPrefix(m, p, []string{"/nonexistent/prefix"}).Start(session.Spec{Name: "worker-t1", Kind: "worker", Dir: "/w"})
 
 	var bad *engine.PreflightError
 	if !errors.As(err, &bad) || bad.Cause != engine.CausePrefixFailed {

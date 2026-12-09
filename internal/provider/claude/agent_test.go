@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // loader returns the spec of a session of an agent named loader, whose prompt is prompts/loader.md.
-func loader() engine.SessionSpec {
+func loader() session.Spec {
 	spec := worker()
 	spec.Name, spec.Agent, spec.Role, spec.RepoRole = "loader-t1", "loader", "loader", "worker-repo"
 	return spec

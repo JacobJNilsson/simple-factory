@@ -17,6 +17,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -26,7 +27,7 @@ type launcher struct {
 	started []string
 }
 
-func (l *launcher) Start(s engine.SessionSpec) error {
+func (l *launcher) Start(s session.Spec) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.started = append(l.started, s.Name)

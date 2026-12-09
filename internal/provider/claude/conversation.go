@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // conversationIDPath is the file that records the id of the named session's conversation.
@@ -38,7 +38,7 @@ func (a adapter) recordedConversation(name string) (string, bool) {
 // Resumes reports whether Command resumes the recorded conversation of the session.
 // The lead resumes unless the spec is fresh. A worker or a reviewer resumes only for a spec with Resume.
 // No session resumes a conversation that has no transcript.
-func (a adapter) Resumes(spec engine.SessionSpec) bool {
+func (a adapter) Resumes(spec session.Spec) bool {
 	wants := spec.Resume
 	if spec.Kind == "lead" {
 		wants = !spec.Fresh
@@ -63,7 +63,7 @@ func hasTranscript(id string) bool {
 
 // conversation returns the flags that continue the recorded conversation, or start and record a new one.
 // A resumed conversation must run in the same folder as its first start.
-func (a adapter) conversation(spec engine.SessionSpec) (flags []string, resumed bool, err error) {
+func (a adapter) conversation(spec session.Spec) (flags []string, resumed bool, err error) {
 	if a.Resumes(spec) {
 		id, _ := a.recordedConversation(spec.Name)
 		return []string{"--resume", id}, true, nil

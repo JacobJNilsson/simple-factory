@@ -10,6 +10,7 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -38,7 +39,7 @@ type loggingLauncher struct {
 	log *[]string
 }
 
-func (l loggingLauncher) Start(s engine.SessionSpec) error {
+func (l loggingLauncher) Start(s session.Spec) error {
 	*l.log = append(*l.log, "start "+s.Name)
 	return l.fakeLauncher.Start(s)
 }

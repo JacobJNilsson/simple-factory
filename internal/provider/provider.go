@@ -1,15 +1,15 @@
 // Package provider defines the adapter that starts agent sessions for one agent CLI.
 package provider
 
-import "github.com/JacobJNilsson/simple-factory/internal/engine"
+import "github.com/JacobJNilsson/simple-factory/internal/session"
 
 // Provider turns a session spec into the command that runs the agent CLI.
 type Provider interface {
 	// Command prepares the session's files and returns the argv to run in the session's folder.
 	// The argv holds one element for each word, unquoted. The mux package quotes them.
-	Command(spec engine.SessionSpec) ([]string, error)
+	Command(spec session.Spec) ([]string, error)
 	// Resumes reports whether Command would resume the recorded conversation of the session in spec.
-	Resumes(spec engine.SessionSpec) bool
+	Resumes(spec session.Spec) bool
 	// Ready reports whether the session of name proved that its latest start runs, for example with a marker from a start hook.
 	// Command clears that proof, so an earlier start of the name never counts.
 	Ready(name string) bool

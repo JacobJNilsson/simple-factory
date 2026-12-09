@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
-var leadWake = engine.SessionSpec{Name: "lead", Kind: "lead", Dir: "/work", Model: "opus", Prompt: "Start.", ResumePrompt: "sfy woke you."}
+var leadWake = session.Spec{Name: "lead", Kind: "lead", Dir: "/work", Model: "opus", Prompt: "Start.", ResumePrompt: "sfy woke you."}
 
 // leadEnv is an env whose engine holds back each launcher call that it would run outside its lock.
 // A test runs the held calls with startLead, so it sees the engine both before and after the lead starts.
@@ -35,7 +35,7 @@ func goneLead(t *testing.T, on, spec bool) leadEnv {
 	v := leadEnv{newWakeEnv(t, config.Wake{Lead: on, MaxPerHour: 3}), new([]func())}
 	v.e.SetBackground(func(call func()) { *v.held = append(*v.held, call) })
 	if spec {
-		v.e.SetLeadSpec(func() (engine.SessionSpec, error) { return leadWake, nil })
+		v.e.SetLeadSpec(func() (session.Spec, error) { return leadWake, nil })
 	}
 	v.l.dead = map[string]bool{"lead": true}
 	return v
@@ -48,7 +48,7 @@ func TestAMessageWakesTheGoneLead(t *testing.T) {
 	v.tick(t)
 	v.startLead()
 
-	if !reflect.DeepEqual(v.l.started, []engine.SessionSpec{leadWake}) {
+	if !reflect.DeepEqual(v.l.started, []session.Spec{leadWake}) {
 		t.Fatalf("started %+v", v.l.started)
 	}
 	if want := []string{"lead: sfy woke the lead, because a message arrived for it."}; !reflect.DeepEqual(v.l.notified, want) {
@@ -142,7 +142,7 @@ func TestANewMessageWakesTheLeadAfterAFailedStart(t *testing.T) {
 	v.tick(t)
 	v.startLead()
 
-	if !reflect.DeepEqual(v.l.started, []engine.SessionSpec{leadWake}) {
+	if !reflect.DeepEqual(v.l.started, []session.Spec{leadWake}) {
 		t.Fatalf("started %+v", v.l.started)
 	}
 }
