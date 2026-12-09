@@ -20,8 +20,8 @@ func FirstMessage(home string) string {
 	return "Your factory folder is " + home + ". " + startRules + " Then wait for the operator."
 }
 
-// ResumeMessage is the first message of a resumed lead. Its conversation already holds the full prompt.
-func ResumeMessage(home string) string {
+// resumeMessage is the first message of a resumed lead. Its conversation already holds the full prompt.
+func resumeMessage(home string) string {
 	return "sfy started again. Your factory folder is " + home + ". " + startRules
 }
 
@@ -50,6 +50,23 @@ func (ld Lead) Spec(first string) session.Spec {
 		Name: protocol.Lead, Kind: protocol.Lead, Dir: ld.dir, Model: ld.model, Prompt: FirstMessage(ld.home),
 		ResumePrompt: first,
 	}
+}
+
+// Start records the prompt and starts the lead. It resumes the last conversation when it can, and reports whether it did.
+func (ld Lead) Start() (resumed bool, err error) {
+	if _, err := RecordPrompt(ld.home, ld.layers); err != nil {
+		return false, err
+	}
+	return ld.l.StartLead(ld.Spec(resumeMessage(ld.home)))
+}
+
+// Command records the prompt and returns the argv that runs the lead in the caller's terminal, without starting a session.
+// resumed reports whether the argv resumes the last conversation.
+func (ld Lead) Command() (argv []string, resumed bool, err error) {
+	if _, err := RecordPrompt(ld.home, ld.layers); err != nil {
+		return nil, false, err
+	}
+	return ld.l.LeadCommand(ld.Spec(resumeMessage(ld.home)))
 }
 
 // WakeSpec returns the spec of a lead wake. It records the prompt first, as every lead start does.

@@ -24,7 +24,6 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/harness"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
-	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // ErrNotAnswering reports that the sfy process did not answer in time after it started.
@@ -213,12 +212,13 @@ func (o options) ensure(inPlace bool) (started []string, leadAlive bool, err err
 		if w := o.launcher.TrustWarning(o.leadDir()); w != "" {
 			_, _ = fmt.Fprintln(o.warn, "sfy: warning: "+w)
 		}
+		// A failed record stops here, before whoami runs and before a failed start gets its lead-failed text.
+		// Start and Command record again, which changes nothing.
 		if _, err := lead.RecordPrompt(o.home, o.layers); err != nil {
 			return nil, false, err
 		}
-		spec := o.newLead().Spec(lead.ResumeMessage(o.home))
 		if inPlace {
-			placed, err := o.startInPlace(spec, started)
+			placed, err := o.startInPlace(started)
 			if err != nil {
 				return nil, false, err
 			}
@@ -226,7 +226,7 @@ func (o options) ensure(inPlace bool) (started []string, leadAlive bool, err err
 				return append(started, "the lead (in this terminal)"), false, nil
 			}
 		}
-		resumed, err := o.launcher.StartLead(spec)
+		resumed, err := o.newLead().Start()
 		if err != nil {
 			o.printLeadPane(err)
 			if serveStarted {
@@ -267,7 +267,7 @@ func (o options) printLeadPane(err error) {
 // A failed whoami goes to warn. The address and the process record are written before the replacement, and removed when it fails.
 // After it records the address, startInPlace runs show_lead. A failure of show_lead goes to warn and does not stop the start.
 // A real replacement never returns. A test replacement returns nil, and startInPlace then reports true.
-func (o options) startInPlace(spec session.Spec, started []string) (bool, error) {
+func (o options) startInPlace(started []string) (bool, error) {
 	if o.whoami == nil || o.exec == nil || o.terminal == nil || !o.terminal() {
 		return false, nil
 	}
@@ -279,7 +279,7 @@ func (o options) startInPlace(spec session.Spec, started []string) (bool, error)
 	if address == "" {
 		return false, nil
 	}
-	argv, _, err := o.launcher.LeadCommand(spec)
+	argv, _, err := o.newLead().Command()
 	if err != nil {
 		return false, err
 	}
@@ -308,7 +308,7 @@ func (o options) startInPlace(spec session.Spec, started []string) (bool, error)
 		_, _ = fmt.Fprintln(o.warn, "sfy: warning: show_lead failed, the lead still starts in this terminal: "+err.Error())
 	}
 	_, _ = fmt.Fprintln(o.out, "Starting the lead in this terminal.")
-	if err := o.exec(spec.Dir, argv); err != nil {
+	if err := o.exec(o.leadDir(), argv); err != nil {
 		_, _ = fmt.Fprintln(o.warn, "sfy: warning: could not start the lead in this terminal, so it starts through the set: "+err.Error())
 		return false, forgetInPlace(o.home)
 	}

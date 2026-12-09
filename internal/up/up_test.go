@@ -396,6 +396,23 @@ func TestUpFailsAtOnceWhenServeExits(t *testing.T) {
 	}
 }
 
+// A prompt that sfy cannot record is no failed start of the lead, so its error does not say that the lead failed.
+func TestUpReturnsAFailedPromptRecordAsItIs(t *testing.T) {
+	r := newRig(t)
+	path := lead.PromptPath(r.o.home)
+	err := os.Mkdir(path, 0o700)
+	if err != nil {
+		t.Fatalf("Mkdir: %s", err)
+	}
+
+	err = run(r.o)
+
+	want := "read " + path + ": is a directory"
+	if err == nil || err.Error() != want {
+		t.Fatalf("run: err = %v, want %q", err, want)
+	}
+}
+
 func TestUpAndRestartKeepTheSfyProcessWhenTheLeadDoesNotStart(t *testing.T) {
 	for name, command := range map[string]func(options) error{"up": run, "restart": restart} {
 		r := newRig(t)
