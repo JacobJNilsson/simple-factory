@@ -1,7 +1,10 @@
 package task_test
 
 import (
+	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -240,6 +243,60 @@ func TestAwaitsPushAndAwaitsVerdict(t *testing.T) {
 				t.Errorf("AwaitsVerdict is %v, want %v", verdict, tc.verdict)
 			}
 		})
+	}
+}
+
+// TestAllows checks every action against every state, with and without the push flag.
+// The needs text of a row names the allowed states, and a refused command gets that text in its error.
+// A blocked report has a second text, for a task in review that waits for no push.
+func TestAllows(t *testing.T) {
+	states := []task.State{task.New, task.Queued, task.Working, task.Review, task.Feedback,
+		task.Held, task.Approved, task.Done, task.Escalated, task.Cancelled}
+	for _, tc := range []struct {
+		name             string
+		action           task.Action
+		needs            string
+		verdictWaitNeeds string // empty when the push flag changes nothing
+	}{
+		{name: "edit", action: task.ActEdit, needs: "new or queued or working or review or feedback or escalated"},
+		{name: "queue", action: task.ActQueue, needs: "new"},
+		{name: "cancel", action: task.ActCancel, needs: "new or queued or working or review or feedback or held or approved or escalated"},
+		{name: "complete", action: task.ActComplete, needs: "approved"},
+		{name: "integrate", action: task.ActIntegrate, needs: "approved"},
+		{name: "archive", action: task.ActArchive, needs: "done or cancelled"},
+		{name: "resume", action: task.ActResume, needs: "escalated"},
+		{name: "release", action: task.ActRelease, needs: "held"},
+		{name: "escalate", action: task.ActEscalate, needs: "new or queued or working or review or feedback"},
+		{name: "report work", action: task.ActReportWork, needs: "working or feedback"},
+		{name: "report blocked", action: task.ActReportBlocked, needs: "working or feedback or review", verdictWaitNeeds: "working or feedback"},
+		{name: "report pushed", action: task.ActReportPushed, needs: "review"},
+		{name: "verdict", action: task.ActVerdict, needs: "review"},
+		{name: "runs", action: task.ActRuns, needs: "working or review or feedback"},
+	} {
+		for _, state := range states {
+			for _, pushing := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s in %s, pushing %t", tc.name, state, pushing), func(t *testing.T) {
+					needs := tc.needs
+					if tc.verdictWaitNeeds != "" && state == task.Review && !pushing {
+						needs = tc.verdictWaitNeeds
+					}
+					want := ""
+					if !slices.Contains(strings.Split(needs, " or "), string(state)) {
+						want = fmt.Sprintf("task t1 is %s, and this command needs %s", state, needs)
+					}
+
+					err := task.Task{ID: "t1", State: state, Pushing: pushing}.Allows(tc.action)
+
+					got := ""
+					if err != nil {
+						got = err.Error()
+					}
+					if got != want {
+						t.Errorf("Allows returned %q, want %q", got, want)
+					}
+				})
+			}
+		}
 	}
 }
 
