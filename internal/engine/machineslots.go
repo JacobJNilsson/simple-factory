@@ -3,9 +3,8 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
-	"strings"
+
+	"github.com/JacobJNilsson/simple-factory/internal/engine/slots"
 )
 
 // MachineSlots counts the active tasks of the other factories on this machine, for the cap of max_workers_machine.
@@ -48,51 +47,13 @@ func (e *Engine) claimMachine(canStart bool) (claim *MachineClaim, ok bool, err 
 	return claim, true, nil
 }
 
-// machineLoad is the count of active tasks on the machine when max_workers_machine holds back a queued task.
-type machineLoad struct {
-	local int
-	// others maps each other factory's name to its active tasks.
-	others map[string]int
-}
-
 // machineFull returns the machine's load when the local tasks and the claim's tasks reach max_workers_machine.
 // It returns nil for a nil claim, or while the machine has a free slot.
-func (e *Engine) machineFull(claim *MachineClaim, local int) *machineLoad {
+func (e *Engine) machineFull(claim *MachineClaim, local int) *slots.Load {
 	if claim == nil {
 		return nil
 	}
-	load := &machineLoad{local: local, others: claim.Others}
-	if load.total() < e.cfg.MaxWorkersMachine {
-		return nil
-	}
-	return load
-}
-
-func (l machineLoad) total() int {
-	n := l.local
-	for _, count := range l.others {
-		n += count
-	}
-	return n
-}
-
-// sentences says how many tasks are active on the machine and in each factory that has any, with other factories in name order.
-func (l machineLoad) sentences(machineCap int) string {
-	tasks := "tasks"
-	if l.total() == 1 {
-		tasks = "task"
-	}
-	counts := []string{fmt.Sprintf("This factory has %d", l.local)}
-	for _, name := range slices.Sorted(maps.Keys(l.others)) {
-		if l.others[name] > 0 {
-			counts = append(counts, fmt.Sprintf("%s has %d", name, l.others[name]))
-		}
-	}
-	list := counts[0]
-	if len(counts) > 1 {
-		list = strings.Join(counts[:len(counts)-1], ", ") + ", and " + counts[len(counts)-1]
-	}
-	return fmt.Sprintf("This machine has %d active %s and max_workers_machine is %d. %s.", l.total(), tasks, machineCap, list)
+	return slots.Full(claim.Others, local, e.cfg.MaxWorkersMachine)
 }
 
 // tellCountFailed tells the lead once that sfy cannot count the machine's active tasks. A count that works allows the next message.

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/engine/slots"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -17,8 +18,8 @@ func (e *Engine) admit(t *task.Task) (bool, error) {
 		return false, err
 	}
 	others := slices.DeleteFunc(tasks, func(other task.Task) bool { return other.ID == t.ID })
-	holders, _ := slotsAndReady(others)
-	if len(slotWaiters(others)) > 0 || holders >= e.cfg.MaxWorkers {
+	holders, _ := slots.Count(others)
+	if len(slots.Waiters(others)) > 0 || holders >= e.cfg.MaxWorkers {
 		t.SlotWait = e.c.Now()
 		return false, nil
 	}
@@ -34,18 +35,6 @@ func (e *Engine) admit(t *task.Task) (bool, error) {
 		return false, nil
 	}
 	return true, nil
-}
-
-// slotWaiters returns the tasks that wait for a slot, oldest SlotWait first, then in number order.
-func slotWaiters(tasks []task.Task) []task.Task {
-	var out []task.Task
-	for _, t := range tasks {
-		if !t.SlotWait.IsZero() {
-			out = append(out, t)
-		}
-	}
-	slices.SortStableFunc(out, func(a, b task.Task) int { return a.SlotWait.Compare(b.SlotWait) })
-	return out
 }
 
 // grantSlots lets the waiters go on in their order while a slot is free.
