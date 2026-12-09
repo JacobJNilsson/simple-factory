@@ -26,7 +26,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
-	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
+	"github.com/JacobJNilsson/simple-factory/internal/provider/harness"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
 	"github.com/JacobJNilsson/simple-factory/internal/safegit"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
@@ -107,15 +107,14 @@ func newParts(env func(string) string) (parts, error) {
 	if err != nil {
 		return parts{}, err
 	}
-	agent := claude.New(cfg, home, bin, layers)
-	adapters := map[string]provider.Provider{"claude": agent}
+	adapters := harness.Adapters(cfg, home, bin, layers)
 	if err := checkHarnesses(cfg, proc, adapters); err != nil {
 		return parts{}, err
 	}
 	agentPrefix := agentprefix.New(cfg.AgentPrefix, env("HOME"))
 	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
 	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), adapters, cfg.Provider, cfg.LeadStartTimeout, agentPrefix, logAppender{path: filepath.Join(home, logName)})
-	return parts{home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, agent: agent, move: move, launcher: l, agentPrefix: agentPrefix}, nil
+	return parts{home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, agent: adapters[harness.Default], move: move, launcher: l, agentPrefix: agentPrefix}, nil
 }
 
 // loadDefinition loads the settings and the task process, and refuses a process that the engine cannot run.
@@ -537,11 +536,13 @@ func newOptions(environ []string, env func(string) string, stdout, stderr io.Wri
 	if err := checkSocketPath(sock); err != nil {
 		return options{}, err
 	}
+	// newParts refused a provider with no adapter, and each adapter has a client.
+	client, _ := harness.Lookup(p.cfg.Provider)
 	return options{
 		home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg, bin: p.bin, environ: environ,
 		loginPath: func(ctx context.Context) ([]string, error) { return loginpath.Entries(ctx, environ) },
 		mux:       p.mux, launcher: p.launcher, move: p.move, warn: stderr, spawn: spawnDetached, brew: runBrew, whoami: p.whoami, exec: execInPlace, terminal: stdioIsTerminal,
-		session: func() string { return claude.CurrentSession(env) },
+		session: func() string { return client.Session(env) },
 		answers: func() bool { return server.Ping(sock, probeTimeout) == nil },
 		call:    func(req protocol.Request) (protocol.Answer, error) { return server.Call(sock, req) },
 		wait:    10 * time.Second, poll: 100 * time.Millisecond, out: stdout,

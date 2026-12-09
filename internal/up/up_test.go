@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -467,13 +468,35 @@ func TestServeEnvPassesOnlyTheAllowlist(t *testing.T) {
 		"LANG=C.UTF-8", "LC_ALL=C", "SHELL=/bin/sh", "LOGNAME=u",
 		"SSH_AUTH_SOCK=/s", "GH_TOKEN=g", "GITHUB_TOKEN=h", "XDG_CONFIG_HOME=/x",
 	}
-	if got := serveEnv(environ, "/home"); !reflect.DeepEqual(got, want) {
+	if got := serveEnv(environ, "/home", "claude"); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v", got)
 	}
 }
 
+func TestServeEnvironPassesTheVariablesOfTheConfiguredProvider(t *testing.T) {
+	cases := []struct {
+		name      string
+		loginPath func(context.Context) ([]string, error)
+	}{
+		{"no login shell", nil},
+		{"the login shell answers", func(context.Context) ([]string, error) { return nil, nil }},
+		{"the login shell fails", func(context.Context) ([]string, error) { return nil, errors.New("no shell") }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			o := options{home: t.TempDir(), config: config.Config{Provider: "claude"}, environ: []string{"ANTHROPIC_API_KEY=k"}, loginPath: c.loginPath}
+
+			got := o.serveEnviron()
+
+			if !slices.Contains(got, "ANTHROPIC_API_KEY=k") {
+				t.Errorf("serveEnviron() = %v, want ANTHROPIC_API_KEY=k in it", got)
+			}
+		})
+	}
+}
+
 func TestServeEnvNeverPassesAnEmptyPath(t *testing.T) {
-	for _, e := range serveEnv([]string{"PATH="}, "/home") {
+	for _, e := range serveEnv([]string{"PATH="}, "/home", "claude") {
 		if strings.HasPrefix(e, "PATH") {
 			t.Errorf("passed %q", e)
 		}
