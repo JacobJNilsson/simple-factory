@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/lead"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 )
 
@@ -30,11 +31,11 @@ func TestRecordLeadPromptJoinsTheMachineAndTheFactoryAdditions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := recordLeadPrompt(home, layers); err != nil {
+	if _, err := lead.RecordPrompt(home, layers); err != nil {
 		t.Fatal(err)
 	}
 
-	b, err := os.ReadFile(leadPromptPath(home))
+	b, err := os.ReadFile(lead.PromptPath(home))
 	if err != nil {
 		t.Fatal(err)
 	}

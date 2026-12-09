@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/lead"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
@@ -23,7 +24,7 @@ func runningRig(t *testing.T) *rig {
 	r.m.alive["sfy"] = true
 	r.m.alive["lead"] = true
 	r.m.alive["worker-t1"] = true
-	if _, err := recordLeadPrompt(r.o.home, r.o.layers); err != nil {
+	if _, err := lead.RecordPrompt(r.o.home, r.o.layers); err != nil {
 		t.Fatal(err)
 	}
 	return r
