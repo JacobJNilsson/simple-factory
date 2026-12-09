@@ -82,6 +82,9 @@ type permissions struct {
 	Deny                   []string `json:"deny"`
 }
 
+// values is a table of settings keys with any JSON or TOML value, such as a session_settings table.
+type values map[string]any
+
 type settings struct {
 	Sandbox     *sandbox               `json:"sandbox,omitempty"`
 	Permissions permissions            `json:"permissions"`
@@ -181,7 +184,7 @@ func (a adapter) writeSettings(spec session.Spec, dir string) (string, error) {
 		// An agent outside the sandbox runs only the commands that its allow rules name.
 		s.Permissions.DefaultMode = "acceptEdits"
 	default:
-		excluded := slices.Concat(a.cfg.SessionRules[rulesKey(spec)].ExcludedCommands, spec.ExcludedCommands)
+		excluded := slices.Concat(a.rules(rulesKey(spec), excludedCommandsKey), spec.ExcludedCommands)
 		if err := a.sandboxFor(&s, spec, excluded); err != nil {
 			return "", err
 		}
@@ -206,12 +209,12 @@ func (a adapter) writeSettings(spec session.Spec, dir string) (string, error) {
 
 // extraSettings returns the extra top-level keys for a session kind, from the session_settings table of key.
 // Workers and reviewers get prompt suggestions and fast mode off unless the table sets them, because a /fast in the lead sets fastMode user-wide.
-func (a adapter) extraSettings(kind, key string) config.SessionValues {
+func (a adapter) extraSettings(kind, key string) values {
 	configured := a.cfg.SessionSettings[key]
 	if kind == "lead" {
 		return configured
 	}
-	extra := config.SessionValues{"promptSuggestionEnabled": false, "fastMode": false}
+	extra := map[string]any{"promptSuggestionEnabled": false, "fastMode": false}
 	for k, v := range configured {
 		extra[k] = v
 	}
@@ -220,12 +223,12 @@ func (a adapter) extraSettings(kind, key string) config.SessionValues {
 
 // marshalSettings encodes s. Without extra keys the output is the struct's own encoding.
 // With extra keys, the output holds sfy's keys merged with the extra keys through mergeExtra, sorted by name.
-func marshalSettings(s settings, extra config.SessionValues) ([]byte, error) {
+func marshalSettings(s settings, extra values) ([]byte, error) {
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil || len(extra) == 0 {
 		return b, err
 	}
-	var merged config.SessionValues
+	var merged map[string]any
 	if err := json.Unmarshal(b, &merged); err != nil {
 		return nil, err
 	}
@@ -234,7 +237,7 @@ func marshalSettings(s settings, extra config.SessionValues) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	var plain config.SessionValues
+	var plain map[string]any
 	if err := json.Unmarshal(eb, &plain); err != nil {
 		return nil, err
 	}
@@ -244,7 +247,7 @@ func marshalSettings(s settings, extra config.SessionValues) ([]byte, error) {
 
 // mergeExtra adds the extra keys to sfy's own settings, and sfy's value wins where both set a key.
 // Tables merge at every depth. The lists permissions.allow, permissions.deny and each hooks event get the extra entries after sfy's.
-func mergeExtra(own, extra config.SessionValues, path string) {
+func mergeExtra(own, extra values, path string) {
 	for k, v := range extra {
 		key := k
 		if path != "" {
@@ -374,7 +377,7 @@ func (a adapter) allow(spec session.Spec) []string {
 			rules = append(rules, "Bash("+c+" *)")
 		}
 	}
-	rules = append(rules, a.cfg.SessionRules[rulesKey(spec)].Allow...)
+	rules = append(rules, a.rules(rulesKey(spec), allowKey)...)
 	rules = append(rules, spec.Allow...)
 	// Agents run sfy by its name on the PATH, and the hooks run it by its full path.
 	// Hooks run from the settings and need no rule. Agents run sfy by its name on the PATH.

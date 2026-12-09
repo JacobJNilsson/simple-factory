@@ -212,7 +212,8 @@ func TestLoadReadsSessionRulesPerKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := c.SessionRules["worker"]
-	if len(got.Allow) != 1 || got.Allow[0] != "Bash(tool open *)" || len(got.ExcludedCommands) != 1 || got.ExcludedCommands[0] != "tool *" {
+	want := map[string]any{"allow": []any{"Bash(tool open *)"}, "excluded_commands": []any{"tool *"}}
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("worker rules: %+v", got)
 	}
 }

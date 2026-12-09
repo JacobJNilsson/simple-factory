@@ -70,7 +70,7 @@ func mergeTables(lower, upper rawTable) rawTable {
 }
 
 // Sources maps the key path of each setting that a file sets to the last file that sets it, for sfy config.
-// A key path names a value that is not a table, such as models.worker or session_settings.worker.env.TOKEN.
+// A key path names a value that is not a table or is an empty table, such as models.worker or session_settings.worker.env.TOKEN.
 // A setting that no file sets keeps its default and has no entry.
 func Sources(home, userHome string) (map[string]string, error) {
 	paths, err := configFiles(home, userHome)
@@ -91,11 +91,11 @@ func Sources(home, userHome string) (map[string]string, error) {
 	return out, nil
 }
 
-// walkLeaves calls visit with the key path of each value below table that is not a table itself.
+// walkLeaves calls visit with the key path of each value below table that is not a table itself, and of each empty table.
 func walkLeaves(table rawTable, prefix toml.Key, visit func(toml.Key)) {
 	for k, v := range table {
 		key := append(append(toml.Key{}, prefix...), k)
-		if sub, ok := v.(map[string]any); ok {
+		if sub, ok := v.(map[string]any); ok && len(sub) > 0 {
 			walkLeaves(sub, key, visit)
 			continue
 		}

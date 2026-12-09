@@ -271,7 +271,7 @@ func TestLeadSettingsDenyNothingAndGuardMergesWithAHook(t *testing.T) {
 
 func TestLeadSessionRulesAllowAddsMergeRules(t *testing.T) {
 	home := t.TempDir()
-	cfg := config.Config{SessionRules: map[string]config.SessionRule{"lead": {Allow: []string{"Bash(gh pr merge *)"}}}}
+	cfg := config.Config{SessionRules: map[string]map[string]any{"lead": {"allow": []any{"Bash(gh pr merge *)"}}}}
 	p := claude.New(cfg, home, bin, []string{home})
 	command(t, p, leadSpec())
 
@@ -419,8 +419,8 @@ func TestConfigPushRulesKeepTheReviewerDenyRules(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			home := t.TempDir()
-			extra := config.SessionRule{Allow: []string{"Bash(git push *)"}, ExcludedCommands: []string{"git push *"}}
-			cfg := config.Config{SessionRules: map[string]config.SessionRule{"reviewer": extra, "checker": extra}}
+			extra := map[string]any{"allow": []any{"Bash(git push *)"}, "excluded_commands": []any{"git push *"}}
+			cfg := config.Config{SessionRules: map[string]map[string]any{"reviewer": extra, "checker": extra}}
 			command(t, claude.New(cfg, home, bin, []string{home}), spec)
 
 			perms := readSettings(t, home, spec.Name).Permissions
@@ -813,8 +813,8 @@ func TestWorkerAndReviewerSandboxExcludesOnlyTheirSfyCommands(t *testing.T) {
 func TestSessionRulesAddAllowRulesAndExcludedCommandsForOneKind(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	home := t.TempDir()
-	cfg := config.Config{SessionRules: map[string]config.SessionRule{
-		"worker": {Allow: []string{"Bash(tool open *)"}, ExcludedCommands: []string{"tool *"}},
+	cfg := config.Config{SessionRules: map[string]map[string]any{
+		"worker": {"allow": []any{"Bash(tool open *)"}, "excluded_commands": []any{"tool *"}},
 	}}
 	p := claude.New(cfg, home, bin, []string{home})
 	w, r := worker(), reviewerSpec()
@@ -834,7 +834,10 @@ func TestSessionRulesAddAllowRulesAndExcludedCommandsForOneKind(t *testing.T) {
 	}
 }
 
-func extraSettings(t *testing.T, kind string, cfg config.Config) config.SessionValues {
+// table is a settings table with any JSON value.
+type table map[string]any
+
+func extraSettings(t *testing.T, kind string, cfg config.Config) table {
 	t.Helper()
 	home := t.TempDir()
 	p := claude.New(cfg, home, bin, []string{home})
@@ -844,7 +847,7 @@ func extraSettings(t *testing.T, kind string, cfg config.Config) config.SessionV
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m config.SessionValues
+	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
@@ -852,7 +855,7 @@ func extraSettings(t *testing.T, kind string, cfg config.Config) config.SessionV
 }
 
 func TestSessionSettingsReachOnlyTheirKind(t *testing.T) {
-	cfg := config.Config{SessionSettings: map[string]config.SessionValues{
+	cfg := config.Config{SessionSettings: map[string]map[string]any{
 		"worker":   {"extraKey": "w"},
 		"reviewer": {"extraKey": "r", "n": 3},
 	}}
@@ -874,7 +877,7 @@ func TestSessionSettingsReachOnlyTheirKind(t *testing.T) {
 }
 
 func TestSessionSettingsWriteNestedValuesAsJSON(t *testing.T) {
-	cfg := config.Config{SessionSettings: map[string]config.SessionValues{
+	cfg := config.Config{SessionSettings: map[string]map[string]any{
 		"lead": {"attribution": map[string]any{"commit": "", "pr": ""}, "list": []any{"a", "b"}},
 	}}
 
@@ -899,7 +902,7 @@ func TestSessionSettingsLeaveTheFileUnchangedWithoutTables(t *testing.T) {
 		return b
 	}
 	plain := read(config.Config{})
-	empty := read(config.Config{SessionSettings: map[string]config.SessionValues{"worker": {}}})
+	empty := read(config.Config{SessionSettings: map[string]map[string]any{"worker": {}}})
 
 	if string(plain) != string(empty) {
 		t.Errorf("files differ:\n%s\n%s", plain, empty)
@@ -937,16 +940,16 @@ func TestWorkerAndReviewerTurnOffPromptSuggestionsAndFastMode(t *testing.T) {
 }
 
 // settingsWith writes a worker's settings with one session_settings.worker table and reads them back.
-func settingsWith(t *testing.T, table config.SessionValues) (settings, config.SessionValues) {
+func settingsWith(t *testing.T, extra table) (settings, table) {
 	t.Helper()
 	home := t.TempDir()
-	cfg := config.Config{SessionSettings: map[string]config.SessionValues{"worker": table}}
+	cfg := config.Config{SessionSettings: map[string]map[string]any{"worker": extra}}
 	command(t, claude.New(cfg, home, bin, []string{home}), worker())
 	b, err := os.ReadFile(settingsPath(home, "worker-t1"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var raw config.SessionValues
+	var raw map[string]any
 	if err := json.Unmarshal(b, &raw); err != nil {
 		t.Fatal(err)
 	}
@@ -954,8 +957,8 @@ func settingsWith(t *testing.T, table config.SessionValues) (settings, config.Se
 }
 
 func TestSessionSettingsDenyAddsARuleAndKeepsSfysDenyRules(t *testing.T) {
-	plain, _ := settingsWith(t, config.SessionValues{})
-	s, _ := settingsWith(t, config.SessionValues{
+	plain, _ := settingsWith(t, map[string]any{})
+	s, _ := settingsWith(t, map[string]any{
 		"permissions": map[string]any{"deny": []any{"Bash(curl *)"}},
 	})
 
@@ -965,7 +968,7 @@ func TestSessionSettingsDenyAddsARuleAndKeepsSfysDenyRules(t *testing.T) {
 }
 
 func TestSessionSettingsKeepSfysValueOnAConflict(t *testing.T) {
-	s, _ := settingsWith(t, config.SessionValues{
+	s, _ := settingsWith(t, map[string]any{
 		"permissions": map[string]any{"defaultMode": "plan"},
 	})
 
@@ -975,7 +978,7 @@ func TestSessionSettingsKeepSfysValueOnAConflict(t *testing.T) {
 }
 
 func TestSessionSettingsCannotTurnOffDenyInsteadOfPrompting(t *testing.T) {
-	s, _ := settingsWith(t, config.SessionValues{
+	s, _ := settingsWith(t, map[string]any{
 		"permissions": map[string]any{"denyInsteadOfPrompting": false},
 	})
 
@@ -1008,7 +1011,7 @@ func TestLeadSettingsHaveNoDenyInsteadOfPrompting(t *testing.T) {
 
 func TestSessionSettingsStopHookFollowsSfysStopHook(t *testing.T) {
 	extra := map[string]any{"type": "command", "command": "echo done"}
-	s, _ := settingsWith(t, config.SessionValues{
+	s, _ := settingsWith(t, map[string]any{
 		"hooks": map[string]any{"Stop": []any{map[string]any{"hooks": []any{extra}}}},
 	})
 
@@ -1019,7 +1022,7 @@ func TestSessionSettingsStopHookFollowsSfysStopHook(t *testing.T) {
 }
 
 func TestSessionSettingsSandboxAddsAKeyAndKeepsSfysSandbox(t *testing.T) {
-	s, raw := settingsWith(t, config.SessionValues{
+	s, raw := settingsWith(t, map[string]any{
 		"sandbox": map[string]any{"enabled": false, "network": map[string]any{"allowedDomains": []any{"example.com"}}},
 	})
 
@@ -1034,7 +1037,7 @@ func TestSessionSettingsSandboxAddsAKeyAndKeepsSfysSandbox(t *testing.T) {
 }
 
 func TestConfigOverridesPromptSuggestionDefault(t *testing.T) {
-	cfg := config.Config{SessionSettings: map[string]config.SessionValues{
+	cfg := config.Config{SessionSettings: map[string]map[string]any{
 		"worker":   {"promptSuggestionEnabled": true},
 		"reviewer": {"promptSuggestionEnabled": true},
 	}}

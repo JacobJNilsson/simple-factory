@@ -4,6 +4,8 @@ package harness
 
 import (
 	"io"
+	"maps"
+	"slices"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
@@ -19,6 +21,9 @@ type Client struct {
 	Adapter func(cfg config.Config, home, bin string, layers []string) provider.Provider
 	// EnvPrefixes are the prefixes of the variables that the agent CLI reads, which the sfy process passes on to its sessions.
 	EnvPrefixes []string
+	// Check refuses a setting of the config that only this agent CLI reads, such as a session_rules table with a bad key.
+	// The map sources is the one config.Sources returns, so an error can name the file that set the value.
+	Check func(cfg config.Config, sources map[string]string) error
 	// InstallHooks adds sfy's hooks, which run bin, to the user's settings of the agent CLI.
 	// It returns the settings file and one line for each change, and no lines when the hooks are already there.
 	InstallHooks func(env func(string) string, bin string) (path string, changes []string, err error)
@@ -39,6 +44,7 @@ const Default = process.Claude
 var clients = map[string]Client{
 	process.Claude: {
 		Adapter:      claude.New,
+		Check:        claude.CheckConfig,
 		EnvPrefixes:  claude.EnvPrefixes,
 		InstallHooks: installClaudeHooks,
 		Session:      claude.CurrentSession,
@@ -63,6 +69,16 @@ func Adapters(cfg config.Config, home, bin string, layers []string) map[string]p
 		adapters[name] = c.Adapter(cfg, home, bin, layers)
 	}
 	return adapters
+}
+
+// Check runs the Check of each registered client and returns the first error. The arguments are those of Client.Check.
+func Check(cfg config.Config, sources map[string]string) error {
+	for _, name := range slices.Sorted(maps.Keys(clients)) {
+		if err := clients[name].Check(cfg, sources); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Lookup returns the client of the named harness. It reports false for a name with no adapter.

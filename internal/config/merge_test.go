@@ -38,10 +38,10 @@ func TestLoadFactoryMergesSessionRulesAcrossTwoFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := map[string]config.SessionRule{
-		"lead":     {Allow: []string{"Bash(m *)"}},
-		"worker":   {Allow: []string{"Bash(b *)"}, ExcludedCommands: []string{"a *"}},
-		"reviewer": {Allow: []string{"Bash(r *)"}},
+	want := map[string]map[string]any{
+		"lead":     {"allow": []any{"Bash(m *)"}},
+		"worker":   {"allow": []any{"Bash(b *)"}, "excluded_commands": []any{"a *"}},
+		"reviewer": {"allow": []any{"Bash(r *)"}},
 	}
 	if !reflect.DeepEqual(got.SessionRules, want) {
 		t.Fatalf("session_rules %+v, want %+v", got.SessionRules, want)
@@ -57,7 +57,7 @@ func TestLoadFactoryMergesSessionSettingsAcrossTwoFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := map[string]config.SessionValues{
+	want := map[string]map[string]any{
 		"lead":   {"keep": true},
 		"worker": {"flag": "factory", "level": int64(1), "deep": map[string]any{"x": int64(3), "y": int64(2)}},
 	}

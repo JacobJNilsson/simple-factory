@@ -68,11 +68,10 @@ type Config struct {
 	AgentPrefix []string `toml:"agent_prefix"`
 	// Multiplexers holds the raw template sets by name. A later package validates and fills them.
 	Multiplexers map[string]map[string]string `toml:"multiplexers"`
-	// SessionSettings holds extra top-level keys for each session kind's provider settings file.
-	// The keys are the provider's own, so sfy copies the values without a check.
-	SessionSettings map[string]SessionValues `toml:"session_settings"`
-	// SessionRules holds extra permission rules for each session kind.
-	SessionRules map[string]SessionRule `toml:"session_rules"`
+	// SessionSettings holds one table of provider settings for each session kind. The provider decides what its keys mean.
+	SessionSettings map[string]map[string]any `toml:"session_settings"`
+	// SessionRules holds one table of permission rules for each session kind. The provider decodes and checks its keys.
+	SessionRules map[string]map[string]any `toml:"session_rules"`
 	// Wake says which closed sessions sfy resumes when a message arrives for them, and how often.
 	Wake Wake `toml:"wake"`
 	// agentModels holds the models keys that name a claude agent other than the worker and the reviewer. It is nil when there are none.
@@ -87,17 +86,6 @@ type Wake struct {
 	// MaxPerHour is how many wakes of one session, failed ones included, sfy runs in the last hour.
 	MaxPerHour int `toml:"max_per_hour"`
 }
-
-// SessionRule holds the extra rules of one session kind.
-type SessionRule struct {
-	// Allow lists permission rules that sfy adds to the kind's allow rules, for example Bash(git fetch *).
-	Allow []string `toml:"allow"`
-	// ExcludedCommands lists command patterns that a sandboxed session runs outside the sandbox.
-	ExcludedCommands []string `toml:"excluded_commands"`
-}
-
-// SessionValues holds the extra keys of one session kind. Each value is any TOML value.
-type SessionValues map[string]any
 
 // SessionSettingsError reports a session_settings or session_rules table of a kind that sfy does not know.
 type SessionSettingsError struct {
@@ -121,7 +109,7 @@ func sessionKinds(p process.Process) []string {
 
 // validateSessionSettings refuses an unknown kind.
 // A key that sfy writes itself, such as permissions, is fine, because the provider merges it with sfy's own value.
-func validateSessionSettings(tables map[string]SessionValues, kinds []string) error {
+func validateSessionSettings(tables map[string]map[string]any, kinds []string) error {
 	for _, kind := range slices.Sorted(maps.Keys(tables)) {
 		if !slices.Contains(kinds, kind) {
 			return &SessionSettingsError{Kind: kind}
@@ -349,12 +337,9 @@ func loadWithProcess(userTempDir func() (string, error), paths ...string) (Confi
 		return Config{}, none, err
 	}
 	kinds := sessionKinds(p)
-	if err := validateSessionSettings(c.SessionSettings, kinds); err != nil {
-		return Config{}, none, err
-	}
-	for _, kind := range slices.Sorted(maps.Keys(c.SessionRules)) {
-		if !slices.Contains(kinds, kind) {
-			return Config{}, none, &SessionSettingsError{Kind: kind}
+	for _, tables := range []map[string]map[string]any{c.SessionSettings, c.SessionRules} {
+		if err := validateSessionSettings(tables, kinds); err != nil {
+			return Config{}, none, err
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(agentModels)) {
@@ -443,10 +428,10 @@ func checkNumbers(c Config) error {
 }
 
 // firstUnknown returns the first key that no field took.
-// It skips the parts inside a session_settings value, because those belong to the provider.
+// It skips the parts inside a session_settings or session_rules value, because those belong to the provider.
 func firstUnknown(md toml.MetaData) (string, bool) {
 	for _, key := range md.Undecoded() {
-		if len(key) > 3 && key[0] == "session_settings" {
+		if len(key) > 3 && (key[0] == "session_settings" || key[0] == "session_rules") {
 			continue
 		}
 		// The process package decodes and checks these keys itself.
