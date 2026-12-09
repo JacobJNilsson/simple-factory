@@ -222,7 +222,7 @@ func (a Agent) filled(provider string) Agent {
 	a.Harness = cmp.Or(a.Harness, provider)
 	a.Ends = cmp.Or(a.Ends, defaultEnds(a.Harness))
 	if !a.has("slot") {
-		a.Slot = a.Harness == Claude || a.Harness == Shell
+		a.Slot = a.Role().HoldsSlot()
 	}
 	a.Feedback = cmp.Or(a.Feedback, FeedbackMessage)
 	a.Receives = cmp.Or(a.Receives, ReceivesPrevious)
