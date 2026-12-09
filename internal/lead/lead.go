@@ -25,8 +25,8 @@ func ResumeMessage(home string) string {
 	return "sfy started again. Your factory folder is " + home + ". " + startRules
 }
 
-// WakeMessage is the first message of a lead that sfy woke for a message.
-func WakeMessage(home string) string {
+// wakeMessage is the first message of a lead that sfy woke for a message.
+func wakeMessage(home string) string {
 	return "sfy woke you, because a message arrived. Your factory folder is " + home + ". " + startRules + " Then run sfy inbox."
 }
 
@@ -50,6 +50,14 @@ func (ld Lead) Spec(first string) session.Spec {
 		Name: protocol.Lead, Kind: protocol.Lead, Dir: ld.dir, Model: ld.model, Prompt: FirstMessage(ld.home),
 		ResumePrompt: first,
 	}
+}
+
+// WakeSpec returns the spec of a lead wake. It records the prompt first, as every lead start does.
+func (ld Lead) WakeSpec() (session.Spec, error) {
+	if _, err := RecordPrompt(ld.home, ld.layers); err != nil {
+		return session.Spec{}, err
+	}
+	return ld.Spec(wakeMessage(ld.home)), nil
 }
 
 // PromptPath is the file that holds the prompt of the running lead.
