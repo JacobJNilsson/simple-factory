@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
+	"github.com/JacobJNilsson/simple-factory/internal/lead"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
@@ -70,7 +71,7 @@ func register(o options) error {
 			return err
 		}
 	}
-	if _, err := recordLeadPrompt(o.home, o.layers); err != nil {
+	if _, err := lead.RecordPrompt(o.home, o.layers); err != nil {
 		return err
 	}
 	if _, err := (identity.Folder{Home: o.home}).Issue(leadSession); err != nil {
@@ -83,7 +84,7 @@ func register(o options) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(o.out, "%s\n\n%s\n\n%s\n", registerIntro, text, leadPrompt(o.home))
+	_, err = fmt.Fprintf(o.out, "%s\n\n%s\n\n%s\n", registerIntro, text, lead.FirstMessage(o.home))
 	return err
 }
 

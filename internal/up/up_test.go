@@ -16,6 +16,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
 	"github.com/JacobJNilsson/simple-factory/internal/launcher"
+	"github.com/JacobJNilsson/simple-factory/internal/lead"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
@@ -207,25 +208,6 @@ func TestUpReportsANewConversationAndGivesTheResumeNote(t *testing.T) {
 	}
 }
 
-// The first messages of the lead name no file, so a layer that replaces the lead-memory part decides what the lead reads.
-func TestNoFirstMessageOfTheLeadNamesAFile(t *testing.T) {
-	home := "/factories/web"
-	for name, text := range map[string]string{
-		"start":  leadPrompt(home),
-		"resume": resumePrompt(home),
-		"wake":   leadWakePrompt(home),
-	} {
-		if !strings.Contains(text, home) || !strings.Contains(text, "memory section") {
-			t.Errorf("%s message %q does not name the folder and the memory section", name, text)
-		}
-		for _, file := range []string{"notes.md", "status.md"} {
-			if strings.Contains(text, file) {
-				t.Errorf("%s message %q names %s", name, text, file)
-			}
-		}
-	}
-}
-
 func TestUpCreatesNoNotesFileWhenALayerReplacesTheLeadMemoryPart(t *testing.T) {
 	r := newRig(t)
 	writeTestFile(t, filepath.Join(r.o.home, "prompts", "lead-memory.md"), "Keep your memory in the canvas.\n")
@@ -288,7 +270,7 @@ func TestUpWithServeStartedAndLeadRunningNotesTheLead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
 			r.m.alive["lead"] = true
-			if _, err := recordLeadPrompt(r.o.home, r.o.layers); err != nil {
+			if _, err := lead.RecordPrompt(r.o.home, r.o.layers); err != nil {
 				t.Fatal(err)
 			}
 			if tc.registered {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/lead"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
@@ -20,12 +21,12 @@ func TestTheWakeSpecIsTheLeadSpecWithTheWakePrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := session.Spec{
-		Name: "lead", Kind: "lead", Dir: "/work", Model: "opus", Prompt: leadPrompt(home), ResumePrompt: leadWakePrompt(home),
+		Name: "lead", Kind: "lead", Dir: "/work", Model: "opus", Prompt: lead.FirstMessage(home), ResumePrompt: lead.WakeMessage(home),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
-	if _, err := os.Stat(leadPromptPath(home)); err != nil {
+	if _, err := os.Stat(lead.PromptPath(home)); err != nil {
 		t.Errorf("the wake spec did not record the lead prompt: %v", err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun"
 	"github.com/JacobJNilsson/simple-factory/internal/launcher"
+	"github.com/JacobJNilsson/simple-factory/internal/lead"
 	"github.com/JacobJNilsson/simple-factory/internal/loginpath"
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
@@ -43,61 +44,18 @@ func (e *leadFailedError) Unwrap() error { return e.err }
 // serveSession is the multiplexer session that runs the sfy process.
 const serveSession = "sfy"
 
-// startRules points the lead at the lead-memory part, so a layer that replaces the part also decides what the lead reads at a start.
-const startRules = "Follow the start rules of your prompt's memory section."
-
-// leadPrompt names the folder, so the lead needs no command to find it.
-func leadPrompt(home string) string {
-	return "Your factory folder is " + home + ". " + startRules + " Then wait for the operator."
-}
-
-// resumePrompt is the first message of a resumed lead. Its conversation already holds the full prompt.
-func resumePrompt(home string) string {
-	return "sfy started again. Your factory folder is " + home + ". " + startRules
-}
-
-// leadWakePrompt is the first message of a lead that sfy woke for a message.
-func leadWakePrompt(home string) string {
-	return "sfy woke you, because a message arrived. Your factory folder is " + home + ". " + startRules + " Then run sfy inbox."
-}
-
-// leadSpec returns the spec of the lead, with resume as the first message of a resumed conversation.
-func (o options) leadSpec(resume string) session.Spec {
-	return session.Spec{
-		Name: leadSession, Kind: protocol.Lead, Dir: o.leadDir(), Model: o.config.Models.Lead, Prompt: leadPrompt(o.home),
-		ResumePrompt: resume,
-	}
+func (o options) newLead() lead.Lead {
+	return lead.New(o.home, o.leadDir(), o.layers, o.config.Models.Lead, o.launcher)
 }
 
 // wakeSpec returns the func that gives the engine the spec of a lead wake. It records the prompt first, as every lead start does.
 func (o options) wakeSpec() func() (session.Spec, error) {
 	return func() (session.Spec, error) {
-		if _, err := recordLeadPrompt(o.home, o.layers); err != nil {
+		if _, err := lead.RecordPrompt(o.home, o.layers); err != nil {
 			return session.Spec{}, err
 		}
-		return o.leadSpec(leadWakePrompt(o.home)), nil
+		return o.newLead().Spec(lead.WakeMessage(o.home)), nil
 	}
-}
-
-// leadPromptPath is the file that holds the prompt of the running lead.
-func leadPromptPath(home string) string { return filepath.Join(home, "lead-prompt.md") }
-
-// recordLeadPrompt saves the lead's prompt that a build uses now, and reports whether it differs from the saved one.
-// A missing file counts as a change, because the lead may predate the file.
-func recordLeadPrompt(home string, layers []string) (changed bool, err error) {
-	text, err := prompts.Role(protocol.Lead, layers, false)
-	if err != nil {
-		return false, err
-	}
-	path := leadPromptPath(home)
-	old, err := os.ReadFile(path)
-	if err == nil && string(old) == text {
-		return false, nil
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, err
-	}
-	return true, os.WriteFile(path, []byte(text), 0o600)
 }
 
 // options holds what run needs, so tests can replace each part.
@@ -262,10 +220,10 @@ func (o options) ensure(inPlace bool) (started []string, leadAlive bool, err err
 		if w := o.launcher.TrustWarning(o.leadDir()); w != "" {
 			_, _ = fmt.Fprintln(o.warn, "sfy: warning: "+w)
 		}
-		if _, err := recordLeadPrompt(o.home, o.layers); err != nil {
+		if _, err := lead.RecordPrompt(o.home, o.layers); err != nil {
 			return nil, false, err
 		}
-		spec := o.leadSpec(resumePrompt(o.home))
+		spec := o.newLead().Spec(lead.ResumeMessage(o.home))
 		if inPlace {
 			placed, err := o.startInPlace(spec, started)
 			if err != nil {

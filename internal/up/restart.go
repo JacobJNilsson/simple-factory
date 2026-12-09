@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/lead"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
 )
@@ -101,13 +102,13 @@ func (o options) restartHeadless(stopped, changes []string) error {
 // noteLead tells the running lead that sfy restarted, what changed in the definition, and where to read a changed prompt.
 // The note is one line, because a multiplexer sends a new line as Enter.
 func (o options) noteLead(changes []string) error {
-	changed, err := recordLeadPrompt(o.home, o.layers)
+	changed, err := lead.RecordPrompt(o.home, o.layers)
 	if err != nil {
 		return err
 	}
 	note := strings.Join(append([]string{"sfy restarted."}, changes...), " ")
 	if changed {
-		note += " Your prompt changed. Read the new text in " + leadPromptPath(o.home) + " with the Read tool."
+		note += " Your prompt changed. Read the new text in " + lead.PromptPath(o.home) + " with the Read tool."
 	}
 	// The new sfy process gives the note, so sfy types nothing into a busy pane.
 	ans, err := o.call(protocol.Request{Command: "restarted", Body: note})
