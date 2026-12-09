@@ -2,17 +2,54 @@ package launcher
 
 import (
 	"errors"
+	"io"
+	"slices"
 	"testing"
-	"time"
 
-	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
+	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/mux"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
+// testOptions returns the Options of a Launcher whose only adapter is p, under the name claude.
+func testOptions(p provider.Provider, log io.Writer) Options {
+	return Options{Adapters: map[string]provider.Provider{"claude": p}, Fallback: "claude", LeadWait: config.DefaultLeadStartTimeout, Log: log}
+}
+
+// testLauncher returns a Launcher over m with the Options of testOptions.
+func testLauncher(t *testing.T, m mux.Mux, p provider.Provider, log io.Writer) Launcher {
+	t.Helper()
+	return WithAdapters(m, testOptions(p, log))
+}
+
+func TestReadyAndDeliverReachTheFallbackAdapter(t *testing.T) {
+	claude := &fakeProvider{deliverable: true}
+	// The lead script of this adapter already ran its start hook, so only this adapter answers ready.
+	other := &fakeProvider{deliverable: true, lead: &leadScript{runs: []leadRun{provedRun}, started: 1}}
+	o := testOptions(claude, nil)
+	o.Adapters["other"], o.Fallback = other, "other"
+	l := WithAdapters(&fakeMux{}, o)
+
+	ready := l.Ready("lead")
+	delivered, err := l.Deliver("lead", "hello", "")
+	if err != nil {
+		t.Fatalf("Deliver: %s", err)
+	}
+
+	if !ready || !delivered {
+		t.Errorf("ready %v, delivered %v, want both from the fallback", ready, delivered)
+	}
+	if want := []string{"lead:hello"}; !slices.Equal(other.delivered, want) {
+		t.Errorf("fallback took %q, want %q", other.delivered, want)
+	}
+}
+
 func TestStartPicksTheAdapterOfTheHarness(t *testing.T) {
 	m, claude, other := &fakeMux{}, &fakeProvider{}, &fakeProvider{}
-	l := WithAdapters(m, map[string]provider.Provider{"claude": claude, "other": other}, "claude", time.Hour, agentprefix.Prefix{}, nil)
+	o := testOptions(claude, nil)
+	o.Adapters["other"] = other
+	l := WithAdapters(m, o)
 
 	if err := l.Start(session.Spec{Name: "worker-t1", Kind: "worker", Harness: "other"}); err != nil {
 		t.Fatal(err)
@@ -27,7 +64,9 @@ func TestStartPicksTheAdapterOfTheHarness(t *testing.T) {
 
 func TestRefusedCommandAsksTheLeadAdapter(t *testing.T) {
 	lead, other := &fakeProvider{refused: []string{"/clear"}}, &fakeProvider{refused: []string{"/stop"}}
-	l := WithAdapters(&fakeMux{}, map[string]provider.Provider{"claude": lead, "other": other}, "claude", time.Hour, agentprefix.Prefix{}, nil)
+	o := testOptions(lead, nil)
+	o.Adapters["other"] = other
+	l := WithAdapters(&fakeMux{}, o)
 
 	if !l.RefusedCommand("/clear") || l.RefusedCommand("/stop") {
 		t.Fatalf("/clear refused %v, /stop refused %v", l.RefusedCommand("/clear"), l.RefusedCommand("/stop"))
@@ -36,7 +75,7 @@ func TestRefusedCommandAsksTheLeadAdapter(t *testing.T) {
 
 func TestStartRefusesAHarnessWithNoAdapter(t *testing.T) {
 	m := &fakeMux{}
-	err := New(m, &fakeProvider{}, nil).Start(session.Spec{Name: "worker-t1", Kind: "worker", Harness: "other"})
+	err := testLauncher(t, m, &fakeProvider{}, nil).Start(session.Spec{Name: "worker-t1", Kind: "worker", Harness: "other"})
 
 	var unknown *UnknownHarnessError
 	if !errors.As(err, &unknown) || unknown.Harness != "other" || len(m.starts) != 0 {

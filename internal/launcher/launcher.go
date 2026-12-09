@@ -12,15 +12,21 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
-// Launcher is the engine's Launcher with the calls that starting sfy needs for the lead.
+// Launcher is the engine's Launcher and delivery channel, with the calls that starting sfy needs for the lead.
 type Launcher interface {
 	engine.Launcher
+	delivery.Channel
+	// Preflight checks that a session of the kind can start through the adapter of the harness.
+	Preflight(harness, kind string) error
+	// Ready reports whether the latest start of the session of name proved that it runs.
+	Ready(name string) bool
 	// ShowLead shows the lead's session again with the show_lead template.
 	ShowLead(name string) error
 	// StartLead starts the lead. It resumes the last conversation when it can, and reports whether it did.
@@ -32,16 +38,23 @@ type Launcher interface {
 	TrustWarning(dir string) string
 }
 
+// Options holds the settings of a Launcher.
+type Options struct {
+	// Adapters holds the provider of each session harness, keyed by harness name.
+	Adapters map[string]provider.Provider
+	// Fallback names the adapter of a spec with no harness, such as the lead. It must be a key of Adapters.
+	Fallback string
+	// LeadWait is how long a started lead may take to prove its start, before the start counts as failed.
+	LeadWait time.Duration
+	// Prefix goes in front of each worker's and reviewer's command, and never in front of the lead's. Its zero value adds nothing.
+	Prefix agentprefix.Prefix
+	// Log gets one line for each failure that does not stop a call, such as a failed show. It may be nil.
+	Log io.Writer
+}
+
 type launcher struct {
 	mux.Mux
-	// adapters holds the provider of each session harness. fallback names the one for a spec with no harness.
-	adapters map[string]provider.Provider
-	fallback string
-	// leadWait is how long a started lead may take to prove its start.
-	leadWait time.Duration
-	// prefix goes in front of each worker's and reviewer's command. Its zero value adds nothing.
-	prefix agentprefix.Prefix
-	log    io.Writer
+	Options
 	// trustTold records that the lead heard about a failed trust mark, so it hears only once in each sfy process.
 	trustTold *atomic.Bool
 }
@@ -53,20 +66,11 @@ var workerResumeGrace = 2 * time.Second
 // leadPoll is the pause between two checks of a starting lead. Tests shorten it.
 var leadPoll = 500 * time.Millisecond
 
-// New returns a Launcher that starts the provider's command in a multiplexer session, with p as the claude harness.
-// A failed show goes to log, which may be nil.
-// CONTRACT: callers take an interface, so New returns it.
-func New(m mux.Mux, p provider.Provider, log io.Writer) Launcher {
-	return WithAdapters(m, map[string]provider.Provider{"claude": p}, "claude", config.DefaultLeadStartTimeout, agentprefix.Prefix{}, log)
-}
-
-// WithAdapters returns a Launcher that starts each session through the adapter of its harness.
-// fallback names the adapter of a spec with no harness, such as the lead. A harness with no adapter fails to start.
-// A started lead counts as failed when it gives no proof of its start within leadWait.
-// Each worker and reviewer starts behind prefix, and the lead never does.
+// WithAdapters returns a Launcher that starts each session in m through the adapter of its harness.
+// A harness with no adapter fails to start.
 // CONTRACT: callers take an interface, so WithAdapters returns it.
-func WithAdapters(m mux.Mux, adapters map[string]provider.Provider, fallback string, leadWait time.Duration, prefix agentprefix.Prefix, log io.Writer) Launcher {
-	return launcher{Mux: m, adapters: adapters, fallback: fallback, leadWait: leadWait, prefix: prefix, log: log, trustTold: new(atomic.Bool)}
+func WithAdapters(m mux.Mux, o Options) Launcher {
+	return launcher{Mux: m, Options: o, trustTold: new(atomic.Bool)}
 }
 
 // LeadStartError reports a lead start that gave no proof that the lead runs. Why says what went wrong.
@@ -90,9 +94,9 @@ func (e *UnknownHarnessError) Error() string {
 // adapter returns the provider of a harness. An empty harness gets the fallback.
 func (l launcher) adapter(harness string) (provider.Provider, error) {
 	if harness == "" {
-		harness = l.fallback
+		harness = l.Fallback
 	}
-	p, ok := l.adapters[harness]
+	p, ok := l.Adapters[harness]
 	if !ok {
 		return nil, &UnknownHarnessError{Harness: harness}
 	}
@@ -212,9 +216,9 @@ func (l launcher) stopRemains(name string) error {
 }
 
 // confirmLead reads the lead's terminal into pane and checks the lead every leadPoll, until the provider proves the start while the session lives.
-// It fails at leadWait, or after two gone answers in a row, because one gone answer can be wrong while a terminal starts.
+// It fails at LeadWait, or after two gone answers in a row, because one gone answer can be wrong while a terminal starts.
 func (l launcher) confirmLead(p provider.Provider, name string, pane *leadPane) *LeadStartError {
-	deadline := time.Now().Add(l.leadWait)
+	deadline := time.Now().Add(l.LeadWait)
 	goneInARow := 0
 	for {
 		pane.read()
@@ -234,7 +238,7 @@ func (l launcher) confirmLead(p provider.Provider, name string, pane *leadPane) 
 			return &LeadStartError{Why: "its session ended before its SessionStart hook ran"}
 		}
 		if !time.Now().Before(deadline) {
-			why := fmt.Sprintf("its SessionStart hook did not run within %s", l.leadWait)
+			why := fmt.Sprintf("its SessionStart hook did not run within %s", l.LeadWait)
 			if err != nil {
 				why += ": " + err.Error()
 			}
@@ -281,8 +285,8 @@ func (l launcher) begin(spec session.Spec) error {
 	if spec.Kind == "lead" {
 		show = l.ShowLead
 	}
-	if err := show(spec.Name); err != nil && l.log != nil {
-		_, _ = fmt.Fprintf(l.log, "%s show of %s failed: %v\n", time.Now().Format(time.RFC3339), spec.Name, err)
+	if err := show(spec.Name); err != nil && l.Log != nil {
+		_, _ = fmt.Fprintf(l.Log, "%s show of %s failed: %v\n", time.Now().Format(time.RFC3339), spec.Name, err)
 	}
 	return nil
 }
@@ -292,7 +296,7 @@ func (l launcher) command(p provider.Provider, spec session.Spec) ([]string, err
 	if spec.Kind != "worker" && spec.Kind != "reviewer" {
 		return p.Command(spec)
 	}
-	if err := l.prefix.Probe(context.Background()); err != nil {
+	if err := l.Prefix.Probe(context.Background()); err != nil {
 		return nil, err
 	}
 	l.trust(p, spec)
@@ -300,7 +304,7 @@ func (l launcher) command(p provider.Provider, spec session.Spec) ([]string, err
 	if err != nil {
 		return nil, err
 	}
-	return l.prefix.Wrap(argv), nil
+	return l.Prefix.Wrap(argv), nil
 }
 
 // trust asks the provider to trust the session's TrustDir, so the agent shows no trust dialog.
@@ -321,18 +325,37 @@ func (l launcher) trust(p provider.Provider, spec session.Spec) {
 }
 
 func (l launcher) logf(format string, args ...any) {
-	if l.log != nil {
-		_, _ = fmt.Fprintf(l.log, "%s %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
+	if l.Log != nil {
+		_, _ = fmt.Fprintf(l.Log, "%s %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
 	}
 }
 
 // TrustWarning asks the provider whether it would stop at a trust prompt for dir.
-func (l launcher) TrustWarning(dir string) string { return l.adapters[l.fallback].TrustWarning(dir) }
+func (l launcher) TrustWarning(dir string) string { return l.Adapters[l.Fallback].TrustWarning(dir) }
 
 // RefusedCommand asks the lead's provider whether the slash command name ends or replaces its conversation.
 func (l launcher) RefusedCommand(name string) bool {
-	return l.adapters[l.fallback].RefusedCommand(name)
+	return l.Adapters[l.Fallback].RefusedCommand(name)
 }
+
+// The calls below take only a session name, so each one asks the Fallback adapter, whatever harness started the session.
+
+// Ready asks the provider for the proof of the session's latest start.
+func (l launcher) Ready(name string) bool { return l.Adapters[l.Fallback].Ready(name) }
+
+// Deliver gives text to the session through the provider.
+func (l launcher) Deliver(name, text, messageID string) (bool, error) {
+	return l.Adapters[l.Fallback].Deliver(name, text, messageID)
+}
+
+// Stuck asks the provider whether delivered text waits for a session that cannot take it.
+func (l launcher) Stuck(name string) bool { return l.Adapters[l.Fallback].Stuck(name) }
+
+// Pending asks the provider whether delivered text still waits for the session.
+func (l launcher) Pending(name string) bool { return l.Adapters[l.Fallback].Pending(name) }
+
+// Drain takes the stuck text of the session from the provider.
+func (l launcher) Drain(name string) (string, error) { return l.Adapters[l.Fallback].Drain(name) }
 
 // unknownError reports a multiplexer name with no config set and no built-in set.
 type unknownError struct{ Name string }

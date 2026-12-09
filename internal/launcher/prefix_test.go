@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
-	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
@@ -15,8 +13,9 @@ import (
 
 // withPrefix returns a Launcher over m and p that puts the words of agent_prefix in front of each agent's command.
 func withPrefix(m *fakeMux, p *fakeProvider, words []string) Launcher {
-	prefix := agentprefix.New(words, "/home/u")
-	return WithAdapters(m, map[string]provider.Provider{"claude": p}, "claude", config.DefaultLeadStartTimeout, prefix, nil)
+	o := testOptions(p, nil)
+	o.Prefix = agentprefix.New(words, "/home/u")
+	return WithAdapters(m, o)
 }
 
 func TestWorkersAndReviewersStartBehindThePrefix(t *testing.T) {
