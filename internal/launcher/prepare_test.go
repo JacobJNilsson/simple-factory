@@ -2,16 +2,19 @@ package launcher
 
 // The launcher reads a session's role prompt from the layers and gives it to the adapter.
 // A session whose prompt it cannot read never reaches the adapter.
-// After the adapter accepts a session, the launcher gives it a token of its own.
+// It then gives the session a token and runs the adapter's argv through sfy run, with the session's environment in a file.
+// A worker or a reviewer sees only the listed variables of sfy's environment, so no secret reaches it.
 
 import (
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
@@ -175,17 +178,172 @@ func TestARefusedSessionGetsNoFolder(t *testing.T) {
 	}
 }
 
+func TestLeadCommandWrapsTheArgvWithTheLeadsIdentityAndToken(t *testing.T) {
+	o := testOptions(t, &fakeProvider{}, nil)
+
+	argv, _, err := WithAdapters(&fakeMux{}, o).LeadCommand(session.Spec{Name: "lead", Kind: "lead"})
+	if err != nil {
+		t.Fatalf("LeadCommand: %s", err)
+	}
+
+	c := envruntest.Parse(t, argv)
+	if !slices.Contains(c.Env, "SFY_AGENT=lead") {
+		t.Errorf("env lacks SFY_AGENT=lead: %v", c.Env)
+	}
+	if (identity.Folder{Home: o.Home}).Token("lead") == "" {
+		t.Error("the lead has no token file")
+	}
+}
+
+func TestWorkerAndReviewerArgvUseTheCleanFlag(t *testing.T) {
+	for _, spec := range []session.Spec{workerSpec(), reviewerSpec()} {
+		c := envruntest.Parse(t, argvOf(t, testOptions(t, &fakeProvider{}, nil), spec))
+
+		if c.Bin != testBin || !c.Clean {
+			t.Errorf("%s: bin %q, clean %v", spec.Kind, c.Bin, c.Clean)
+		}
+	}
+}
+
+func TestLeadArgvKeepsTheInheritedEnvironment(t *testing.T) {
+	c := envruntest.Parse(t, argvOf(t, testOptions(t, &fakeProvider{}, nil), leadSpec))
+
+	if c.Bin != testBin || c.Clean {
+		t.Errorf("bin %q, clean %v", c.Bin, c.Clean)
+	}
+}
+
+func TestWorkerEnvKeepsListedVariablesAndDropsSecrets(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "secret")
+	t.Setenv("ANTHROPIC_API_KEY", "secret")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+	t.Setenv("SFY_OTHER", "secret")
+	t.Setenv("MY_PASS", "kept")
+	t.Setenv("LC_ALL", "C")
+	t.Setenv("AGENT_CONFIG_DIR", "/cfg")
+	t.Setenv("SSH_AUTH_SOCK", "/tmp/agent.sock")
+	t.Setenv("HOME", "/h")
+	o := testOptions(t, &fakeProvider{keep: []string{"AGENT_CONFIG_DIR"}}, nil)
+	// No SFY_ variable passes, also when a list names it.
+	o.PassEnv = []string{"MY_PASS", "SFY_OTHER"}
+
+	for _, spec := range []session.Spec{workerSpec(), reviewerSpec()} {
+		c := envruntest.Parse(t, argvOf(t, o, spec))
+
+		for _, e := range c.Env {
+			if strings.HasSuffix(e, "=secret") {
+				t.Errorf("%s env holds %q", spec.Kind, e)
+			}
+		}
+		for _, want := range []string{"MY_PASS=kept", "LC_ALL=C", "AGENT_CONFIG_DIR=/cfg", "SSH_AUTH_SOCK=/tmp/agent.sock", "HOME=/h"} {
+			if !slices.Contains(c.Env, want) {
+				t.Errorf("%s env lacks %s: %v", spec.Kind, want, c.Env)
+			}
+		}
+	}
+}
+
+func TestAnAgentsOwnPassEnvReplacesTheFactoryList(t *testing.T) {
+	t.Setenv("FACTORY_VAR", "f")
+	t.Setenv("AGENT_VAR", "a")
+	o := testOptions(t, &fakeProvider{}, nil)
+	o.PassEnv = []string{"FACTORY_VAR"}
+	spec := workerSpec()
+	spec.PassEnv = &[]string{"AGENT_VAR"}
+
+	c := envruntest.Parse(t, argvOf(t, o, spec))
+
+	if !slices.Contains(c.Env, "AGENT_VAR=a") || slices.Contains(c.Env, "FACTORY_VAR=f") {
+		t.Errorf("env %v, want the agent's list and not the factory's", c.Env)
+	}
+}
+
+func TestArgvHoldsNoEnvironmentValue(t *testing.T) {
+	for _, a := range argvOf(t, testOptions(t, &fakeProvider{}, nil), workerSpec()) {
+		if strings.HasPrefix(a, "SFY_") || strings.HasPrefix(a, "PATH=") {
+			t.Errorf("argv holds a value: %s", a)
+		}
+	}
+}
+
+func TestEnvHoldsTheAgentIdentity(t *testing.T) {
+	o := testOptions(t, &fakeProvider{}, nil)
+
+	c := envruntest.Parse(t, argvOf(t, o, workerSpec()))
+
+	for _, want := range []string{"SFY_AGENT=worker-t1", "SFY_TASK=t1", "SFY_HOME=" + o.Home} {
+		if !slices.Contains(c.Env, want) {
+			t.Errorf("env lacks %s: %v", want, c.Env)
+		}
+	}
+}
+
+func TestEnvFileIsPrivate(t *testing.T) {
+	c := envruntest.Parse(t, argvOf(t, testOptions(t, &fakeProvider{}, nil), workerSpec()))
+
+	info, err := os.Stat(c.File)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("env file %v, %v", info, err)
+	}
+}
+
+func TestEnvFileIsInsideTheSessionFolder(t *testing.T) {
+	o := testOptions(t, &fakeProvider{}, nil)
+
+	c := envruntest.Parse(t, argvOf(t, o, workerSpec()))
+
+	if filepath.Dir(c.File) != filepath.Join(o.Home, "sessions", "worker-t1") {
+		t.Errorf("env file %s", c.File)
+	}
+}
+
+func TestEnvPutsTheSfyBinaryFolderFirstOnThePath(t *testing.T) {
+	t.Setenv("PATH", "/usr/bin:/bin")
+
+	c := envruntest.Parse(t, argvOf(t, testOptions(t, &fakeProvider{}, nil), workerSpec()))
+
+	if !slices.Contains(c.Env, "PATH=/opt/sfy:/usr/bin:/bin") {
+		t.Errorf("env %v", c.Env)
+	}
+}
+
+func TestLeadEnvOmitsTheTask(t *testing.T) {
+	c := envruntest.Parse(t, argvOf(t, testOptions(t, &fakeProvider{}, nil), leadSpec))
+
+	for _, a := range c.Env {
+		if strings.HasPrefix(a, "SFY_TASK=") {
+			t.Errorf("env has %s", a)
+		}
+	}
+}
+
 func TestTheSessionTokenStaysOutOfTheEnvironmentAndArgv(t *testing.T) {
 	for _, spec := range []session.Spec{workerSpec(), reviewerSpec(), leadSpec} {
 		o := testOptions(t, &fakeProvider{}, nil)
 		argv := argvOf(t, o, spec)
+		c := envruntest.Parse(t, argv)
 		token := identity.Folder{Home: o.Home}.Token(spec.Name)
+		file, err := os.ReadFile(c.File)
+		if err != nil {
+			t.Fatalf("ReadFile: %s", err)
+		}
 
 		if token == "" {
 			t.Fatalf("%s has no token file", spec.Name)
 		}
+		if strings.Contains(string(file), "SFY_TOKEN=") || strings.Contains(string(file), token) {
+			t.Errorf("the env file of %s holds the token", spec.Name)
+		}
 		if strings.Contains(strings.Join(argv, " "), token) {
 			t.Errorf("the argv of %s holds the token", spec.Name)
+		}
+	}
+}
+
+func TestEverySessionRecordsItsProcess(t *testing.T) {
+	for _, spec := range []session.Spec{workerSpec(), reviewerSpec(), leadSpec} {
+		if c := envruntest.Parse(t, argvOf(t, testOptions(t, &fakeProvider{}, nil), spec)); !c.Record {
+			t.Errorf("%s starts without --record", spec.Name)
 		}
 	}
 }

@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/envrun"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
@@ -116,18 +115,6 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 	if err := removeStaleNote(a.home, spec.Name); err != nil {
 		return provider.Command{}, err
 	}
-	env := []string{"SFY_AGENT=" + spec.Name}
-	if spec.Task != "" {
-		env = append(env, "SFY_TASK="+spec.Task)
-	}
-	env = append(env,
-		"SFY_HOME="+a.home,
-		"PATH="+filepath.Dir(a.sfyBin)+string(os.PathListSeparator)+os.Getenv("PATH"),
-	)
-	clean := spec.Kind != "lead"
-	if clean {
-		env = append(env, a.inherited(own(spec.PassEnv, a.cfg.PassEnv))...)
-	}
 	argv := []string{a.claudeCommand(), "--name", spec.Name, "--model", spec.Model}
 	// The lead gets no permission flag, so claude uses the operator's own default mode.
 	if spec.Kind != "lead" {
@@ -149,11 +136,8 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 	if resumed && spec.ResumePrompt != "" {
 		prompt = spec.ResumePrompt
 	}
-	argv = append(argv, prompt)
-	// sfy run keeps the values out of argv, and the process becomes claude itself after the exec.
-	// Its record of that process lets the CLI read the token file from inside the session.
-	wrapped, err := envrun.Wrap(filepath.Dir(path), env, clean, true, a.sfyBin, argv)
-	return provider.Command{Argv: wrapped}, err
+	// CLAUDE_CONFIG_DIR is the only variable that a subscription login needs, and only when it is set.
+	return provider.Command{Argv: append(argv, prompt), Keep: []string{"CLAUDE_CONFIG_DIR"}}, nil
 }
 
 // rulesKey returns the name that the session's session_rules and session_settings tables have: its agent, or its kind.
@@ -170,28 +154,6 @@ func own(list *[]string, factory []string) []string {
 		return *list
 	}
 	return factory
-}
-
-// inherited returns the variables that a clean worker or reviewer keeps from sfy's environment.
-// CLAUDE_CONFIG_DIR is the only variable that a subscription login needs, and only when it is set.
-// SSH_AUTH_SOCK stays because git commands of the session, such as a fetch, may use SSH.
-func (a adapter) inherited(passEnv []string) []string {
-	names := append([]string{
-		"HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "TMPDIR", "CLAUDE_CONFIG_DIR", "SSH_AUTH_SOCK",
-	}, passEnv...)
-	var out []string
-	seen := map[string]bool{}
-	for _, e := range os.Environ() {
-		k, _, _ := strings.Cut(e, "=")
-		if seen[k] || k == "PATH" || strings.HasPrefix(k, "SFY_") {
-			continue
-		}
-		if slices.Contains(names, k) || strings.HasPrefix(k, "LC_") {
-			seen[k] = true
-			out = append(out, e)
-		}
-	}
-	return out
 }
 
 // writeSettings creates the session folder dir and writes the session's settings file there. It returns the file's path.

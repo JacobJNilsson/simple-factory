@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
@@ -115,7 +116,8 @@ type fakeProvider struct {
 	refused []string
 	// lead scripts when the start hook of the lead runs.
 	lead *leadScript
-	// refuse makes Command fail.
+	// keep is what Command returns as the variables that a clean session keeps. refuse makes Command fail.
+	keep   []string
 	refuse error
 }
 
@@ -162,7 +164,7 @@ func (p *fakeProvider) Command(s provider.Session) (provider.Command, error) {
 	p.prepared = s
 	p.spec = s.Spec
 	p.specs = append(p.specs, s.Spec)
-	return provider.Command{Argv: []string{"agent", "--flag"}}, p.refuse
+	return provider.Command{Argv: []string{"agent", "--flag"}, Keep: p.keep}, p.refuse
 }
 
 func TestAFailedPreflightStartsNoSession(t *testing.T) {
@@ -242,7 +244,8 @@ func TestStartPassesArgvNameAndDir(t *testing.T) {
 	if p.spec.Name != "worker-t1" {
 		t.Errorf("provider got spec %+v", p.spec)
 	}
-	if m.name != "worker-t1" || m.dir != "/work/t1" || !reflect.DeepEqual(m.command, []string{"agent", "--flag"}) {
+	cmd := envruntest.Parse(t, m.command).Cmd
+	if m.name != "worker-t1" || m.dir != "/work/t1" || !reflect.DeepEqual(cmd, []string{"agent", "--flag"}) {
 		t.Errorf("mux got %q %q %v", m.name, m.dir, m.command)
 	}
 }
@@ -364,7 +367,7 @@ func TestLeadCommandReturnsTheArgvAndStartsNoSession(t *testing.T) {
 	if err != nil || !resumed {
 		t.Fatalf("resumed %v, err %v", resumed, err)
 	}
-	if !reflect.DeepEqual(argv, []string{"agent", "--flag"}) {
+	if cmd := envruntest.Parse(t, argv).Cmd; !reflect.DeepEqual(cmd, []string{"agent", "--flag"}) {
 		t.Errorf("argv %v", argv)
 	}
 	if len(m.starts) != 0 || len(m.shownLead) != 0 {

@@ -3,9 +3,11 @@ package launcher
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
+	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
@@ -25,12 +27,11 @@ func TestWorkersAndReviewersStartBehindThePrefix(t *testing.T) {
 		name  string
 		words []string
 		spec  session.Spec
-		want  []string
 	}{
-		{"worker", []string{"/usr/bin/env"}, session.Spec{Name: "worker-t1", Kind: "worker"}, []string{"/usr/bin/env", "agent", "--flag"}},
-		{"reviewer", []string{"/usr/bin/env"}, session.Spec{Name: "reviewer-t1", Kind: "reviewer"}, []string{"/usr/bin/env", "agent", "--flag"}},
-		{"resumed worker", []string{"/usr/bin/env"}, resumeSpec(), []string{"/usr/bin/env", "agent", "--flag"}},
-		{"empty prefix", nil, session.Spec{Name: "worker-t1", Kind: "worker"}, []string{"agent", "--flag"}},
+		{"worker", []string{"/usr/bin/env"}, session.Spec{Name: "worker-t1", Kind: "worker"}},
+		{"reviewer", []string{"/usr/bin/env"}, session.Spec{Name: "reviewer-t1", Kind: "reviewer"}},
+		{"resumed worker", []string{"/usr/bin/env"}, resumeSpec()},
+		{"empty prefix", nil, session.Spec{Name: "worker-t1", Kind: "worker"}},
 	} {
 		m, p := &fakeMux{endAfterStart: map[string]bool{}}, &fakeProvider{resumable: true}
 
@@ -38,8 +39,11 @@ func TestWorkersAndReviewersStartBehindThePrefix(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 
-		if !reflect.DeepEqual(m.command, c.want) {
-			t.Errorf("%s: command %q, want %q", c.name, m.command, c.want)
+		if len(m.command) < len(c.words) || !slices.Equal(m.command[:len(c.words)], c.words) {
+			t.Fatalf("%s: command %q, want it to start with %q", c.name, m.command, c.words)
+		}
+		if cmd := envruntest.Parse(t, m.command[len(c.words):]).Cmd; !reflect.DeepEqual(cmd, []string{"agent", "--flag"}) {
+			t.Errorf("%s: command %q behind the prefix", c.name, cmd)
 		}
 	}
 }
@@ -51,7 +55,7 @@ func TestTheLeadStartsWithoutThePrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !reflect.DeepEqual(m.command, []string{"agent", "--flag"}) {
+	if cmd := envruntest.Parse(t, m.command).Cmd; !reflect.DeepEqual(cmd, []string{"agent", "--flag"}) {
 		t.Fatalf("command %q, want the argv without the prefix", m.command)
 	}
 }

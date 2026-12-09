@@ -36,7 +36,7 @@ func taskNewReply(t *testing.T, repo string) string {
 	cfg := config.Config{}
 	m := &fakeMux{alive: map[string]bool{}}
 	agent := claude.New(cfg, sfyHome, "/bin/sfy", []string{sfyHome})
-	l := launcher.WithAdapters(m, launcher.Options{Adapters: map[string]provider.Provider{"claude": agent}, Fallback: "claude", Home: sfyHome, Layers: []string{sfyHome}})
+	l := launcher.WithAdapters(m, launcher.Options{Adapters: map[string]provider.Provider{"claude": agent}, Fallback: "claude", Home: sfyHome, Layers: []string{sfyHome}, Bin: "/bin/sfy"})
 	e := engine.New(store.Files(sfyHome), l, agent, workspace.New(sfyHome), cfg, fixedClock{})
 	body := "# Title\n\n## Description\n\nDo it.\n\n## Goal\n\nDone.\n\n## Repo\n\n" + repo + "\n"
 	ans := e.Handle(protocol.Request{Command: "task new", Body: body})

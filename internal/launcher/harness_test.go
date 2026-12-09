@@ -12,12 +12,15 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
+// testBin is the sfy binary that the test sessions run. No test starts it.
+const testBin = "/opt/sfy/sfy"
+
 // testOptions returns the Options of a Launcher with a temporary factory folder, whose only adapter is p, under the name claude.
 func testOptions(t *testing.T, p provider.Provider, log io.Writer) Options {
 	t.Helper()
 	return Options{
 		Adapters: map[string]provider.Provider{"claude": p}, Fallback: "claude", LeadWait: config.DefaultLeadStartTimeout, Log: log,
-		Home: t.TempDir(),
+		Home: t.TempDir(), Bin: testBin,
 	}
 }
 
