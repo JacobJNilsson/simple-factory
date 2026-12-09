@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JacobJNilsson/simple-factory/internal/launcher"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
@@ -30,12 +31,58 @@ func TestTheWakeSpecIsTheLeadSpecWithTheWakePrompt(t *testing.T) {
 	}
 }
 
+// recorder keeps the spec that Start or Command passes to it.
+type recorder struct {
+	// Launcher stays nil, because Start and Command call only the two methods below.
+	launcher.Launcher
+	spec session.Spec
+}
+
+func (r *recorder) StartLead(spec session.Spec) (bool, error) {
+	r.spec = spec
+	return true, nil
+}
+
+func (r *recorder) LeadCommand(spec session.Spec) ([]string, bool, error) {
+	r.spec = spec
+	return []string{"claude"}, true, nil
+}
+
+func TestStartAndCommandRecordThePromptAndResumeWithTheResumeMessage(t *testing.T) {
+	for name, call := range map[string]func(Lead) error{
+		"Start":   func(ld Lead) error { _, err := ld.Start(); return err },
+		"Command": func(ld Lead) error { _, _, err := ld.Command(); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			home := t.TempDir()
+			r := &recorder{}
+
+			err := call(New(home, "/work", nil, "opus", r))
+			if err != nil {
+				t.Fatalf("%s: %s", name, err)
+			}
+
+			want := session.Spec{
+				Name: "lead", Kind: "lead", Dir: "/work", Model: "opus", Prompt: FirstMessage(home), ResumePrompt: resumeMessage(home),
+			}
+			if !reflect.DeepEqual(r.spec, want) {
+				t.Errorf("got %+v, want %+v", r.spec, want)
+			}
+			_, err = os.Stat(PromptPath(home))
+			if err != nil {
+				t.Fatalf("recorded prompt: %s", err)
+			}
+		})
+	}
+}
+
 // The first messages of the lead name no file, so a layer that replaces the lead-memory part decides what the lead reads.
 func TestNoFirstMessageOfTheLeadNamesAFile(t *testing.T) {
 	home := "/factories/web"
 	for name, text := range map[string]string{
 		"start":  FirstMessage(home),
-		"resume": ResumeMessage(home),
+		"resume": resumeMessage(home),
 		"wake":   wakeMessage(home),
 	} {
 		if !strings.Contains(text, home) || !strings.Contains(text, "memory section") {
