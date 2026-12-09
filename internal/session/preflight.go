@@ -1,4 +1,4 @@
-package engine
+package session
 
 // PreflightCause names why a session cannot start.
 type PreflightCause string

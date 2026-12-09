@@ -1,4 +1,4 @@
-// Package session holds the spec of an agent session.
+// Package session holds the spec of an agent session and why a session cannot start.
 package session
 
 // Spec describes an agent session to start. Kind is "lead", "worker" or "reviewer".

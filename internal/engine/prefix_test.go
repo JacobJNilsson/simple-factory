@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -23,7 +24,7 @@ func (f *fakeShellChecker) StartShell(spec engine.ShellSpec, done func(engine.Ch
 }
 
 // prefixFailed is the result of a check whose agent_prefix did not run it.
-var prefixFailed = engine.CheckResult{Err: &engine.PreflightError{Cause: engine.CausePrefixFailed, Msg: "agent_prefix cannot run a command (\"/no/prefix\")."}}
+var prefixFailed = engine.CheckResult{Err: &session.PreflightError{Cause: session.CausePrefixFailed, Msg: "agent_prefix cannot run a command (\"/no/prefix\")."}}
 
 func TestACheckWhosePrefixFailsEscalatesTheTaskWithoutARound(t *testing.T) {
 	v := newEnv(t)
