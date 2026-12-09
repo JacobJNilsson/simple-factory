@@ -115,6 +115,8 @@ type fakeProvider struct {
 	refused []string
 	// lead scripts when the start hook of the lead runs.
 	lead *leadScript
+	// refuse makes Command fail.
+	refuse error
 }
 
 func (p *fakeProvider) Ready(name string) bool {
@@ -160,7 +162,7 @@ func (p *fakeProvider) Command(s provider.Session) (provider.Command, error) {
 	p.prepared = s
 	p.spec = s.Spec
 	p.specs = append(p.specs, s.Spec)
-	return provider.Command{Argv: []string{"agent", "--flag"}}, nil
+	return provider.Command{Argv: []string{"agent", "--flag"}}, p.refuse
 }
 
 func TestAFailedPreflightStartsNoSession(t *testing.T) {
