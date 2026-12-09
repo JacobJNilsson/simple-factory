@@ -11,6 +11,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/drop"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -196,13 +197,13 @@ func mismatchNote(id string) string {
 }
 
 // runShell starts the command of run that comes next, after it checks the task's git link.
-// A failed check starts no command and gives done a *PreflightError on a new goroutine, because done takes the engine's lock.
+// A failed check starts no command and gives done a *session.PreflightError on a new goroutine, because done takes the engine's lock.
 func (e *Engine) runShell(t task.Task, run checkRun, a process.Agent) {
 	done := func(r CheckResult) { e.checkDone(t.ID, run.seq, r) }
 	gitDir, err := e.w.GitFolder(t)
 	if err != nil {
 		e.logf("git link of task %s: %v", t.ID, err)
-		go done(CheckResult{Err: &PreflightError{Cause: CauseWorkspaceMismatch, Msg: mismatchNote(t.ID)}})
+		go done(CheckResult{Err: &session.PreflightError{Cause: session.CauseWorkspaceMismatch, Msg: mismatchNote(t.ID)}})
 		return
 	}
 	command := run.cmds[run.next]
@@ -250,7 +251,7 @@ func (e *Engine) applyCheck(id string, run checkRun, r CheckResult) error {
 	if t.Check != run.command {
 		return e.message(e.workerOf(t), "sfy", fmt.Sprintf("The check of task %s changed while it ran. Run sfy report done again.", id))
 	}
-	if pre := (*PreflightError)(nil); errors.As(r.Err, &pre) {
+	if pre := (*session.PreflightError)(nil); errors.As(r.Err, &pre) {
 		return e.checkCannotStart(t, run.at, pre)
 	}
 	if r.Err == nil && run.next+1 < len(run.cmds) {
@@ -283,12 +284,12 @@ func (e *Engine) endAgent(t task.Task, run checkRun, r CheckResult) error {
 
 // checkCannotStart escalates a task whose command never ran, because agent_prefix failed or the workspace does not match its repo.
 // The fix is outside the task's work, so sfy counts no round, and the resumed task waits at its worker.
-func (e *Engine) checkCannotStart(t task.Task, at process.Position, pre *PreflightError) error {
+func (e *Engine) checkCannotStart(t task.Task, at process.Position, pre *session.PreflightError) error {
 	note := func(t task.Task) string {
 		return fmt.Sprintf("The check of task %s cannot start, so no review started: %s\n\nThe task is escalated. Run sfy report done again after the task resumes.", t.ID, pre.Msg)
 	}
 	why := func(t task.Task) string {
-		if pre.Cause == CauseWorkspaceMismatch {
+		if pre.Cause == session.CauseWorkspaceMismatch {
 			return pre.Msg
 		}
 		return fmt.Sprintf("Its check cannot start. Fix this, then run sfy task resume %s: %s", t.ID, pre.Msg)

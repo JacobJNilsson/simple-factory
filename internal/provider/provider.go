@@ -24,7 +24,7 @@ type Provider interface {
 	// Drain takes the stuck text that is no stored message and returns it.
 	Drain(name string) (string, error)
 	// Preflight checks that a session of the given kind can start, for example that the agent CLI and its sandbox exist.
-	// A failure is an *engine.PreflightError, and starting the session again cannot fix it.
+	// A failure is an *session.PreflightError, and starting the session again cannot fix it.
 	Preflight(kind string) error
 	// TrustWarning returns a warning when the agent CLI would stop at a trust prompt for dir, or when sfy cannot tell.
 	// It returns an empty string for a trusted folder. This method never changes the CLI's config.

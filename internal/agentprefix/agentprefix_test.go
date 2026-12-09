@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 func TestWrapPutsThePrefixInFrontOfTheCommand(t *testing.T) {
@@ -68,8 +68,8 @@ func TestProbeFailsForABrokenPrefix(t *testing.T) {
 	} {
 		err := agentprefix.New([]string{c.program}, "/home/u").Probe(context.Background())
 
-		var bad *engine.PreflightError
-		if !errors.As(err, &bad) || bad.Cause != engine.CausePrefixFailed {
+		var bad *session.PreflightError
+		if !errors.As(err, &bad) || bad.Cause != session.CausePrefixFailed {
 			t.Errorf("%s: got %v, want a PreflightError with CausePrefixFailed", c.name, err)
 			continue
 		}
@@ -86,7 +86,7 @@ func TestProbeReturnsTheErrorOfAStoppedContext(t *testing.T) {
 
 	err := agentprefix.New([]string{"/usr/bin/env"}, "/home/u").Probe(stopped)
 
-	var bad *engine.PreflightError
+	var bad *session.PreflightError
 	if !errors.Is(err, context.Canceled) || errors.As(err, &bad) {
 		t.Fatalf("got %v, want context.Canceled and no PreflightError", err)
 	}

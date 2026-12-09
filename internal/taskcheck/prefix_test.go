@@ -14,6 +14,7 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/taskcheck"
 )
 
@@ -81,8 +82,8 @@ func TestStartWithAFailingPrefixRunsNoCommand(t *testing.T) {
 	r.Start(dir, "touch ran", func(res engine.CheckResult) { got <- res })
 
 	res := <-got
-	var bad *engine.PreflightError
-	if !errors.As(res.Err, &bad) || bad.Cause != engine.CausePrefixFailed {
+	var bad *session.PreflightError
+	if !errors.As(res.Err, &bad) || bad.Cause != session.CausePrefixFailed {
 		t.Fatalf("err = %v, want a PreflightError with CausePrefixFailed", res.Err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ran")); !errors.Is(err, os.ErrNotExist) {

@@ -7,7 +7,6 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
@@ -62,8 +61,8 @@ func TestAFailedPrefixProbeStartsNoSession(t *testing.T) {
 
 	err := withPrefix(m, p, []string{"/nonexistent/prefix"}).Start(session.Spec{Name: "worker-t1", Kind: "worker", Dir: "/w"})
 
-	var bad *engine.PreflightError
-	if !errors.As(err, &bad) || bad.Cause != engine.CausePrefixFailed {
+	var bad *session.PreflightError
+	if !errors.As(err, &bad) || bad.Cause != session.CausePrefixFailed {
 		t.Fatalf("got %v, want a PreflightError with CausePrefixFailed", err)
 	}
 	if len(p.trusted) != 0 || len(p.specs) != 0 || len(m.starts) != 0 {

@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
@@ -161,7 +160,7 @@ func (p *fakeProvider) Command(spec session.Spec) ([]string, error) {
 }
 
 func TestAFailedPreflightStartsNoSession(t *testing.T) {
-	want := &engine.PreflightError{Msg: "no sandbox"}
+	want := &session.PreflightError{Msg: "no sandbox"}
 	m, p := &fakeMux{}, &fakeProvider{preflight: want}
 
 	err := New(m, p, nil).Start(session.Spec{Name: "worker-t1", Kind: "worker"})

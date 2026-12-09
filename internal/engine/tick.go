@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -272,7 +273,7 @@ func workerPrompt(t task.Task) string {
 // startFailed counts a failed start. After maxStartFailures in a row the task moves to escalated and the lead hears of it.
 func (e *Engine) startFailed(t task.Task, err error) error {
 	e.startFails[t.ID]++
-	var pre *PreflightError
+	var pre *session.PreflightError
 	// A failed preflight check stays failed until the operator fixes the machine, so retries only lose time.
 	if !errors.As(err, &pre) && e.startFails[t.ID] < maxStartFailures {
 		return err

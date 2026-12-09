@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // Prefix holds the words of agent_prefix. The zero value is the empty prefix, which changes no command.
@@ -47,7 +47,7 @@ const probeTimeout = 30 * time.Second
 const maxOutput = 1024
 
 // Probe runs a shell behind the prefix that prints its own process id, and checks that it is the id that sfy started.
-// It returns nil for the empty prefix, and a *engine.PreflightError with CausePrefixFailed otherwise when the prefix does not work.
+// It returns nil for the empty prefix, and a *session.PreflightError with CausePrefixFailed otherwise when the prefix does not work.
 // When ctx ends, it returns the error of ctx, because a stopped sfy says nothing about the prefix.
 func (p Prefix) Probe(ctx context.Context) error {
 	if len(p.argv) == 0 {
@@ -68,10 +68,10 @@ func (p Prefix) Probe(ctx context.Context) error {
 		err = fmt.Errorf("no answer within %s", probeTimeout)
 	}
 	if err != nil {
-		return &engine.PreflightError{Cause: engine.CausePrefixFailed, Msg: p.runFailed(err, append(stdout.Bytes(), stderr.Bytes()...))}
+		return &session.PreflightError{Cause: session.CausePrefixFailed, Msg: p.runFailed(err, append(stdout.Bytes(), stderr.Bytes()...))}
 	}
 	if strings.TrimSpace(stdout.String()) != strconv.Itoa(cmd.Process.Pid) {
-		return &engine.PreflightError{Cause: engine.CausePrefixFailed, Msg: fmt.Sprintf("agent_prefix (%s) did not keep the process id. It must exec the command, without variable expansion.", p.quoted())}
+		return &session.PreflightError{Cause: session.CausePrefixFailed, Msg: fmt.Sprintf("agent_prefix (%s) did not keep the process id. It must exec the command, without variable expansion.", p.quoted())}
 	}
 	return nil
 }
