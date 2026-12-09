@@ -15,7 +15,7 @@ import (
 
 // Client holds the functions and variable prefixes that sfy uses for one agent CLI.
 type Client struct {
-	// Adapter returns the provider of the factory in home. The sessions' hooks run bin, and the role prompts come from layers.
+	// Adapter returns the provider of the factory in home. The sessions' hooks run bin, and their skills come from layers.
 	Adapter func(cfg config.Config, home, bin string, layers []string) provider.Provider
 	// EnvPrefixes are the prefixes of the variables that the agent CLI reads, which the sfy process passes on to its sessions.
 	EnvPrefixes []string

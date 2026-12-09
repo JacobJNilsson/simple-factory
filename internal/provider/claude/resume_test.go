@@ -109,7 +109,7 @@ func TestResumeWithoutARecordedConversationFails(t *testing.T) {
 	if p.Resumes(resumeSpec()) {
 		t.Error("Resumes = true with no recorded id")
 	}
-	_, err := p.Command(resumeSpec())
+	_, err := p.Command(claude.Session(p, resumeSpec()))
 
 	var none *claude.NoConversationError
 	if !errors.As(err, &none) || none.Name != "worker-t1" {

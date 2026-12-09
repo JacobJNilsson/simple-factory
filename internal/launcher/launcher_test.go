@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
@@ -95,8 +96,10 @@ func (f *fakeMux) Capture(name string) (string, error) {
 }
 
 type fakeProvider struct {
-	spec  session.Spec
-	specs []session.Spec
+	// prepared is what the latest Command call got.
+	prepared provider.Session
+	spec     session.Spec
+	specs    []session.Spec
 	// resumable is what Resumes reports for a spec that is not fresh.
 	resumable bool
 	// deliverable makes Deliver take a text, deliverErr makes it fail, and delivered lists the texts it took.
@@ -153,9 +156,10 @@ func (p *fakeProvider) Resumes(spec session.Spec) bool {
 	return p.resumable && spec.Resume
 }
 
-func (p *fakeProvider) Command(spec session.Spec) ([]string, error) {
-	p.spec = spec
-	p.specs = append(p.specs, spec)
+func (p *fakeProvider) Command(s provider.Session) ([]string, error) {
+	p.prepared = s
+	p.spec = s.Spec
+	p.specs = append(p.specs, s.Spec)
 	return []string{"agent", "--flag"}, nil
 }
 

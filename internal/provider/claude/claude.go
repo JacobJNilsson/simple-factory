@@ -15,7 +15,6 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
-	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
@@ -27,14 +26,14 @@ type adapter struct {
 	cfg    config.Config
 	home   string
 	sfyBin string
-	// layers are the folders that the role prompts come from, lowest first, as config.Layers returns them.
+	// layers are the folders that the sessions' skills come from, lowest first, as config.Layers returns them.
 	layers []string
 	goos   string
 	uid    int
 	sys    system
 }
 
-// New returns the adapter for Claude Code. The hooks in each session run sfyBin, and the role prompts come from layers.
+// New returns the adapter for Claude Code. The hooks in each session run sfyBin, and their skills come from layers.
 // CONTRACT: the sfy process picks an adapter by the provider setting, so New returns the interface.
 func New(cfg config.Config, home, sfyBin string, layers []string) provider.Provider {
 	return adapter{cfg: cfg, home: home, sfyBin: sfyBin, layers: layers, goos: runtime.GOOS, uid: os.Getuid(), sys: realSystem()}
@@ -94,7 +93,8 @@ type settings struct {
 var sessionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // Command writes the session's settings file and returns the argv that starts claude.
-func (a adapter) Command(spec session.Spec) ([]string, error) {
+func (a adapter) Command(s provider.Session) ([]string, error) {
+	spec := s.Spec
 	switch spec.Kind {
 	case "lead", "worker", "reviewer":
 	default:
@@ -110,15 +110,7 @@ func (a adapter) Command(spec session.Spec) ([]string, error) {
 	if spec.Resume && !a.Resumes(spec) {
 		return nil, &NoConversationError{Name: spec.Name}
 	}
-	role, err := a.role(spec)
-	if err != nil {
-		return nil, err
-	}
-	// The worker prompt names the branch as <branch>, and the workspace decides its name.
-	if spec.Branch != "" {
-		role = strings.ReplaceAll(role, "<branch>", spec.Branch)
-	}
-	path, err := a.writeSettings(spec)
+	path, err := a.writeSettings(spec, s.Folder)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +139,7 @@ func (a adapter) Command(spec session.Spec) ([]string, error) {
 		argv = append(argv, "--permission-mode", "acceptEdits")
 	}
 	prompt := spec.Prompt
-	argv = append(argv, "--settings", path, "--append-system-prompt", role)
+	argv = append(argv, "--settings", path, "--append-system-prompt", s.Role)
 	// The lead gets the skills too, because it runs in the working folder and sees no skill in the factory folder.
 	plugin, err := a.pluginArgs(filepath.Dir(path))
 	if err != nil {
@@ -166,22 +158,6 @@ func (a adapter) Command(spec session.Spec) ([]string, error) {
 	// sfy run keeps the values out of argv, and the process becomes claude itself after the exec.
 	// Its record of that process lets the CLI read the token file from inside the session.
 	return envrun.Wrap(filepath.Dir(path), env, clean, true, a.sfyBin, argv)
-}
-
-// role returns the prompt of a session. A spec with a Role takes that prompt, and its RepoRole part for a task with a repo.
-func (a adapter) role(spec session.Spec) (string, error) {
-	if spec.Role == "" {
-		return prompts.Role(spec.Kind, a.layers, spec.HasRepo)
-	}
-	base, err := prompts.For(spec.Role, a.layers)
-	if err != nil || !spec.HasRepo || spec.RepoRole == "" {
-		return base, err
-	}
-	part, err := prompts.For(spec.RepoRole, a.layers)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimRight(base, "\n") + "\n\n" + part, nil
 }
 
 // rulesKey returns the name that the session's session_rules and session_settings tables have: its agent, or its kind.
@@ -222,7 +198,8 @@ func (a adapter) inherited(passEnv []string) []string {
 	return out
 }
 
-func (a adapter) writeSettings(spec session.Spec) (string, error) {
+// writeSettings creates the session folder dir and writes the session's settings file there. It returns the file's path.
+func (a adapter) writeSettings(spec session.Spec, dir string) (string, error) {
 	s := settings{
 		Permissions: permissions{Allow: a.allow(spec), Deny: deny(spec)},
 		Hooks: map[string][]hookGroup{
@@ -254,7 +231,6 @@ func (a adapter) writeSettings(spec session.Spec) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("claude: %w", err)
 	}
-	dir := filepath.Join(a.home, "sessions", spec.Name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("claude: %w", err)
 	}

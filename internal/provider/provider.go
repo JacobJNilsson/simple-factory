@@ -3,11 +3,21 @@ package provider
 
 import "github.com/JacobJNilsson/simple-factory/internal/session"
 
-// Provider turns a session spec into the command that runs the agent CLI.
+// Session is one agent session with what the core prepared for it, before the provider builds its command.
+type Session struct {
+	Spec session.Spec
+	// Role is the session's prompt, with the task branch of Spec in place of each <branch>.
+	Role string
+	// Folder is the path of the session's folder, sessions/<name> in the factory folder.
+	// The folder may not exist yet. The provider creates it, and only after it accepts the session.
+	Folder string
+}
+
+// Provider turns a session into the command that runs the agent CLI.
 type Provider interface {
-	// Command prepares the session's files and returns the argv to run in the session's folder.
+	// Command prepares the session's files and returns the argv to run in the session's working folder.
 	// The argv holds one element for each word, unquoted. The mux package quotes them.
-	Command(spec session.Spec) ([]string, error)
+	Command(s Session) ([]string, error)
 	// Resumes reports whether Command would resume the recorded conversation of the session in spec.
 	Resumes(spec session.Spec) bool
 	// Ready reports whether the session of name proved that its latest start runs, for example with a marker from a start hook.

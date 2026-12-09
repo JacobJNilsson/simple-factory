@@ -2,10 +2,13 @@ package claude
 
 import (
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/provider"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
 // ErrConfigLocked and ConfigPath expose the trust write's lock error and config lookup to the tests.
@@ -19,6 +22,12 @@ func ShortenLockWait(t interface{ Cleanup(func()) }, d time.Duration) {
 	old := lockWait
 	lockWait = d
 	t.Cleanup(func() { lockWait = old })
+}
+
+// Session returns what the launcher gives the adapter p for spec, with a placeholder role in place of the prompt files.
+func Session(p provider.Provider, spec session.Spec) provider.Session {
+	// CONTRACT: p comes from New or NewForOS, so it is an adapter.
+	return provider.Session{Spec: spec, Role: "The role.", Folder: filepath.Join(p.(adapter).home, "sessions", spec.Name)}
 }
 
 // NewForOS returns the adapter as if it ran on goos.
