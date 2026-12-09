@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
@@ -54,6 +55,19 @@ func TestLoadDefinitionRefusesAProcessThatRemovesAnOpenPosition(t *testing.T) {
 	var gone *process.GoneError
 	if !errors.As(err, &gone) || gone.Task != "t1" || gone.At.String() != "held/release" {
 		t.Fatalf("loadDefinition = %v, want an error that names t1 at held/release", err)
+	}
+}
+
+func TestLoadDefinitionRefusesAnUnknownSessionRulesKey(t *testing.T) {
+	_, userHome, home := configFactory(t)
+	writeTestFile(t, filepath.Join(home, "config.toml"), "[session_rules.worker]\nbad = 1\n")
+
+	_, _, err := loadDefinition(home, userHome)
+
+	var bad *config.SettingError
+	want := config.SettingError{Setting: "session_rules.worker.bad", Unknown: true}
+	if !errors.As(err, &bad) || *bad != want {
+		t.Fatalf("loadDefinition = %v, want %v", err, &want)
 	}
 }
 

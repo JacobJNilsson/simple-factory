@@ -225,7 +225,7 @@ func TestTheStartOfTheSfyProcessWritesTheDefinition(t *testing.T) {
 
 func TestWriteDefinitionHidesEnvValuesWithMode0600(t *testing.T) {
 	home := t.TempDir()
-	cfg := config.Config{SessionSettings: map[string]config.SessionValues{"worker": {"env": map[string]any{"TOKEN": "secret"}}}}
+	cfg := config.Config{SessionSettings: map[string]map[string]any{"worker": {"env": map[string]any{"TOKEN": "secret"}}}}
 	d, err := buildDefinition(cfg, process.Process{}, []string{home})
 	if err != nil {
 		t.Fatal(err)

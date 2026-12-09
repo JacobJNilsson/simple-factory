@@ -10,7 +10,7 @@ import (
 
 func TestAnAgentSessionTakesTheRulesOfItsAgent(t *testing.T) {
 	home := t.TempDir()
-	cfg := config.Config{SessionRules: map[string]config.SessionRule{"loader": {Allow: []string{"Bash(dbt run *)"}}}}
+	cfg := config.Config{SessionRules: map[string]map[string]any{"loader": {"allow": []any{"Bash(dbt run *)"}}}}
 	p := claude.New(cfg, home, bin, []string{home})
 	spec := worker()
 	spec.Name, spec.Agent = "loader-t1", "loader"
@@ -25,8 +25,8 @@ func TestAnAgentSessionTakesTheRulesOfItsAgent(t *testing.T) {
 func TestTheRulesOfTheAgentFollowTheSessionRules(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	home := t.TempDir()
-	cfg := config.Config{SessionRules: map[string]config.SessionRule{
-		"worker": {Allow: []string{"Bash(git fetch *)"}, ExcludedCommands: []string{"git fetch *"}},
+	cfg := config.Config{SessionRules: map[string]map[string]any{
+		"worker": {"allow": []any{"Bash(git fetch *)"}, "excluded_commands": []any{"git fetch *"}},
 	}}
 	p := claude.New(cfg, home, bin, []string{home})
 	spec := worker()

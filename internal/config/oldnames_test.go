@@ -3,6 +3,7 @@ package config_test
 import (
 	"errors"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -21,7 +22,7 @@ func TestLoadFactoryReadsTheOldKeysAsTheNewOnes(t *testing.T) {
 	if got.Models.Lead != "m" {
 		t.Errorf("models.lead %q, want m", got.Models.Lead)
 	}
-	if rules := got.SessionRules["lead"].Allow; !slices.Equal(rules, []string{"Bash(m *)"}) {
+	if rules := got.SessionRules["lead"]["allow"]; !reflect.DeepEqual(rules, []any{"Bash(m *)"}) {
 		t.Errorf("session_rules.lead %v", rules)
 	}
 	if got.SessionSettings["lead"]["keep"] != true {
