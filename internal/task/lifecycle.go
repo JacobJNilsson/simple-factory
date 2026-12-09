@@ -2,6 +2,8 @@ package task
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -19,6 +21,7 @@ import (
 //  9. StartWork and Cancel empty Gone. Escalate and Resume keep it, so a resumed task with a gone session counts only after its wake.
 //
 // The methods do no I/O and do not check the source state. The engine guards each command before it calls one.
+// Allows checks a command against the state before the engine calls a transition.
 func (s State) Active() bool {
 	return s == Working || s == Review || s == Feedback
 }
@@ -36,6 +39,65 @@ func (t Task) AwaitsPush() bool { return t.State == Review && t.Pushing }
 // AwaitsVerdict reports whether the task is in review and does not wait for a push.
 // It is also true while sfy runs a check of that review, when no reviewer session works on the verdict.
 func (t Task) AwaitsVerdict() bool { return t.State == Review && !t.Pushing }
+
+// Action is a command that a task's state allows or refuses.
+type Action int
+
+// The actions that Allows checks.
+const (
+	ActEdit Action = iota
+	ActQueue
+	ActCancel
+	ActComplete
+	ActIntegrate
+	ActArchive
+	ActResume
+	ActRelease
+	ActEscalate
+	// ActReportWork is a worker's done or progress report.
+	ActReportWork
+	// ActReportBlocked is a worker's blocked report. A reviewer's blocked report is an ActVerdict.
+	ActReportBlocked
+	ActReportPushed
+	ActVerdict
+	// ActRuns asks whether the task's state lets a worker session run.
+	ActRuns
+)
+
+// allowedStates maps each action to the states that allow it, in the order that the error of Allows names them.
+var allowedStates = map[Action][]State{
+	ActEdit:          {New, Queued, Working, Review, Feedback, Escalated},
+	ActQueue:         {New},
+	ActCancel:        {New, Queued, Working, Review, Feedback, Held, Approved, Escalated},
+	ActComplete:      {Approved},
+	ActIntegrate:     {Approved},
+	ActArchive:       {Done, Cancelled},
+	ActResume:        {Escalated},
+	ActRelease:       {Held},
+	ActEscalate:      {New, Queued, Working, Review, Feedback},
+	ActReportWork:    {Working, Feedback},
+	ActReportBlocked: {Working, Feedback, Review},
+	ActReportPushed:  {Review},
+	ActVerdict:       {Review},
+	ActRuns:          {Working, Review, Feedback},
+}
+
+// Allows returns nil when the task's state allows the action, and otherwise an error that names the states that do.
+// A task in review allows a blocked report only while it waits for a push.
+func (t Task) Allows(a Action) error {
+	states := allowedStates[a]
+	if a == ActReportBlocked && t.AwaitsVerdict() {
+		states = allowedStates[ActReportWork]
+	}
+	if slices.Contains(states, t.State) {
+		return nil
+	}
+	names := make([]string, len(states))
+	for i, s := range states {
+		names[i] = string(s)
+	}
+	return fmt.Errorf("task %s is %s, and this command needs %s", t.ID, t.State, strings.Join(names, " or "))
+}
 
 // Queue moves a new task to queued.
 func (t *Task) Queue() { t.State = Queued }

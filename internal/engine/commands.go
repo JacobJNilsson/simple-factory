@@ -38,20 +38,6 @@ func (e *Engine) load(req protocol.Request) (task.Task, error) {
 	return t, err
 }
 
-// need fails unless the task is in one of the states.
-func need(t task.Task, states ...task.State) error {
-	for _, s := range states {
-		if t.State == s {
-			return nil
-		}
-	}
-	names := make([]string, len(states))
-	for i, s := range states {
-		names[i] = string(s)
-	}
-	return fmt.Errorf("task %s is %s, and this command needs %s", t.ID, t.State, strings.Join(names, " or "))
-}
-
 func (e *Engine) taskNew(req protocol.Request) (string, error) {
 	t, err := task.Parse(req.Body)
 	if err != nil {
@@ -183,7 +169,7 @@ func (e *Engine) taskEdit(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := need(t, task.New, task.Queued, task.Working, task.Review, task.Feedback, task.Escalated); err != nil {
+	if err := t.Allows(task.ActEdit); err != nil {
 		return "", err
 	}
 	edited, err := task.Parse(req.Body)
@@ -300,7 +286,7 @@ func (e *Engine) taskQueue(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := need(t, task.New); err != nil {
+	if err := t.Allows(task.ActQueue); err != nil {
 		return "", err
 	}
 	t.Queue()
@@ -312,7 +298,7 @@ func (e *Engine) taskCancel(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := need(t, task.New, task.Queued, task.Working, task.Review, task.Feedback, task.Held, task.Approved, task.Escalated); err != nil {
+	if err := t.Allows(task.ActCancel); err != nil {
 		return "", err
 	}
 	t.Cancel()
@@ -331,7 +317,7 @@ func (e *Engine) taskComplete(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := need(t, task.Approved); err != nil {
+	if err := t.Allows(task.ActComplete); err != nil {
 		return "", err
 	}
 	return e.passFrom(t, t.Position(), handoff{from: protocol.Lead})
@@ -355,7 +341,7 @@ func (e *Engine) taskIntegrate(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := need(t, task.Approved); err != nil {
+	if err := t.Allows(task.ActIntegrate); err != nil {
 		return "", err
 	}
 	if t.Repo == "" {
@@ -496,7 +482,7 @@ func (e *Engine) taskArchive(req protocol.Request) (string, error) {
 	if t.Archived {
 		return "", fmt.Errorf("task %s is already archived", t.ID)
 	}
-	if err := need(t, task.Done, task.Cancelled); err != nil {
+	if err := t.Allows(task.ActArchive); err != nil {
 		return "", err
 	}
 	t.Archive()
@@ -543,7 +529,7 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := need(t, task.Escalated); err != nil {
+	if err := t.Allows(task.ActResume); err != nil {
 		return "", err
 	}
 	if t.Before == "" {
@@ -686,7 +672,7 @@ func (e *Engine) live(agent string) error {
 		return fmt.Errorf("%q is not an agent that runs", agent)
 	}
 	if session.kind == worker {
-		if err := need(t, task.Working, task.Review, task.Feedback); err != nil {
+		if err := t.Allows(task.ActRuns); err != nil {
 			return fmt.Errorf("%s does not run: %w", agent, err)
 		}
 		if agent != e.workerOf(t) {
@@ -701,7 +687,7 @@ func (e *Engine) live(agent string) error {
 }
 
 // worker returns the task of the calling worker, which may report only on its own task.
-func (e *Engine) worker(req protocol.Request, states ...task.State) (task.Task, error) {
+func (e *Engine) worker(req protocol.Request, a task.Action) (task.Task, error) {
 	t, err := e.st.Task(req.Caller.Task)
 	if err != nil {
 		return task.Task{}, fmt.Errorf("no task %q for %s", req.Caller.Task, req.Caller.Agent)
@@ -709,11 +695,11 @@ func (e *Engine) worker(req protocol.Request, states ...task.State) (task.Task, 
 	if req.Caller.Agent != e.workerOf(t) {
 		return task.Task{}, fmt.Errorf("%s may report only on its own task", req.Caller.Agent)
 	}
-	return t, need(t, states...)
+	return t, t.Allows(a)
 }
 
 func (e *Engine) reportDone(req protocol.Request) (string, error) {
-	t, err := e.worker(req, task.Working, task.Feedback)
+	t, err := e.worker(req, task.ActReportWork)
 	if err != nil {
 		return "", err
 	}
@@ -789,11 +775,7 @@ func (e *Engine) reportBlocked(req protocol.Request) (string, error) {
 	if k, _ := e.kindOf(req.Caller.Agent); k == reviewer {
 		t, err = e.reviewing(req)
 	} else {
-		t, err = e.worker(req, task.Working, task.Feedback, task.Review)
-		// A worker in review may report only while it waits to push.
-		if err == nil && t.AwaitsVerdict() {
-			err = need(t, task.Working, task.Feedback)
-		}
+		t, err = e.worker(req, task.ActReportBlocked)
 	}
 	if err != nil {
 		return "", err
@@ -813,7 +795,7 @@ func (e *Engine) reportBlocked(req protocol.Request) (string, error) {
 }
 
 func (e *Engine) reportProgress(req protocol.Request) (string, error) {
-	t, err := e.worker(req, task.Working, task.Feedback)
+	t, err := e.worker(req, task.ActReportWork)
 	if err != nil {
 		return "", err
 	}
@@ -828,7 +810,7 @@ func (e *Engine) reviewing(req protocol.Request) (task.Task, error) {
 	if err != nil {
 		return task.Task{}, fmt.Errorf("no task %q for %s", req.Caller.Task, req.Caller.Agent)
 	}
-	if err := need(t, task.Review); err != nil {
+	if err := t.Allows(task.ActVerdict); err != nil {
 		return task.Task{}, err
 	}
 	if t.AwaitsPush() {
@@ -911,7 +893,7 @@ func (e *Engine) pushRequest(t task.Task) string {
 
 // reportPushed lets the worker of a passed review say that it pushed. The task is approved only now.
 func (e *Engine) reportPushed(req protocol.Request) (string, error) {
-	t, err := e.worker(req, task.Review)
+	t, err := e.worker(req, task.ActReportPushed)
 	if err != nil {
 		return "", err
 	}
@@ -1020,7 +1002,7 @@ func (e *Engine) taskRelease(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := need(t, task.Held); err != nil {
+	if err := t.Allows(task.ActRelease); err != nil {
 		return "", err
 	}
 	if run, ok := e.checking[t.ID]; ok {
@@ -1091,7 +1073,7 @@ func (e *Engine) escalate(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := need(t, task.New, task.Queued, task.Working, task.Review, task.Feedback); err != nil {
+	if err := t.Allows(task.ActEscalate); err != nil {
 		return "", err
 	}
 	return "", e.escalateTask(t, text(req, req.Args[1:]), false)
