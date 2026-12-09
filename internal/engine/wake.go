@@ -3,9 +3,6 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
-	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 )
@@ -15,9 +12,6 @@ const wakeNote = "sfy woke this session, because a message arrived for it. Run: 
 
 // leadWokeNote is the notify text after a lead wake that worked, so the operator looks at the lead's dialogs.
 const leadWokeNote = "sfy woke the lead, because a message arrived for it."
-
-// wakeWindow is the span in which wake.max_per_hour counts the wakes of one session.
-const wakeWindow = time.Hour
 
 // wakes reports whether the kind of the named session has waking on.
 func (e *Engine) wakes(name string) bool {
@@ -40,7 +34,7 @@ func (e *Engine) wakes(name string) bool {
 // markWake makes the next tick wake the named session, when its kind has waking on.
 func (e *Engine) markWake(name string) {
 	if e.wakes(name) {
-		e.wakeDue[name] = true
+		e.wakeCap.Mark(name)
 	}
 }
 
@@ -48,8 +42,7 @@ func (e *Engine) markWake(name string) {
 // It checks each session again, because its task may have moved on since the message.
 func (e *Engine) wakeSessions() error {
 	var errs []error
-	for _, name := range slices.Sorted(maps.Keys(e.wakeDue)) {
-		delete(e.wakeDue, name)
+	for _, name := range e.wakeCap.Due() {
 		ok, err := e.canWake(name)
 		if err != nil {
 			errs = append(errs, err)
@@ -123,32 +116,26 @@ func (e *Engine) needsReviewer(name string) bool {
 // underCap reports whether the session woke fewer than wake.max_per_hour times in the last hour.
 // When the cap stops a wake, it tells the lead once for each window.
 func (e *Engine) underCap(name string) (bool, error) {
-	now := e.c.Now()
-	times := slices.DeleteFunc(e.wakeTimes[name], func(at time.Time) bool { return now.Sub(at) >= wakeWindow })
-	e.wakeTimes[name] = times
-	if len(times) < e.cfg.Wake.MaxPerHour {
-		delete(e.wakeCapTold, name)
-		return true, nil
+	ok, first, until := e.wakeCap.Allow(name, e.c.Now())
+	if !first {
+		return ok, nil
 	}
-	if e.wakeCapTold[name] {
-		return false, nil
-	}
-	e.wakeCapTold[name] = true
-	until := times[0].Add(wakeWindow).Format("15:04")
-	e.logf("woke %s %d times in the last hour, so it wakes it no more before %s", name, len(times), until)
+	// A capped session woke exactly this often, because every wake asks Allow first.
+	times, at := e.cfg.Wake.MaxPerHour, until.Format("15:04")
+	e.logf("woke %s %d times in the last hour, so it wakes it no more before %s", name, times, at)
 	// The lead cannot hear of its own cap, so only the log names it.
 	if name == protocol.Lead {
 		return false, nil
 	}
 	return false, e.message("lead", "sfy", fmt.Sprintf(
-		"sfy woke %s %d times in the last hour, so it wakes it no more before %s. Its messages wait in its inbox.", name, len(times), until))
+		"sfy woke %s %d times in the last hour, so it wakes it no more before %s. Its messages wait in its inbox.", name, times, at))
 }
 
 // wakeOne resumes the recorded conversation of a session, counts the wake toward the cap, and reports whether the wake worked.
 // A wake of the task's gone session clears Gone, so the task holds its slot again.
 // A failed wake of a worker or a reviewer leaves the message unread and the task as it is, and tells the lead.
 func (e *Engine) wakeOne(name string) (bool, error) {
-	e.wakeTimes[name] = append(e.wakeTimes[name], e.c.Now())
+	e.wakeCap.Record(name, e.c.Now())
 	if name == protocol.Lead {
 		e.wakeLead()
 		return true, nil
