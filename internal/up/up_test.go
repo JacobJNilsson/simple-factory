@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
 	"github.com/JacobJNilsson/simple-factory/internal/launcher"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
@@ -87,6 +88,8 @@ func (m *fakeMux) ShowLead(name string) error {
 // fakeLauncher records the lead's spec and marks its session alive.
 type fakeLauncher struct {
 	*fakeMux
+	// Channel stays nil, because no test of this package delivers a note through the fake.
+	delivery.Channel
 	specs []session.Spec
 	err   error
 	// warning is what TrustWarning returns, and trustAsked lists the folders it was asked about.
@@ -103,7 +106,9 @@ func (l *fakeLauncher) TrustWarning(dir string) string {
 	return l.warning
 }
 
-func (l *fakeLauncher) RefusedCommand(string) bool { return false }
+func (l *fakeLauncher) RefusedCommand(string) bool  { return false }
+func (l *fakeLauncher) Preflight(_, _ string) error { return nil }
+func (l *fakeLauncher) Ready(string) bool           { return false }
 
 func (l *fakeLauncher) Start(s session.Spec) error {
 	_, err := l.StartLead(s)

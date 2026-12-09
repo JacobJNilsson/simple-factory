@@ -62,8 +62,6 @@ type parts struct {
 	mux      mux.Mux
 	whoami   func() (string, error)
 	launcher launcher.Launcher
-	// agent is the provider that the launcher runs, kept for the check at start-up.
-	agent provider.Provider
 	// move moves the factory folder from the old name of the lead to the new one, as moveToLead does.
 	move func() error
 	// agentPrefix is agent_prefix with the user's home folder filled in. Its zero value adds nothing.
@@ -113,8 +111,11 @@ func newParts(env func(string) string) (parts, error) {
 	}
 	agentPrefix := agentprefix.New(cfg.AgentPrefix, env("HOME"))
 	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
-	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), adapters, cfg.Provider, cfg.LeadStartTimeout, agentPrefix, logAppender{path: filepath.Join(home, logName)})
-	return parts{home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, agent: adapters[harness.Default], move: move, launcher: l, agentPrefix: agentPrefix}, nil
+	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), launcher.Options{
+		Adapters: adapters, Fallback: cfg.Provider, LeadWait: cfg.LeadStartTimeout, Prefix: agentPrefix,
+		Log: logAppender{path: filepath.Join(home, logName)},
+	})
+	return parts{home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, move: move, launcher: l, agentPrefix: agentPrefix}, nil
 }
 
 // loadDefinition loads the settings and the task process, and refuses a process that the engine cannot run.
@@ -193,6 +194,18 @@ func checkHarnesses(cfg config.Config, proc process.Process, adapters map[string
 	return nil
 }
 
+// sessionHarnesses returns the harnesses of the agents of proc that run a session, sorted and each one once.
+func sessionHarnesses(proc process.Process) []string {
+	var names []string
+	for _, a := range proc.Agents {
+		if a.Role().RunsSession() {
+			names = append(names, a.Harness)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
 // logAppender appends to sfy.log on each write, so a plain sfy and sfy serve both log without holding the file open.
 type logAppender struct{ path string }
 
@@ -258,8 +271,10 @@ func serve(ctx context.Context, env func(string) string, log io.Writer) error {
 	// A failed check does not stop sfy. Each session start repeats it and reports the cause.
 	// It runs in the background, because the trial run of bwrap may be slow.
 	go func() {
-		if err := p.agent.Preflight("worker"); err != nil {
-			_, _ = fmt.Fprintf(log, "%s warning: %v\n", time.Now().Format(time.RFC3339), err)
+		for _, h := range sessionHarnesses(p.proc) {
+			if err := p.launcher.Preflight(h, "worker"); err != nil {
+				_, _ = fmt.Fprintf(log, "%s warning: %v\n", time.Now().Format(time.RFC3339), err)
+			}
 		}
 	}()
 	// Sessions that started under an older sfy have no token, and restart keeps them running.
@@ -268,7 +283,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer) error {
 	}
 	ws := workspace.NewPrefixed(p.home, config.Prefix(p.home, env))
 	ws.SetLog(log)
-	eng := engine.New(store.Files(p.home), p.launcher, p.agent, ws, p.cfg, systemClock{})
+	eng := engine.New(store.Files(p.home), p.launcher, p.launcher, ws, p.cfg, systemClock{})
 	eng.SetLog(log)
 	eng.SetRepoConfig(repoConfig(p.cfg, p.home, env))
 	eng.SetChecker(checker(ctx, p, env("HOME")))

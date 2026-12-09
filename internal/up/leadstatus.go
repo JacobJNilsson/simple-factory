@@ -30,7 +30,7 @@ func LeadStatus(env func(string) string, stdout io.Writer, ready bool) error {
 	check := leadCheck{
 		move:       p.move,
 		alive:      p.launcher.Alive,
-		proved:     p.agent.Ready,
+		proved:     p.launcher.Ready,
 		registered: registration.Folder{Home: p.home}.Registered,
 	}
 	return leadStatus(check, stdout, ready)

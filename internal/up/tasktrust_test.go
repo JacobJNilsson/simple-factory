@@ -12,6 +12,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/launcher"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/workspace"
@@ -35,7 +36,8 @@ func taskNewReply(t *testing.T, repo string) string {
 	cfg := config.Config{}
 	m := &fakeMux{alive: map[string]bool{}}
 	agent := claude.New(cfg, sfyHome, "/bin/sfy", []string{sfyHome})
-	e := engine.New(store.Files(sfyHome), launcher.New(m, agent, nil), agent, workspace.New(sfyHome), cfg, fixedClock{})
+	l := launcher.WithAdapters(m, launcher.Options{Adapters: map[string]provider.Provider{"claude": agent}, Fallback: "claude"})
+	e := engine.New(store.Files(sfyHome), l, agent, workspace.New(sfyHome), cfg, fixedClock{})
 	body := "# Title\n\n## Description\n\nDo it.\n\n## Goal\n\nDone.\n\n## Repo\n\n" + repo + "\n"
 	ans := e.Handle(protocol.Request{Command: "task new", Body: body})
 	if !ans.OK {

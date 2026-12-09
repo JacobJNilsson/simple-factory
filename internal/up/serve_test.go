@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/process"
 )
 
 // longHome returns a home whose socket path is over every platform limit.
@@ -58,6 +59,14 @@ func TestUpRefusesALongSocketPathBeforeItStartsAnything(t *testing.T) {
 	}
 	if _, serr := os.Stat(home); serr == nil {
 		t.Fatal("up created the home before it checked the path")
+	}
+}
+
+func TestSessionHarnessesNamesEachHarnessOfTheDefaultProcessOnce(t *testing.T) {
+	got := sessionHarnesses(process.Default())
+
+	if want := []string{"claude"}; !slices.Equal(got, want) {
+		t.Fatalf("harnesses %q, want %q", got, want)
 	}
 }
 
