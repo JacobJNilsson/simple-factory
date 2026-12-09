@@ -20,7 +20,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
-	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
+	"github.com/JacobJNilsson/simple-factory/internal/provider/harness"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
@@ -435,7 +435,7 @@ const loginPathTimeout = 5 * time.Second
 // When the login shell fails, the caller's PATH stays and sfy.log gets one warning line.
 func (o options) serveEnviron() []string {
 	if o.loginPath == nil {
-		return serveEnv(o.environ, o.home)
+		return serveEnv(o.environ, o.home, o.config.Provider)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), loginPathTimeout)
 	defer cancel()
@@ -443,11 +443,11 @@ func (o options) serveEnviron() []string {
 	if err != nil {
 		line := fmt.Sprintf("%s warning: PATH stays as given, because the login shell failed: %v\n", time.Now().Format(time.RFC3339), err)
 		_, _ = io.WriteString(logAppender{path: filepath.Join(o.home, logName)}, line)
-		return serveEnv(o.environ, o.home)
+		return serveEnv(o.environ, o.home, o.config.Provider)
 	}
 	environ := slices.DeleteFunc(slices.Clone(o.environ), func(entry string) bool { return strings.HasPrefix(entry, "PATH=") })
 	path := loginpath.Merge(envValue(o.environ, "PATH"), entries)
-	return serveEnv(append(environ, "PATH="+path), o.home)
+	return serveEnv(append(environ, "PATH="+path), o.home, o.config.Provider)
 }
 
 // envValue returns the last value of key in environ, as os/exec uses the last one.
@@ -463,12 +463,14 @@ func envValue(environ []string, key string) string {
 
 // serveEnv picks the entries of environ that the sfy process may see, and sets SFY_HOME.
 // It passes the identity, locale, ssh, token and proxy variables.
-// It also passes every variable with a prefix of the agent CLI, and every LC_ and XDG_ variable.
-func serveEnv(environ []string, home string) []string {
+// It also passes every variable with a prefix of the agent CLI that providerName names, and every LC_ and XDG_ variable.
+func serveEnv(environ []string, home, providerName string) []string {
+	// newParts refused a provider with no adapter.
+	client, _ := harness.Lookup(providerName)
 	out := []string{"SFY_HOME=" + home}
 	for _, entry := range environ {
 		key, value, ok := strings.Cut(entry, "=")
-		if !ok || value == "" || !passes(key) {
+		if !ok || value == "" || !passes(key, client.EnvPrefixes) {
 			continue
 		}
 		out = append(out, entry)
@@ -476,7 +478,7 @@ func serveEnv(environ []string, home string) []string {
 	return out
 }
 
-func passes(key string) bool {
+func passes(key string, agentPrefixes []string) bool {
 	switch key {
 	case "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "PATH", "LANG", "SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN":
 		return true
@@ -485,7 +487,7 @@ func passes(key string) bool {
 	case "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY":
 		return true
 	}
-	for _, prefix := range append(slices.Clone(claude.EnvPrefixes), "LC_", "XDG_") {
+	for _, prefix := range append(slices.Clone(agentPrefixes), "LC_", "XDG_") {
 		if strings.HasPrefix(key, prefix) {
 			return true
 		}

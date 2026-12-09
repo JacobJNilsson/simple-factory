@@ -1,8 +1,11 @@
 package harness_test
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
+	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/harness"
 )
 
@@ -20,6 +23,21 @@ func TestLookupFindsTheDefaultHarness(t *testing.T) {
 	}
 	if got := client.Session(env); got != "s-1" {
 		t.Errorf("Session() = %q, want %q", got, "s-1")
+	}
+}
+
+func TestAdaptersHoldsOneAdapterForEachRegisteredHarness(t *testing.T) {
+	home := t.TempDir()
+
+	adapters := harness.Adapters(config.Config{}, home, "/bin/sfy", []string{home})
+
+	want := []string{harness.Default}
+	got := slices.Collect(maps.Keys(adapters))
+	if !slices.Equal(got, want) {
+		t.Fatalf("adapter names %v, want %v", got, want)
+	}
+	if adapters[harness.Default] == nil {
+		t.Fatalf("Adapters has a nil adapter for %q", harness.Default)
 	}
 }
 

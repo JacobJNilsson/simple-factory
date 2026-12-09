@@ -9,10 +9,17 @@ import (
 )
 
 func TestInstallHooksPrintsWhatItChangedThenNothing(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".claude", "settings.json")
+	home := t.TempDir()
+	env := func(key string) string {
+		if key == "HOME" {
+			return home
+		}
+		return ""
+	}
+	path := filepath.Join(home, ".claude", "settings.json")
 	var out bytes.Buffer
 
-	if err := installHooks(path, "/bin/sfy", &out); err != nil {
+	if err := installHooks(env, "/bin/sfy", &out); err != nil {
 		t.Fatal(err)
 	}
 
@@ -24,7 +31,7 @@ func TestInstallHooksPrintsWhatItChangedThenNothing(t *testing.T) {
 	}
 	out.Reset()
 
-	if err := installHooks(path, "/bin/sfy", &out); err != nil {
+	if err := installHooks(env, "/bin/sfy", &out); err != nil {
 		t.Fatal(err)
 	}
 

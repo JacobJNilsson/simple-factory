@@ -4,25 +4,23 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
+	"github.com/JacobJNilsson/simple-factory/internal/provider/harness"
 )
 
 // InstallHooks adds sfy's hooks to the user's agent settings, so a registered agent gets them.
 // It prints what it changed. The hooks act only for the registered session.
 func InstallHooks(env func(string) string, stdout io.Writer) error {
-	path, err := claude.UserSettingsPath(env)
-	if err != nil {
-		return err
-	}
 	bin, err := runningBinary()
 	if err != nil {
 		return err
 	}
-	return installHooks(path, bin, stdout)
+	return installHooks(env, bin, stdout)
 }
 
-func installHooks(path, bin string, stdout io.Writer) error {
-	changes, err := claude.InstallUserHooks(path, bin)
+func installHooks(env func(string) string, bin string, stdout io.Writer) error {
+	// The command runs without a factory, so no config names a provider. The harness tests prove that this lookup succeeds.
+	client, _ := harness.Lookup(harness.Default)
+	path, changes, err := client.InstallHooks(env, bin)
 	if err != nil {
 		return err
 	}

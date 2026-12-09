@@ -274,7 +274,7 @@ func TestRestartMovesAWindowedProcessToHeadless(t *testing.T) {
 	r := headlessRig(t)
 	r.m.alive["lead"] = true
 	// The process started as it did before the config said headless.
-	p, err := spawnDetached(r.o.home, serveEnv(r.o.environ, r.o.home), []string{r.o.bin, "serve"}, filepath.Join(r.o.home, "sfy.log"))
+	p, err := spawnDetached(r.o.home, serveEnv(r.o.environ, r.o.home, "claude"), []string{r.o.bin, "serve"}, filepath.Join(r.o.home, "sfy.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +394,7 @@ func TestRestartHeadlessMovesAWindowedProcessToDetached(t *testing.T) {
 	r := headlessRig(t)
 	r.o.config.Headless = false
 	r.o.headless = true
-	p, err := spawnDetached(r.o.home, serveEnv(r.o.environ, r.o.home), []string{r.o.bin, "serve"}, filepath.Join(r.o.home, "sfy.log"))
+	p, err := spawnDetached(r.o.home, serveEnv(r.o.environ, r.o.home, "claude"), []string{r.o.bin, "serve"}, filepath.Join(r.o.home, "sfy.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
