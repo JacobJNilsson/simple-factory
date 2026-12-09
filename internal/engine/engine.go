@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -315,52 +316,43 @@ func (k kind) label() string {
 
 type handler func(e *Engine, req protocol.Request) (string, error)
 
-type command struct {
-	run  handler
-	kind []kind
-}
-
-var anyone = []kind{operator, lead, worker, reviewer}
-var agents = []kind{lead, worker, reviewer}
-
-// commands lists each command with the kinds that may run it.
-var commands = map[string]command{
-	"task new":        {(*Engine).taskNew, []kind{operator, lead}},
-	"task list":       {(*Engine).taskList, anyone},
-	"task show":       {(*Engine).taskShow, anyone},
-	"task edit":       {(*Engine).taskEdit, []kind{lead}},
-	"task queue":      {(*Engine).taskQueue, []kind{lead}},
-	"task cancel":     {(*Engine).taskCancel, []kind{operator, lead}},
-	"task resume":     {(*Engine).resume, []kind{operator, lead}},
-	"task feedback":   {(*Engine).taskFeedback, []kind{operator, lead}},
-	"task complete":   {(*Engine).taskComplete, []kind{operator, lead}},
-	"task integrate":  {(*Engine).taskIntegrate, []kind{operator, lead}},
-	"task release":    {(*Engine).taskRelease, []kind{operator, lead}},
-	"task push":       {(*Engine).taskRelease, []kind{operator, lead}},
-	"task archive":    {(*Engine).taskArchive, []kind{operator, lead}},
-	"task remote":     {(*Engine).taskRemote, []kind{operator, lead}},
-	"down":            {(*Engine).downCommand, []kind{operator}},
-	"send":            {(*Engine).send, []kind{operator, lead}},
-	"lead command":    {(*Engine).leadCommand, []kind{operator}},
-	"lead interrupt":  {(*Engine).leadInterrupt, []kind{operator}},
-	"unstick":         {(*Engine).unstick, []kind{lead}},
-	"report done":     {(*Engine).reportDone, []kind{worker}},
-	"report blocked":  {(*Engine).reportBlocked, []kind{worker, reviewer}},
-	"report progress": {(*Engine).reportProgress, []kind{worker}},
-	"report pushed":   {(*Engine).reportPushed, []kind{worker}},
-	"verdict pass":    {(*Engine).verdictPass, []kind{reviewer}},
-	"verdict fail":    {(*Engine).verdictFail, []kind{reviewer}},
-	"inbox":           {(*Engine).inbox, agents},
-	"escalate":        {(*Engine).escalate, []kind{lead}},
-	"status":          {(*Engine).status, anyone},
-	"hook turn-ended": {(*Engine).hookTurnEnded, agents},
-	"hook permission": {(*Engine).hookPermission, agents},
-	"hook idle":       {(*Engine).hookIdle, agents},
-	"hook busy":       {(*Engine).hookBusy, agents},
-	"restarted":       {(*Engine).restarted, []kind{operator, lead}},
-	// A relay comes from another factory's sfy process. It has no kind here, because relay checks the token against that factory.
-	protocol.RelayCommand:     {(*Engine).relay, nil},
-	protocol.RelayTaskCommand: {(*Engine).relayTask, nil},
+// handlers holds the code of each command in protocol.Commands, keyed by the command name.
+var handlers = map[string]handler{
+	"task new":                (*Engine).taskNew,
+	"task list":               (*Engine).taskList,
+	"task show":               (*Engine).taskShow,
+	"task edit":               (*Engine).taskEdit,
+	"task queue":              (*Engine).taskQueue,
+	"task cancel":             (*Engine).taskCancel,
+	"task resume":             (*Engine).resume,
+	"task feedback":           (*Engine).taskFeedback,
+	"task complete":           (*Engine).taskComplete,
+	"task integrate":          (*Engine).taskIntegrate,
+	"task release":            (*Engine).taskRelease,
+	"task push":               (*Engine).taskRelease,
+	"task archive":            (*Engine).taskArchive,
+	"task remote":             (*Engine).taskRemote,
+	"down":                    (*Engine).downCommand,
+	"send":                    (*Engine).send,
+	"lead command":            (*Engine).leadCommand,
+	"lead interrupt":          (*Engine).leadInterrupt,
+	"unstick":                 (*Engine).unstick,
+	"report done":             (*Engine).reportDone,
+	"report blocked":          (*Engine).reportBlocked,
+	"report progress":         (*Engine).reportProgress,
+	"report pushed":           (*Engine).reportPushed,
+	"verdict pass":            (*Engine).verdictPass,
+	"verdict fail":            (*Engine).verdictFail,
+	"inbox":                   (*Engine).inbox,
+	"escalate":                (*Engine).escalate,
+	"status":                  (*Engine).status,
+	"hook turn-ended":         (*Engine).hookTurnEnded,
+	"hook permission":         (*Engine).hookPermission,
+	"hook idle":               (*Engine).hookIdle,
+	"hook busy":               (*Engine).hookBusy,
+	"restarted":               (*Engine).restarted,
+	protocol.RelayCommand:     (*Engine).relay,
+	protocol.RelayTaskCommand: (*Engine).relayTask,
 }
 
 // Handle runs one command and returns its answer.
@@ -423,13 +415,13 @@ func clip(s string) string {
 
 // dispatch runs one command under the lock. It returns an outgoing message instead of an answer for a send to another factory.
 func (e *Engine) dispatch(req protocol.Request) (protocol.Answer, *outgoing) {
-	cmd, ok := commands[req.Command]
+	cmd, ok := protocol.Lookup(req.Command)
 	if !ok {
 		return protocol.Answer{Error: fmt.Sprintf("unknown command %q", req.Command)}, nil
 	}
-	if cmd.kind == nil {
+	if cmd.Kinds == nil {
 		// The command checks its caller itself, against the factory that the caller names.
-		text, err := cmd.run(e, req)
+		text, err := handlers[cmd.Name](e, req)
 		if err != nil {
 			return protocol.Answer{Error: err.Error()}, nil
 		}
@@ -442,7 +434,7 @@ func (e *Engine) dispatch(req protocol.Request) (protocol.Answer, *outgoing) {
 }
 
 // handleLocal runs a command of a caller of this factory. A send to another factory passes the same checks first.
-func (e *Engine) handleLocal(req protocol.Request, cmd command) (protocol.Answer, *outgoing) {
+func (e *Engine) handleLocal(req protocol.Request, cmd protocol.Command) (protocol.Answer, *outgoing) {
 	req, err := e.authenticate(req)
 	if err != nil {
 		return protocol.Answer{Error: err.Error()}, nil
@@ -452,7 +444,7 @@ func (e *Engine) handleLocal(req protocol.Request, cmd command) (protocol.Answer
 	if !known {
 		return protocol.Answer{Error: fmt.Sprintf("unknown caller %q. Agent names are lead, worker-<id> and review-<id>-<round>", req.Caller.Agent)}, nil
 	}
-	if !allowed(cmd.kind, k) {
+	if !slices.Contains(cmd.Kinds, protocol.Kind(k)) {
 		return protocol.Answer{Error: fmt.Sprintf("%q is not for %s. You may run: %s", req.Command, k.label(), allowedBy(k))}, nil
 	}
 	if factory, agent, ok := relayTarget(req); ok {
@@ -470,7 +462,7 @@ func (e *Engine) handleLocal(req protocol.Request, cmd command) (protocol.Answer
 		return protocol.Answer{}, out
 	}
 	req, warning := oldTarget(req)
-	text, err := cmd.run(e, req)
+	text, err := handlers[cmd.Name](e, req)
 	if err != nil {
 		return protocol.Answer{Error: err.Error(), Warning: warning}, nil
 	}
@@ -487,22 +479,13 @@ func oldTarget(req protocol.Request) (protocol.Request, string) {
 	return req, protocol.OldLeadWarning
 }
 
-func allowed(kinds []kind, k kind) bool {
-	for _, c := range kinds {
-		if c == k {
-			return true
-		}
-	}
-	return false
-}
-
 // allowedBy lists the commands that a kind may run, sorted.
 func allowedBy(k kind) string {
 	var names []string
-	for name, c := range commands {
+	for _, c := range protocol.Commands {
 		// The hook commands and restarted are internal, so no error names them.
-		if allowed(c.kind, k) && !strings.HasPrefix(name, "hook ") && name != "restarted" {
-			names = append(names, name)
+		if slices.Contains(c.Kinds, protocol.Kind(k)) && !strings.HasPrefix(c.Name, "hook ") && c.Name != "restarted" {
+			names = append(names, c.Name)
 		}
 	}
 	sort.Strings(names)

@@ -113,55 +113,6 @@ type usageError struct{ msg string }
 
 func (e *usageError) Error() string { return e.msg }
 
-// form describes the arguments after the command words.
-type form struct {
-	// words is the number of words in the command name.
-	words int
-	// ids is the number of fixed arguments after the command name.
-	ids int
-	// file is true when the last fixed argument is a file that becomes the Body.
-	file bool
-	// flags lists the flags that may follow the fixed arguments.
-	flags []string
-	// option is a flag that takes one value and may come before the fixed arguments.
-	option string
-	// text is true when the rest of the line is free text.
-	text bool
-	// verdict is true when the rest of the line is the Body text and "-" reads it from standard input.
-	verdict bool
-}
-
-var forms = map[string]form{
-	"task new":        {words: 2, ids: 1, file: true, option: "--factory"},
-	"task list":       {words: 2, flags: []string{"--archived"}},
-	"task show":       {words: 2, ids: 1},
-	"task edit":       {words: 2, ids: 2, file: true},
-	"task queue":      {words: 2, ids: 1},
-	"task cancel":     {words: 2, ids: 1},
-	"task resume":     {words: 2, ids: 1},
-	"task feedback":   {words: 2, ids: 1, text: true},
-	"task complete":   {words: 2, ids: 1},
-	"task integrate":  {words: 2, ids: 1},
-	"task release":    {words: 2, ids: 1},
-	"task push":       {words: 2, ids: 1},
-	"task archive":    {words: 2, ids: 1},
-	"task remote":     {words: 2, ids: 2},
-	"send":            {words: 1, ids: 1, text: true},
-	"report done":     {words: 2, text: true},
-	"report blocked":  {words: 2, text: true},
-	"report progress": {words: 2, text: true},
-	"report pushed":   {words: 2, text: true},
-	"verdict pass":    {words: 2, verdict: true},
-	"verdict fail":    {words: 2, verdict: true},
-	"inbox":           {words: 1},
-	"escalate":        {words: 1, ids: 1, text: true},
-	"unstick":         {words: 1, ids: 1},
-	"lead command":    {words: 2, text: true, flags: []string{"--cancel"}},
-	"lead interrupt":  {words: 2},
-	"status":          {words: 1},
-	"down":            {words: 1},
-}
-
 // Agent returns the session name of the caller. A started agent has it in SFY_AGENT.
 // A registered agent has no such variable, so the provider names its session, and the registered id maps it to the lead.
 // The operator and every other session get an empty name.
@@ -207,27 +158,27 @@ func parse(args []string, env func(string) string, stdin io.Reader) (protocol.Re
 	if !ok {
 		return req, &usageError{"unknown or incomplete command"}
 	}
-	rest := args[f.words:]
-	need := f.ids
-	if f.verdict {
+	rest := args[f.Words:]
+	need := f.IDs
+	if f.Verdict {
 		return parseVerdict(req, name, rest, stdin)
 	}
 	var option []string
-	if f.option != "" && len(rest) > 0 && rest[0] == f.option {
+	if f.Option != "" && len(rest) > 0 && rest[0] == f.Option {
 		if len(rest) < 2 {
-			return req, &usageError{fmt.Sprintf("%s needs a value", f.option)}
+			return req, &usageError{fmt.Sprintf("%s needs a value", f.Option)}
 		}
 		option, rest = []string{rest[0], rest[1]}, rest[2:]
 	}
-	if len(f.flags) > 0 && len(rest) == need+1 && slices.Contains(f.flags, rest[need]) {
+	if len(f.Flags) > 0 && len(rest) == need+1 && slices.Contains(f.Flags, rest[need]) {
 		req.Command, req.Args = name, rest[need:]
 		return req, nil
 	}
-	if len(rest) < need || (!f.text && len(rest) != need) || (f.text && len(rest) < need+1) {
+	if len(rest) < need || (!f.Text && len(rest) != need) || (f.Text && len(rest) < need+1) {
 		return req, &usageError{fmt.Sprintf("wrong arguments for %q", name)}
 	}
 	req.Command = name
-	if f.file {
+	if f.File {
 		// A worker or reviewer runs sfy outside the sandbox. A path would let it send any file it can read, so it passes text on stdin.
 		if path := rest[need-1]; path != "-" && req.Caller.Agent != "" && protocol.AgentName(req.Caller.Agent) != protocol.Lead {
 			return req, &usageError{"workers and reviewers pass the text on standard input as -, not as a file path"}
@@ -264,18 +215,14 @@ func parseVerdict(req protocol.Request, name string, rest []string, stdin io.Rea
 }
 
 // lookup finds the form of a command line. A command name has one or two words.
-func lookup(args []string) (string, form, bool) {
-	if len(args) >= 2 {
-		if f, ok := forms[args[0]+" "+args[1]]; ok && f.words == 2 {
-			return args[0] + " " + args[1], f, true
+func lookup(args []string) (string, protocol.Form, bool) {
+	for words := min(len(args), 2); words > 0; words-- {
+		c, ok := protocol.Lookup(strings.Join(args[:words], " "))
+		if ok && c.Form != nil && c.Form.Words == words {
+			return c.Name, *c.Form, true
 		}
 	}
-	if len(args) >= 1 {
-		if f, ok := forms[args[0]]; ok && f.words == 1 {
-			return args[0], f, true
-		}
-	}
-	return "", form{}, false
+	return "", protocol.Form{}, false
 }
 
 func readFile(path string, stdin io.Reader) (string, error) {
