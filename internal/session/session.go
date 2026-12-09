@@ -32,4 +32,7 @@ type Spec struct {
 	Unsandboxed bool
 	// AllowWrite, DenyRead and PassEnv replace the factory's list of that name when they are not nil.
 	AllowWrite, DenyRead, PassEnv *[]string
+	// Allow and ExcludedCommands come from the permissions of Agent, and they follow the rules of its session_rules table.
+	// They are empty for the lead and for an agent that sets none.
+	Allow, ExcludedCommands []string
 }

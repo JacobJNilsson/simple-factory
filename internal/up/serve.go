@@ -265,7 +265,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer) error {
 	if err := checkSocketPath(socket(p.home)); err != nil {
 		return err
 	}
-	d, err := buildDefinition(p.cfg, p.layers)
+	d, err := buildDefinition(p.cfg, p.proc, p.layers)
 	if err != nil {
 		return err
 	}
@@ -558,7 +558,7 @@ func newOptions(environ []string, env func(string) string, stdout, stderr io.Wri
 	// newParts refused a provider with no adapter, and each adapter has a client.
 	client, _ := harness.Lookup(p.cfg.Provider)
 	return options{
-		home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg, bin: p.bin, environ: environ,
+		home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg, proc: p.proc, bin: p.bin, environ: environ,
 		loginPath: func(ctx context.Context) ([]string, error) { return loginpath.Entries(ctx, environ) },
 		mux:       p.mux, launcher: p.launcher, move: p.move, warn: stderr, spawn: spawnDetached, brew: runBrew, whoami: p.whoami, exec: execInPlace, terminal: stdioIsTerminal,
 		session: func() string { return client.Session(env) },

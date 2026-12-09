@@ -22,6 +22,28 @@ func TestAnAgentSessionTakesTheRulesOfItsAgent(t *testing.T) {
 	}
 }
 
+func TestTheRulesOfTheAgentFollowTheSessionRules(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	cfg := config.Config{SessionRules: map[string]config.SessionRule{
+		"worker": {Allow: []string{"Bash(git fetch *)"}, ExcludedCommands: []string{"git fetch *"}},
+	}}
+	p := claude.New(cfg, home, bin, []string{home})
+	spec := worker()
+	spec.Allow, spec.ExcludedCommands = []string{"Bash(gh pr view *)"}, []string{"gh *"}
+
+	command(t, p, spec)
+
+	s := readSettings(t, home, "worker-t1")
+	fetch := slices.Index(s.Permissions.Allow, "Bash(git fetch *)")
+	if view := slices.Index(s.Permissions.Allow, "Bash(gh pr view *)"); fetch < 0 || view != fetch+1 {
+		t.Errorf("allow = %v, want the agent's rule after the session rule", s.Permissions.Allow)
+	}
+	if want := []string{"sfy report *", "sfy inbox", "git fetch *", "gh *"}; !slices.Equal(s.Sandbox.ExcludedCommands, want) {
+		t.Errorf("excludedCommands = %v, want %v", s.Sandbox.ExcludedCommands, want)
+	}
+}
+
 func TestAReadOnlyAgentGetsNoEditTools(t *testing.T) {
 	p, home := setup(t, bin)
 	spec := worker()

@@ -66,6 +66,18 @@ func TestShowConfigNamesTheSourceOfEachKeyAndListsTheFactoryFiles(t *testing.T) 
 	}
 }
 
+func TestShowConfigNamesTheSourceOfAnAgentPermissionList(t *testing.T) {
+	env, _, home := configFactory(t)
+	factory := filepath.Join(home, "config.toml")
+	writeTestFile(t, factory, "[agents.worker.permissions]\nexcluded_commands = [\"gh *\"]\n")
+
+	got := showConfig(t, env)
+
+	if want := `agents.worker.permissions.excluded_commands = ["gh *"] # ` + factory + "\n"; !strings.Contains(got, want) {
+		t.Errorf("output lacks %q:\n%s", want, got)
+	}
+}
+
 func TestShowConfigListsTheSkillsAndNotTheSkillsFolderAsAFactoryFile(t *testing.T) {
 	env, _, home := configFactory(t)
 	writeTestFile(t, filepath.Join(home, "skills", "review", "SKILL.md"), "---\nname: review\n---\n")

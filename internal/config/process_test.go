@@ -74,14 +74,3 @@ func TestLoadRefusesAProcessThatDoesNotValidate(t *testing.T) {
 		t.Fatal("a run key on a claude agent loaded")
 	}
 }
-
-func TestSessionRulesTakeAnAgentsAllowList(t *testing.T) {
-	home, userHome := writeFactory(t, "[agents.worker.permissions]\nallow = [\"Bash(gh pr view *)\"]\n", "[session_rules.worker]\nallow = [\"Bash(git fetch *)\"]\n")
-	cfg, err := config.LoadFactory(home, userHome)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := cfg.SessionRules["worker"].Allow, []string{"Bash(git fetch *)", "Bash(gh pr view *)"}; !slices.Equal(got, want) {
-		t.Fatalf("worker allow = %v, want %v", got, want)
-	}
-}

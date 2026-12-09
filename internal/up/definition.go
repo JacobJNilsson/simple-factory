@@ -15,6 +15,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 )
 
@@ -36,9 +37,9 @@ type definition struct {
 	Prompts map[string]map[string]string `toml:"prompts"`
 }
 
-// buildDefinition returns the flat result of cfg and of the prompt files of layers.
-func buildDefinition(cfg config.Config, layers []string) (definition, error) {
-	settings, err := flatSettings(cfg)
+// buildDefinition returns the flat result of cfg, of the agent permission lists of p and of the prompt files of layers.
+func buildDefinition(cfg config.Config, p process.Process, layers []string) (definition, error) {
+	settings, err := flatSettings(cfg, p)
 	if err != nil {
 		return definition{}, err
 	}
@@ -117,14 +118,14 @@ func readDefinition(home string) (definition, bool, error) {
 	return d, true, nil
 }
 
-// definitionReport compares the flat result of cfg and layers with the one that the last start wrote.
+// definitionReport compares the flat result of cfg, p and layers with the one that the last start wrote.
 // It returns one sentence per change, the noChange line when nothing changed, and nothing on a first start.
-func definitionReport(home string, cfg config.Config, layers []string) ([]string, error) {
+func definitionReport(home string, cfg config.Config, p process.Process, layers []string) ([]string, error) {
 	old, found, err := readDefinition(home)
 	if err != nil || !found {
 		return nil, err
 	}
-	current, err := buildDefinition(cfg, layers)
+	current, err := buildDefinition(cfg, p, layers)
 	if err != nil {
 		return nil, err
 	}

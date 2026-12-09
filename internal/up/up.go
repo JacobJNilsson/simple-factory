@@ -19,6 +19,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/lead"
 	"github.com/JacobJNilsson/simple-factory/internal/loginpath"
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
+	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/harness"
@@ -66,6 +67,8 @@ type options struct {
 	// dir is the working folder, where the lead works. It is empty for the default factory, whose lead works in home.
 	dir    string
 	config config.Config
+	// proc is the task process, whose agent permission lists sfy restart compares.
+	proc process.Process
 	// bin is the absolute path of the sfy binary.
 	bin string
 	// environ is the environment of the host, as KEY=VALUE entries. The sfy process gets part of it.

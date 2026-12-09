@@ -31,7 +31,7 @@ func mayRestart(agent string) bool { return agent == "" || protocol.AgentName(ag
 // With o.headless set, the new process runs detached and restart starts no lead.
 func restart(o options) error {
 	// The report only informs, so a broken state file must not keep the factory from a restart.
-	changes, err := definitionReport(o.home, o.config, o.layers)
+	changes, err := definitionReport(o.home, o.config, o.proc, o.layers)
 	if err != nil {
 		_, _ = fmt.Fprintln(o.warn, "sfy: warning: no definition report: "+err.Error())
 	}

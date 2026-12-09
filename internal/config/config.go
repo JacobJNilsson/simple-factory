@@ -119,25 +119,6 @@ func sessionKinds(p process.Process) []string {
 	return kinds
 }
 
-// withAgentRules adds the allow and excluded_commands permissions of each claude agent to the session rules of its name.
-// The session rules and the agent's permissions then form one list, so a file with either keeps its meaning.
-func withAgentRules(rules map[string]SessionRule, p process.Process) map[string]SessionRule {
-	for _, name := range slices.Sorted(maps.Keys(p.Agents)) {
-		perm := p.Agents[name].Permissions
-		if len(perm.Allow) == 0 && len(perm.ExcludedCommands) == 0 {
-			continue
-		}
-		if rules == nil {
-			rules = map[string]SessionRule{}
-		}
-		r := rules[name]
-		r.Allow = append(slices.Clone(r.Allow), perm.Allow...)
-		r.ExcludedCommands = append(slices.Clone(r.ExcludedCommands), perm.ExcludedCommands...)
-		rules[name] = r
-	}
-	return rules
-}
-
 // validateSessionSettings refuses an unknown kind.
 // A key that sfy writes itself, such as permissions, is fine, because the provider merges it with sfy's own value.
 func validateSessionSettings(tables map[string]SessionValues, kinds []string) error {
@@ -376,7 +357,6 @@ func loadWithProcess(userTempDir func() (string, error), paths ...string) (Confi
 			return Config{}, none, &SessionSettingsError{Kind: kind}
 		}
 	}
-	c.SessionRules = withAgentRules(c.SessionRules, p)
 	for _, name := range slices.Sorted(maps.Keys(agentModels)) {
 		if !slices.Contains(kinds, name) {
 			return Config{}, none, &SettingError{Setting: "models." + name, Unknown: true}

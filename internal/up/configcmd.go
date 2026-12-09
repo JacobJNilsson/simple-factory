@@ -57,7 +57,7 @@ func ShowConfig(env func(string) string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(&out, "# %s\n", config.Header(home, env))
 	writeLayers(&out, home, layers, skipped, ignored)
 	out.WriteString("\n# Settings\n")
-	if err := writeSettings(&out, cfg, sources); err != nil {
+	if err := writeSettings(&out, cfg, proc, sources); err != nil {
 		return err
 	}
 	writeProcess(&out, proc, sources)
@@ -275,9 +275,9 @@ func passText(b process.Branch) string {
 	return strings.Join(parts, ", ")
 }
 
-// writeSettings writes each setting of cfg as a TOML line with a dotted key, followed by the file that set it last or default.
-func writeSettings(out *strings.Builder, cfg config.Config, sources map[string]string) error {
-	flat, err := flatSettings(cfg)
+// writeSettings writes each setting of flatSettings as a TOML line with a dotted key, followed by the file that set it last or default.
+func writeSettings(out *strings.Builder, cfg config.Config, p process.Process, sources map[string]string) error {
+	flat, err := flatSettings(cfg, p)
 	if err != nil {
 		return err
 	}
@@ -291,10 +291,40 @@ func writeSettings(out *strings.Builder, cfg config.Config, sources map[string]s
 	return nil
 }
 
-// flatSettings maps the dotted key of each setting of cfg to its inline TOML value, with each session_settings env value hidden.
-func flatSettings(cfg config.Config) (map[string]string, error) {
+// listedSettings holds what sfy config and definition.toml list as settings.
+type listedSettings struct {
+	config.Config
+	// Agents maps an agent name to the permission lists that the agent sets.
+	Agents map[string]listedAgent `toml:"agents"`
+}
+
+type listedAgent struct {
+	Permissions listedPermissions `toml:"permissions"`
+}
+
+type listedPermissions struct {
+	Allow            []string `toml:"allow,omitempty"`
+	ExcludedCommands []string `toml:"excluded_commands,omitempty"`
+}
+
+// listedAgents returns the permission lists of the agents of p, keyed by agent name.
+// It leaves out an agent with like and no permissions of its own, because that agent only copies another agent's lists.
+func listedAgents(p process.Process) map[string]listedAgent {
+	agents := map[string]listedAgent{}
+	for name, a := range p.Agents {
+		if a.Like != "" && !slices.Contains(a.Keys, "permissions") {
+			continue
+		}
+		agents[name] = listedAgent{listedPermissions{Allow: a.Permissions.Allow, ExcludedCommands: a.Permissions.ExcludedCommands}}
+	}
+	return agents
+}
+
+// flatSettings maps the dotted key of each setting of cfg and of each agent permission list of p to its inline TOML value.
+// It hides each session_settings env value.
+func flatSettings(cfg config.Config, p process.Process) (map[string]string, error) {
 	var text bytes.Buffer
-	if err := toml.NewEncoder(&text).Encode(cfg); err != nil {
+	if err := toml.NewEncoder(&text).Encode(listedSettings{cfg, listedAgents(p)}); err != nil {
 		return nil, err
 	}
 	var raw decodedTable

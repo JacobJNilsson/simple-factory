@@ -10,13 +10,14 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 )
 
 // recordDefinition writes definition.toml as a start of the sfy process with the rig's config and prompt files does.
 func recordDefinition(t *testing.T, r *rig) {
 	t.Helper()
-	d, err := buildDefinition(r.o.config, r.o.layers)
+	d, err := buildDefinition(r.o.config, r.o.proc, r.o.layers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,7 @@ func TestDefinitionReportNamesAPromptFileThatABaseGains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := buildDefinition(config.Config{}, layers)
+	d, err := buildDefinition(config.Config{}, process.Process{}, layers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,10 +99,44 @@ func TestDefinitionReportNamesAPromptFileThatABaseGains(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(base, "prompts", "worker.d", "a.md"), "one\n")
 
-	got, err := definitionReport(home, config.Config{}, layers)
+	got, err := definitionReport(home, config.Config{}, process.Process{}, layers)
 
 	if want := []string{"The worker prompt file worker.d/a.md was added."}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("report %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestDefinitionListsAgentPermissions(t *testing.T) {
+	// The agent push copies the worker's lists and sets none, and the agent fix sets its own.
+	p, err := process.Parse("claude", `
+[agents.worker.permissions]
+allow = ["Bash(gh pr view *)"]
+
+[agents.fix]
+like = "worker"
+permissions = { excluded_commands = ["gh *"] }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := buildDefinition(config.Config{}, p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]string{}
+	for key, value := range d.Settings {
+		if strings.HasPrefix(key, "agents.") {
+			got[key] = value
+		}
+	}
+	want := map[string]string{
+		"agents.worker.permissions.allow":          `["Bash(gh pr view *)"]`,
+		"agents.fix.permissions.excluded_commands": `["gh *"]`,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("agent settings %q, want %q", got, want)
 	}
 }
 
@@ -155,7 +190,7 @@ func TestTheStartOfTheSfyProcessWritesTheDefinition(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	userHome := t.TempDir()
-	writeTestFile(t, filepath.Join(home, "config.toml"), "max_workers = 3\n")
+	writeTestFile(t, filepath.Join(home, "config.toml"), "max_workers = 3\n[agents.worker.permissions]\nallow = [\"Bash(gh pr view *)\"]\n")
 	writeTestFile(t, filepath.Join(home, "prompts", "worker.d", "writing.md"), "Write short sentences.\n")
 	env := func(k string) string { return map[string]string{"HOME": userHome, "SFY_HOME": home}[k] }
 	ctx, cancel := context.WithCancel(context.Background())
@@ -174,15 +209,12 @@ func TestTheStartOfTheSfyProcessWritesTheDefinition(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v, want 0600", info.Mode().Perm())
 	}
-	cfg, err := config.LoadFactory(home, userHome)
+	// The options of sfy restart must give the same definition as the start did.
+	o, err := newOptions(nil, env, io.Discard, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	layers, err := config.Layers(home, userHome)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := definitionReport(home, cfg, layers)
+	got, err := definitionReport(home, o.config, o.proc, o.layers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +226,7 @@ func TestTheStartOfTheSfyProcessWritesTheDefinition(t *testing.T) {
 func TestWriteDefinitionHidesEnvValuesWithMode0600(t *testing.T) {
 	home := t.TempDir()
 	cfg := config.Config{SessionSettings: map[string]config.SessionValues{"worker": {"env": map[string]any{"TOKEN": "secret"}}}}
-	d, err := buildDefinition(cfg, []string{home})
+	d, err := buildDefinition(cfg, process.Process{}, []string{home})
 	if err != nil {
 		t.Fatal(err)
 	}
