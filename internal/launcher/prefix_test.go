@@ -12,8 +12,9 @@ import (
 // These tests pin which sessions start behind agent_prefix: workers and reviewers do, and the lead never does.
 
 // withPrefix returns a Launcher over m and p that puts the words of agent_prefix in front of each agent's command.
-func withPrefix(m *fakeMux, p *fakeProvider, words []string) Launcher {
-	o := testOptions(p, nil)
+func withPrefix(t *testing.T, m *fakeMux, p *fakeProvider, words []string) Launcher {
+	t.Helper()
+	o := testOptions(t, p, nil)
 	o.Prefix = agentprefix.New(words, "/home/u")
 	return WithAdapters(m, o)
 }
@@ -33,7 +34,7 @@ func TestWorkersAndReviewersStartBehindThePrefix(t *testing.T) {
 	} {
 		m, p := &fakeMux{endAfterStart: map[string]bool{}}, &fakeProvider{resumable: true}
 
-		if err := withPrefix(m, p, c.words).Start(c.spec); err != nil {
+		if err := withPrefix(t, m, p, c.words).Start(c.spec); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 
@@ -46,7 +47,7 @@ func TestWorkersAndReviewersStartBehindThePrefix(t *testing.T) {
 func TestTheLeadStartsWithoutThePrefix(t *testing.T) {
 	m, p := leadRig(t, provedRun)
 
-	if err := withPrefix(m, p, []string{"/usr/bin/env"}).Start(leadSpec); err != nil {
+	if err := withPrefix(t, m, p, []string{"/usr/bin/env"}).Start(leadSpec); err != nil {
 		t.Fatal(err)
 	}
 
@@ -58,7 +59,7 @@ func TestTheLeadStartsWithoutThePrefix(t *testing.T) {
 func TestAFailedPrefixProbeStartsNoSession(t *testing.T) {
 	m, p := &fakeMux{}, &fakeProvider{}
 
-	err := withPrefix(m, p, []string{"/nonexistent/prefix"}).Start(session.Spec{Name: "worker-t1", Kind: "worker", Dir: "/w"})
+	err := withPrefix(t, m, p, []string{"/nonexistent/prefix"}).Start(session.Spec{Name: "worker-t1", Kind: "worker", Dir: "/w"})
 
 	var bad *session.PreflightError
 	if !errors.As(err, &bad) || bad.Cause != session.CausePrefixFailed {

@@ -13,11 +13,16 @@ type Session struct {
 	Folder string
 }
 
+// Command is how the agent CLI of one session runs.
+type Command struct {
+	// Argv runs the agent CLI in the session's working folder. It holds one element for each word, unquoted. The mux package quotes them.
+	Argv []string
+}
+
 // Provider turns a session into the command that runs the agent CLI.
 type Provider interface {
-	// Command prepares the session's files and returns the argv to run in the session's working folder.
-	// The argv holds one element for each word, unquoted. The mux package quotes them.
-	Command(s Session) ([]string, error)
+	// Command prepares the session's files and returns the command of the agent CLI.
+	Command(s Session) (Command, error)
 	// Resumes reports whether Command would resume the recorded conversation of the session in spec.
 	Resumes(spec session.Spec) bool
 	// Ready reports whether the session of name proved that its latest start runs, for example with a marker from a start hook.

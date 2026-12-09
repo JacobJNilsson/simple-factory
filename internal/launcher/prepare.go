@@ -20,7 +20,8 @@ func (l launcher) prepare(p provider.Provider, spec session.Spec) ([]string, err
 	if spec.Branch != "" {
 		role = strings.ReplaceAll(role, "<branch>", spec.Branch)
 	}
-	return p.Command(provider.Session{Spec: spec, Role: role, Folder: filepath.Join(l.Home, "sessions", spec.Name)})
+	cmd, err := p.Command(provider.Session{Spec: spec, Role: role, Folder: filepath.Join(l.Home, "sessions", spec.Name)})
+	return cmd.Argv, err
 }
 
 // role returns the prompt of a session. A spec with a Role takes that prompt, and its RepoRole part for a task with a repo.
