@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/process"
@@ -29,6 +30,33 @@ func (v env) setProcess(t *testing.T, text string) {
 		t.Fatal(err)
 	}
 	v.e.SetProcess(p)
+}
+
+// likeAgentProcess starts a task with an agent that has like and permission lists of its own, in the worker's session.
+const likeAgentProcess = `
+[agents.worker.permissions]
+allow = ["Bash(gh pr view *)"]
+excluded_commands = ["gh *"]
+
+[agents.draft]
+like = "worker"
+permissions = { allow = ["Bash(draft *)"] }
+
+[lists.build]
+agents = ["draft", "check", "reviewer"]
+`
+
+func TestASessionCarriesThePermissionRulesOfItsOwnerAgent(t *testing.T) {
+	v := newEnv(t)
+	v.setProcess(t, likeAgentProcess)
+	v.queue(t, 1)
+
+	v.tick(t)
+
+	got := v.l.started[0]
+	if !slices.Equal(got.Allow, []string{"Bash(gh pr view *)"}) || !slices.Equal(got.ExcludedCommands, []string{"gh *"}) {
+		t.Fatalf("allow %v, excluded commands %v, want the worker's lists", got.Allow, got.ExcludedCommands)
+	}
 }
 
 func TestTaskNewRefusesAnUnknownList(t *testing.T) {
