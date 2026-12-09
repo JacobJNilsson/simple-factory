@@ -112,7 +112,7 @@ func (e *SessionSettingsError) Error() string {
 func sessionKinds(p process.Process) []string {
 	kinds := []string{"lead"}
 	for _, name := range slices.Sorted(maps.Keys(p.Agents)) {
-		if p.Agents[name].Harness == process.Claude {
+		if p.Agents[name].Role().RunsSession() {
 			kinds = append(kinds, name)
 		}
 	}

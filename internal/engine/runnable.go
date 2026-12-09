@@ -19,11 +19,11 @@ func Runnable(p process.Process) error {
 	}
 	for _, name := range slices.Sorted(maps.Keys(p.Agents)) {
 		a := p.Agents[name]
-		// The engine counts a slot by the task's state, and the state follows the harness.
-		if a.Slot != (a.Harness == process.Claude || a.Harness == process.Shell) {
+		// The engine counts a slot by the task's state, and the state follows the role.
+		if a.Slot != a.Role().HoldsSlot() {
 			refuse("agents."+name+".slot", "this sfy counts a worker slot for each claude and shell agent and for no lead or operator agent")
 		}
-		if a.Harness == process.Shell {
+		if a.Role() == process.RoleShell {
 			// sfy saves no position for a shell agent, so a task stays at the agent before it and feedback follows that agent.
 			if a.Feedback != process.FeedbackMessage {
 				refuse("agents."+name+".feedback", "feedback during a shell agent follows the feedback key of the agent before it")
@@ -36,7 +36,7 @@ func Runnable(p process.Process) error {
 		if err := feedbackRunnable(p, a); err != nil {
 			refuse("agents."+name+".feedback", err.Error())
 		}
-		if a.Harness == process.Claude && a.Like == "" {
+		if a.Role().RunsSession() && a.Like == "" {
 			errs = append(errs, sessionRunnable(p, a)...)
 		}
 	}
@@ -50,7 +50,7 @@ func startable(p process.Process, list string) error {
 	if err != nil {
 		return err
 	}
-	if a := p.Agents[first.Agent]; a.Harness != process.Claude || a.Ends != process.EndsDone {
+	if p.Agents[first.Agent].Role() != process.RoleWork {
 		return errors.New("a task starts in list " + list + ", whose first agent " + first.Agent + " is no claude agent that ends at done")
 	}
 	return nil
@@ -69,10 +69,10 @@ func feedbackRunnable(p process.Process, a process.Agent) error {
 // A session has one kind, and the kind decides its sfy commands and its permission rules.
 func sessionRunnable(p process.Process, owner process.Agent) []error {
 	var errs []error
-	verdict := owner.Ends == process.EndsVerdict
+	verdict := owner.Role() == process.RoleVerdict
 	for _, name := range slices.Sorted(maps.Keys(p.Agents)) {
 		a := p.Agents[name]
-		if a.Like == owner.Name && a.Harness == process.Claude && (a.Ends == process.EndsVerdict) != verdict {
+		if role := a.Role(); a.Like == owner.Name && role.RunsSession() && (role == process.RoleVerdict) != verdict {
 			errs = append(errs, &process.KeyError{Key: "agents." + name + ".like", Msg: "a session runs agents that end at a verdict or agents that do not, not both"})
 		}
 	}

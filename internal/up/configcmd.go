@@ -234,13 +234,13 @@ func writeProcess(out *strings.Builder, p process.Process, sources map[string]st
 	for _, name := range slices.Sorted(maps.Keys(p.Agents)) {
 		a := p.Agents[name]
 		line := fmt.Sprintf("# agent %s: harness %s, ends %s", name, a.Harness, a.Ends)
-		if a.Harness == process.Shell {
+		if a.Role() == process.RoleShell {
 			line += ", run " + strings.Join(a.Run, " && ")
 		}
 		if a.Like != "" {
 			line += ", like " + a.Like
 		}
-		if a.Harness == process.Shell && a.Permissions.Wide() {
+		if a.Role() == process.RoleShell && a.Permissions.Wide() {
 			line += ", wide"
 			if !a.Permissions.Sandbox {
 				line += ": no sandbox"

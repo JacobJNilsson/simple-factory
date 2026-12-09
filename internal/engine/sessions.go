@@ -172,7 +172,7 @@ func (s *sessions) nameOf(t task.Task, agent string) string {
 // kindOfOwner returns the kind of the session that the agent owner runs: reviewer when an agent in that session ends at a verdict.
 func (s *sessions) kindOfOwner(owner string) kind {
 	for _, a := range s.proc.Agents {
-		if a.Harness == process.Claude && s.proc.Owner(a.Name).Name == owner && a.Ends == process.EndsVerdict {
+		if a.Role() == process.RoleVerdict && s.proc.Owner(a.Name).Name == owner {
 			return reviewer
 		}
 	}
@@ -183,8 +183,8 @@ func (s *sessions) kindOfOwner(owner string) kind {
 // else the first such agent of the task's start list. verdict picks the agents that end at a verdict, and otherwise the agents that end at done or pushed.
 func (s *sessions) sessionAgent(t task.Task, verdict bool) string {
 	matches := func(name string) bool {
-		a := s.proc.Agents[name]
-		return a.Harness == process.Claude && (a.Ends == process.EndsVerdict) == verdict
+		role := s.proc.Agents[name].Role()
+		return role.RunsSession() && (role == process.RoleVerdict) == verdict
 	}
 	at := t.Position()
 	if agents, err := s.proc.Flatten(at.List); err == nil {
@@ -214,7 +214,7 @@ func (s *sessions) reviewerOf(t task.Task) string { return s.nameOf(t, s.session
 func (s *sessions) isStartAgent(t task.Task, owner string) bool {
 	agents, _ := s.proc.Flatten(s.startList(t))
 	for _, name := range agents {
-		if a := s.proc.Agents[name]; a.Harness == process.Claude && a.Ends == process.EndsDone {
+		if s.proc.Agents[name].Role() == process.RoleWork {
 			return s.proc.Owner(name).Name == owner
 		}
 	}
@@ -250,7 +250,7 @@ func (s *sessions) specFor(t task.Task, agent, prompt string) SessionSpec {
 // start starts the session of a claude agent for a task and resets what sfy knows of the session.
 // It changes no state when it fails, except that it forgets that the task's sessions ended and that the session was gone.
 func (s *sessions) start(t task.Task, agent, prompt string) error {
-	if a := s.proc.Agents[agent]; a.Harness != process.Claude {
+	if a := s.proc.Agents[agent]; !a.Role().RunsSession() {
 		return fmt.Errorf("cannot start a session for the %s agent %s", a.Harness, agent)
 	}
 	return s.launch(t, s.specFor(t, agent, prompt))
@@ -259,7 +259,7 @@ func (s *sessions) start(t task.Task, agent, prompt string) error {
 // resume continues the recorded conversation of the session of a claude agent for a task, with note as its first message.
 // It stops what remains of the session first, because the start template fails on a name that a terminal session still holds.
 func (s *sessions) resume(t task.Task, agent, note string) error {
-	if a := s.proc.Agents[agent]; a.Harness != process.Claude {
+	if a := s.proc.Agents[agent]; !a.Role().RunsSession() {
 		return fmt.Errorf("cannot resume a session for the %s agent %s", a.Harness, agent)
 	}
 	spec := s.specFor(t, agent, note)
@@ -404,8 +404,7 @@ func (e *Engine) waitsForVerdict(t task.Task) bool {
 	if _, running := e.checking[t.ID]; running {
 		return false
 	}
-	a := e.proc.Agents[t.Position().Agent]
-	return a.Harness == process.Claude && a.Ends == process.EndsVerdict
+	return e.proc.Agents[t.Position().Agent].Role() == process.RoleVerdict
 }
 
 // watchSession runs the alive check of a session, tells the lead what is new, and returns the answer of the check. The role is "worker" or "reviewer".

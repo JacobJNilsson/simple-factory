@@ -152,7 +152,7 @@ func loadDefinition(home, userHome string) (config.Config, process.Process, erro
 func agentPrompts(proc process.Process) []string {
 	var names []string
 	for _, a := range proc.Agents {
-		if a.Harness != process.Claude {
+		if !a.Role().RunsSession() {
 			continue
 		}
 		for _, name := range []string{a.Prompt, a.RepoPrompt} {
@@ -185,7 +185,7 @@ func checkHarnesses(cfg config.Config, proc process.Process, adapters map[string
 	}
 	for _, name := range slices.Sorted(maps.Keys(proc.Agents)) {
 		a := proc.Agents[name]
-		if a.Harness == process.Claude {
+		if a.Role().RunsSession() {
 			if _, ok := adapters[a.Harness]; !ok {
 				return fmt.Errorf("process: agents.%s names the harness %q, which has no adapter", name, a.Harness)
 			}
