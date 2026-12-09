@@ -388,7 +388,7 @@ func (e *Engine) waitedOn(t task.Task) string {
 	switch {
 	case t.State == task.Working, t.State == task.Feedback:
 		return e.workerOf(t)
-	case t.State == task.Review && t.Pushing:
+	case t.AwaitsPush():
 		return e.workerOf(t)
 	case e.waitsForVerdict(t):
 		return e.reviewerOf(t)
@@ -399,7 +399,7 @@ func (e *Engine) waitedOn(t task.Task) string {
 // waitsForVerdict reports whether a task in review waits for the verdict of a running reviewer session.
 // A task that waits for a push, runs a check, or sits at a shell agent has no such session.
 func (e *Engine) waitsForVerdict(t task.Task) bool {
-	if t.State != task.Review || t.Pushing {
+	if !t.AwaitsVerdict() {
 		return false
 	}
 	if _, running := e.checking[t.ID]; running {

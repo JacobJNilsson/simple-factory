@@ -53,7 +53,7 @@ func (e *Engine) queuedWait(t task.Task, all []task.Task) store.StatusWait {
 
 // reviewWait returns the wait of a task in review. A passed review waits for the push.
 func (e *Engine) reviewWait(t task.Task) store.StatusWait {
-	if t.Pushing {
+	if t.AwaitsPush() {
 		return store.StatusWait{Kind: "push"}
 	}
 	if _, shell := e.checking[t.ID]; shell {

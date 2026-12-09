@@ -85,7 +85,7 @@ func Agents(t task.Task) []string {
 	case task.Working, task.Feedback:
 		return []string{worker}
 	case task.Review:
-		if t.Pushing {
+		if t.AwaitsPush() {
 			return []string{worker}
 		}
 		return []string{worker, fmt.Sprintf("review-%s-%d", t.ID, t.Round)}

@@ -216,6 +216,33 @@ func TestActiveAndHoldsSlot(t *testing.T) {
 	}
 }
 
+// TestAwaitsPushAndAwaitsVerdict checks that only a task in review waits, and that the push flag picks which wait it is.
+// An escalated task keeps the flag and waits for neither.
+func TestAwaitsPushAndAwaitsVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		task          task.Task
+		push, verdict bool
+	}{
+		{name: "review", task: task.Task{State: task.Review}, push: false, verdict: true},
+		{name: "review with the push flag", task: task.Task{State: task.Review, Pushing: true}, push: true, verdict: false},
+		{name: "working", task: task.Task{State: task.Working}, push: false, verdict: false},
+		{name: "escalated with the push flag", task: task.Task{State: task.Escalated, Before: task.Review, Pushing: true}, push: false, verdict: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			push := tc.task.AwaitsPush()
+			if push != tc.push {
+				t.Errorf("AwaitsPush is %v, want %v", push, tc.push)
+			}
+
+			verdict := tc.task.AwaitsVerdict()
+			if verdict != tc.verdict {
+				t.Errorf("AwaitsVerdict is %v, want %v", verdict, tc.verdict)
+			}
+		})
+	}
+}
+
 func TestATaskThatWaitsForASlotHoldsNone(t *testing.T) {
 	tk := task.Task{State: task.Working, SlotWait: waited}
 
