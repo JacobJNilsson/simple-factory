@@ -624,7 +624,7 @@ func TestHomeFillsPlaceholderAndEnvForEveryTemplate(t *testing.T) {
 		return "printf '%s|%s' {home} \"$SFY_HOME\" > " + shellQuote(filepath.Join(dir, file))
 	}
 	m := RunnerFor(Templates{Start: probe("start"), Send: probe("send"), Alive: probe("alive"), Stop: probe("stop"),
-		Notify: probe("notify"), Show: probe("show"), ShowLead: probe("show_lead")}, home)
+		Notify: probe("notify"), Show: probe("show"), ShowLead: probe("show_lead")}, home, Names{})
 	calls := map[string]func() error{
 		"start": func() error { return m.Start("n", dir, []string{"true"}) }, "send": func() error { return m.Send("n", "x") },
 		"alive": func() error { _, err := m.Alive("n"); return err }, "stop": func() error { return m.Stop("n") },
@@ -653,6 +653,52 @@ func TestRunnerWithoutHomeKeepsTheCallerEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(out); string(got) != "/from/caller" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestNamesFillFactoryAgentAndKindQuoted(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out")
+	names := Names{Factory: "it's", Agent: func(session string) (string, string) { return "a-" + session, "k'" + session }}
+	m := RunnerFor(Templates{Start: "true", Send: "true", Alive: "true", Stop: "true",
+		Show: "printf '%s|%s|%s|%s' {factory} {agent} {kind} {name} > " + shellQuote(out)}, "", names)
+	if err := m.Show("x y"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(out); string(got) != "it's|a-x y|k'x y|x y" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestNamesStayEmptyWithoutAgentOrName(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out")
+	tmpl := "printf '[%s|%s|%s]' {factory} {agent} {kind} > " + shellQuote(out)
+	m := RunnerFor(Templates{Start: "true", Send: "true", Alive: "true", Stop: "true", Show: tmpl, Whoami: "printf x; " + tmpl},
+		"", Names{Factory: "f", Agent: func(string) (string, string) { return "a", "k" }})
+	who, _ := m.(Whoamier)
+	if _, err := who.Whoami(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(out); string(got) != "[f||]" {
+		t.Fatalf("whoami: got %q", got)
+	}
+	m = RunnerFor(Templates{Start: "true", Send: "true", Alive: "true", Stop: "true", Show: tmpl}, "", Names{Factory: "f"})
+	if err := m.Show("n"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(out); string(got) != "[f||]" {
+		t.Fatalf("nil Agent: got %q", got)
+	}
+}
+
+func TestTemplateWithoutNewValuesRunsAsBefore(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out")
+	m := RunnerFor(Templates{Start: "true", Send: "true", Alive: "true", Stop: "true",
+		Show: "printf '%s' {name} '{agent}x' > " + shellQuote(out)}, "", Names{})
+	if err := m.Show("n"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(out); string(got) != "nx" {
 		t.Fatalf("got %q", got)
 	}
 }

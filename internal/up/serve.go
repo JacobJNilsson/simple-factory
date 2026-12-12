@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -81,6 +82,35 @@ func execInPlace(dir string, argv []string) error {
 	return syscall.Exec(argv[0], argv, os.Environ())
 }
 
+// templateNames builds the {factory}, {agent} and {kind} values for the session names that templates receive.
+// A name that is neither sfy's own nor a task session is the lead's recorded address, so it reads as the lead.
+func templateNames(prefix string, p process.Process) mux.Names {
+	factory := strings.TrimSuffix(prefix, "-")
+	if factory == "" {
+		factory = "default"
+	}
+	agent := func(session string) (string, string) {
+		name, ok := strings.CutPrefix(session, prefix)
+		if !ok {
+			return leadSession, leadSession
+		}
+		switch {
+		case protocol.AgentName(name) == leadSession:
+			return name, leadSession
+		case name == serveSession:
+			return name, "process"
+		}
+		if s, ok := p.ParseSession(name); ok {
+			if s.Reviewer {
+				return name, "reviewer"
+			}
+			return name, "worker"
+		}
+		return leadSession, leadSession
+	}
+	return mux.Names{Factory: factory, Agent: agent}
+}
+
 func newParts(env func(string) string) (parts, error) {
 	home := config.Home(env)
 	cfg, proc, err := loadDefinition(home, env("HOME"))
@@ -91,12 +121,12 @@ func newParts(env func(string) string) (parts, error) {
 	if err != nil {
 		return parts{}, err
 	}
-	m, err := launcher.Mux(cfg, home)
+	prefix := config.Prefix(home, env)
+	m, err := launcher.Mux(cfg, home, templateNames(prefix, proc))
 	if err != nil {
 		return parts{}, err
 	}
 	// Registered sits inside Prefixed, so a recorded address stays as the terminal tool printed it.
-	prefix := config.Prefix(home, env)
 	// The move asks the plain set, because the old terminal name has the prefix and no recorded address.
 	move := func() error { return moveToLead(home, prefix, m.Alive) }
 	m = mux.Prefixed(mux.Registered(m, prefix+leadSession, leadAddressPath(home), leadGone(home), registration.Path(home), registration.PidPath(home)), prefix)
