@@ -13,6 +13,12 @@ type Caller struct {
 	Factory string
 }
 
+// Features returns the names of the features of this binary, in a fixed order.
+// A name keeps its meaning and is never reused, so an outside program tests for a name and never compares releases.
+func Features() []string {
+	return []string{"bases", "factory-folder-exact", "lead-start-proof"}
+}
+
 // RelayCommand is the request that one factory's sfy process sends to another, to pass on a message of its lead.
 const RelayCommand = "relay"
 

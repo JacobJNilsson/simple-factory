@@ -70,7 +70,7 @@ func TestUsageListsEveryFormFlag(t *testing.T) {
 }
 
 // cliOnly holds the names in the usage that name no socket command. The empty name is bare sfy.
-var cliOnly = []string{"", "up", "register", "hooks", "config", "label", "factories", "help", "lead status", "restart", "hook"}
+var cliOnly = []string{"", "up", "register", "hooks", "config", "label", "factories", "features", "help", "lead status", "restart", "hook"}
 
 func knownName(name string) bool {
 	_, socket := protocol.Lookup(name)
