@@ -283,7 +283,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer) error {
 	// It runs in the background, because the trial run of bwrap may be slow.
 	go func() {
 		for _, h := range sessionHarnesses(p.proc) {
-			if err := p.launcher.Preflight(h, "worker"); err != nil {
+			if err := engine.Safely(func() error { return p.launcher.Preflight(h, "worker") }); err != nil {
 				_, _ = fmt.Fprintf(log, "%s warning: %v\n", time.Now().Format(time.RFC3339), err)
 			}
 		}

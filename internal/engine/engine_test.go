@@ -29,6 +29,8 @@ type fakeLauncher struct {
 	// aliveErrOf fails the alive check of one session, before aliveErr applies.
 	aliveErrOf map[string]error
 	startErr   error
+	// startPanic makes the next Start panic.
+	startPanic bool
 	// onStart runs after each start that worked.
 	onStart func(session.Spec)
 	stopErr error
@@ -81,6 +83,10 @@ func (f *fakeChannel) Deliver(name, text, _ string) (bool, error) {
 }
 
 func (f *fakeLauncher) Start(s session.Spec) error {
+	if f.startPanic {
+		f.startPanic = false
+		panic("no pane library")
+	}
 	if f.startErr != nil {
 		return f.startErr
 	}

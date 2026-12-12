@@ -168,6 +168,27 @@ func TestANewMessageWakesTheLeadAfterAFailedStart(t *testing.T) {
 	}
 }
 
+func TestAPanicInTheLeadStartIsLoggedAndTheNextMessageStartsTheLeadAgain(t *testing.T) {
+	v := goneLead(t, true, true)
+	var log bytes.Buffer
+	v.e.SetLog(&log)
+	v.l.startPanic = true
+	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
+	v.tick(t)
+
+	v.startLead()
+
+	if !strings.Contains(log.String(), "panic: no pane library") {
+		t.Errorf("log %q does not name the panic", log.String())
+	}
+	mustOK(t, v.run("", "", "send", "", "lead", "again"))
+	v.tick(t)
+	v.startLead()
+	if !reflect.DeepEqual(v.l.started, []session.Spec{leadWake}) {
+		t.Fatalf("started %+v", v.l.started)
+	}
+}
+
 func TestAFailedNotifyAfterALeadWakeOnlyWritesTheLog(t *testing.T) {
 	v := goneLead(t, true, true)
 	v.l.notifyErr = errors.New("no notify")
