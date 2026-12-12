@@ -42,7 +42,9 @@ const usage = `usage:
                        list the running sessions that hold a token in the environment
   sfy label [<text>]   show the factory as <text> in sfy status and sfy factories, with no text remove the label
                        (operator and lead). A label is for display only and never addresses a factory.
-  sfy factories        list each factory's name, label and working folder (operator and lead)
+  sfy factories [--json]
+                       list each factory's name, label and working folder (operator and lead).
+                       --json lists every factory on the machine with its folder, prefixes and home
   sfy features [--json]
                        list the features of this binary, one name per line, for outside programs.
                        --json adds the release and features of the running sfy process

@@ -57,6 +57,7 @@ var handFlags = []handFlag{
 	{command: "restart", flag: "--update"},
 	{command: "restart", flag: "--headless"},
 	{command: "lead status", flag: "--ready"},
+	{command: "factories", flag: "--json"},
 	{command: "factory-folder", flag: "--create", unlisted: true},
 	{command: "factory-folder", flag: "--check", unlisted: true},
 	{command: "factory-folder", flag: "--exact", unlisted: true},
@@ -114,7 +115,7 @@ func (a app) run(args []string) int {
 		return a.runLeadStatus(args[2:])
 	}
 	switch args[0] {
-	case "--version", "help", "--help", "serve", "factories":
+	case "--version", "help", "--help", "serve":
 		if len(args) > 1 {
 			return cli.Misuse(a.stderr, fmt.Sprintf("%s takes no arguments", args[0]))
 		}
@@ -150,6 +151,13 @@ func (a app) run(args []string) int {
 	case "config":
 		return a.runConfig(args[1:])
 	case "factories":
+		set, ok := flagSet(args[1:], "--json")
+		if !ok {
+			return cli.Misuse(a.stderr, "usage: sfy factories [--json]")
+		}
+		if set["--json"] {
+			return a.report(up.FactoriesJSON(a.getenv, a.stdout))
+		}
 		return a.report(up.Factories(a.getenv, a.stdout))
 	case "label":
 		err := up.Label(a.getenv, a.stdout, strings.Join(args[1:], " "))

@@ -144,6 +144,8 @@ A wrapper command can ask for the factory folder with `sfy factory-folder`, or w
 
 A program that must know whether a folder already has a factory runs `sfy factory-folder --check`. It prints the factory folder and exits 0 when a factory exists, also from a sub-folder of the working folder. It prints nothing and exits 4 when the folder has no factory with the name prefix. The default factory `~/.sfy` counts as none. Any other failure exits 1 with the error on stderr.
 
+An outside program lists the factories of the machine with `sfy factories --json`. The document holds the default factory, each real folder in `~/.sfy/factories` and the factory of `SFY_HOME`. Each entry has the factory's `name`, `home`, `folder`, `label`, `name_prefix` and `session_prefix`.
+
 To give a sub-folder of a working folder its own factory, run `sfy factory-folder --create --exact` in the sub-folder. It ignores the factories of the folders above, so it creates a factory for the sub-folder even when the parent's factory has the same name prefix. On stdout it prints the factory folder and nothing else. A later run returns the same factory. After that, a command in the sub-folder finds the new factory, and a command in the parent folder still finds the parent's factory. `sfy factory-folder --check --exact` exits 0 only when a factory is registered for exactly the current folder, and 4 otherwise.
 
 ## Keep files for the lead alone

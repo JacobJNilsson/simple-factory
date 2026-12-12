@@ -106,7 +106,7 @@ func TestDispatch(t *testing.T) {
 		{"worker sfy factory-folder is refused", []string{"factory-folder"}, "worker-t1", 1, noStart, "", "may not run"},
 		{"reviewer sfy factory-folder --create is refused", []string{"factory-folder", "--create"}, "review-t1-1", 1, noStart, "", "may not run"},
 		{"label refuses a control character", []string{"label", "a\tb"}, "", 2, noStart, "", "label"},
-		{"factories takes no arguments", []string{"factories", "x"}, "", 2, noStart, "", "usage:"},
+		{"factories takes only --json", []string{"factories", "x"}, "", 2, noStart, "", "usage: sfy factories [--json]"},
 		{"factory-folder takes only --create", []string{"factory-folder", "x"}, "", 1, noStart, "", "usage: sfy factory-folder"},
 		{"factory-folder --exact needs --create or --check", []string{"factory-folder", "--exact"}, "", 1, noStart, "", "usage: sfy factory-folder"},
 		{"config takes only --env-tokens", []string{"config", "--other"}, "", 2, noStart, "", "usage: sfy config [--env-tokens]"},

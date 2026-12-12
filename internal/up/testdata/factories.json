@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "factories": [
+    {
+      "name": "default",
+      "home": "<home>/.sfy",
+      "folder": "",
+      "label": "",
+      "name_prefix": "",
+      "session_prefix": ""
+    },
+    {
+      "name": "bare",
+      "home": "<home>/.sfy/factories/bare",
+      "folder": "",
+      "label": "",
+      "name_prefix": "",
+      "session_prefix": "bare-"
+    },
+    {
+      "name": "web",
+      "home": "<home>/.sfy/factories/web",
+      "folder": "/work/web",
+      "label": "Customer work",
+      "name_prefix": "acme-",
+      "session_prefix": "web-"
+    },
+    {
+      "name": "other",
+      "home": "<elsewhere>",
+      "folder": "",
+      "label": "",
+      "name_prefix": "",
+      "session_prefix": "other-"
+    }
+  ]
+}
