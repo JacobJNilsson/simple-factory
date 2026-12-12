@@ -114,7 +114,7 @@ func (a app) run(args []string) int {
 		return a.runLeadStatus(args[2:])
 	}
 	switch args[0] {
-	case "--version", "help", "--help", "serve", "factories", "features":
+	case "--version", "help", "--help", "serve", "factories":
 		if len(args) > 1 {
 			return cli.Misuse(a.stderr, fmt.Sprintf("%s takes no arguments", args[0]))
 		}
@@ -127,6 +127,13 @@ func (a app) run(args []string) int {
 		cli.PrintUsage(a.stdout)
 		return 0
 	case "features":
+		set, ok := flagSet(args[1:], "--json")
+		if !ok {
+			return cli.Misuse(a.stderr, "usage: sfy features [--json]")
+		}
+		if set["--json"] {
+			return a.report(up.Features(a.getenv, a.stdout, version))
+		}
 		for _, name := range protocol.Features() {
 			_, _ = fmt.Fprintln(a.stdout, name)
 		}
@@ -139,7 +146,7 @@ func (a app) run(args []string) int {
 			<-ctx.Done()
 			stop()
 		}()
-		return a.report(up.Serve(ctx, a.getenv, a.stderr))
+		return a.report(up.Serve(ctx, a.getenv, a.stderr, version))
 	case "config":
 		return a.runConfig(args[1:])
 	case "factories":

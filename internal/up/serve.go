@@ -261,7 +261,7 @@ func (l logAppender) Write(p []byte) (int, error) {
 
 // Serve runs the sfy process until ctx ends. It logs to stderr and to sfy.log in the factory folder.
 // A fatal error also goes to sfy.log, because the multiplexer pane may close before anyone reads stderr.
-func Serve(ctx context.Context, env func(string) string, stderr io.Writer) error {
+func Serve(ctx context.Context, env func(string) string, stderr io.Writer, release string) error {
 	home := config.Home(env)
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return err
@@ -277,14 +277,14 @@ func Serve(ctx context.Context, env func(string) string, stderr io.Writer) error
 	if env(headlessEnv) != "" {
 		log = logFile
 	}
-	err = serve(ctx, env, log)
+	err = serve(ctx, env, log, release)
 	if err != nil {
 		_, _ = fmt.Fprintf(logFile, "%s fatal: %v\n", time.Now().Format(time.RFC3339), err)
 	}
 	return err
 }
 
-func serve(ctx context.Context, env func(string) string, log io.Writer) error {
+func serve(ctx context.Context, env func(string) string, log io.Writer, release string) error {
 	// sfy checks its own folders before it starts anything, so a link stops sfy before any session or check runs.
 	lock, err := lockFolders(config.Home(env))
 	if err != nil {
@@ -341,7 +341,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer) error {
 	if err := eng.RenewPushNotes(); err != nil {
 		_, _ = fmt.Fprintf(log, "%s push notes: %v\n", time.Now().Format(time.RFC3339), err)
 	}
-	return server.Serve(ctx, lock, socket(p.home), eng, tickEvery, log)
+	return server.Serve(ctx, lock, socket(p.home), eng, tickEvery, log, release)
 }
 
 // startDrops creates the folders that senders write, removes old records, and takes the drops that arrived while sfy was down.

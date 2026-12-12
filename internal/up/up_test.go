@@ -253,7 +253,7 @@ func TestSecondUpStartsNothing(t *testing.T) {
 		t.Errorf("shown %v, want the lead once", r.m.shownLead)
 	}
 	if len(r.calls) != 0 {
-		t.Errorf("requests %q, want no note while the sfy process runs", r.calls)
+		t.Errorf("requests %+v, want no note while the sfy process runs", r.calls)
 	}
 }
 
@@ -287,7 +287,7 @@ func TestUpWithServeStartedAndLeadRunningNotesTheLead(t *testing.T) {
 				t.Errorf("up started a lead: %v %v", r.l.specs, r.l.commands)
 			}
 			if want := []protocol.Request{noteRequest("sfy restarted.")}; !reflect.DeepEqual(r.calls, want) {
-				t.Errorf("requests %q, want %q", r.calls, want)
+				t.Errorf("requests %+v, want %+v", r.calls, want)
 			}
 			if r.out.String() != tc.want {
 				t.Errorf("output %q, want %q", r.out.String(), tc.want)
@@ -305,7 +305,7 @@ func TestUpWithServeStartedAndLeadGoneStartsTheLeadWithoutANote(t *testing.T) {
 	}
 
 	if len(r.l.specs) != 1 || len(r.calls) != 0 {
-		t.Errorf("lead starts %v, requests %q, want one start and no note", r.l.specs, r.calls)
+		t.Errorf("lead starts %v, requests %+v, want one start and no note", r.l.specs, r.calls)
 	}
 	if want := "Started the sfy process and the lead (resumed conversation).\n"; r.out.String() != want {
 		t.Errorf("output %q, want %q", r.out.String(), want)

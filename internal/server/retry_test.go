@@ -53,7 +53,7 @@ func TestFatalAcceptErrorEndsServe(t *testing.T) {
 	t.Cleanup(func() { _ = held.Close() })
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(context.Background(), held, socket, eng, time.Hour, io.Discard, defaultMaxLine, wrap)
+		done <- serve(context.Background(), held, socket, eng, time.Hour, io.Discard, "", defaultMaxLine, wrap)
 	}()
 	select {
 	case err = <-done:

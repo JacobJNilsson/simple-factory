@@ -193,7 +193,9 @@ func liveServerWith(t *testing.T, l engine.Launcher, ws engine.Workspaces) func(
 	if err != nil {
 		t.Fatal(err)
 	}
-	go func() { done <- server.Serve(ctx, lock, filepath.Join(home, "sfy.sock"), eng, time.Hour, io.Discard) }()
+	go func() {
+		done <- server.Serve(ctx, lock, filepath.Join(home, "sfy.sock"), eng, time.Hour, io.Discard, "")
+	}()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {

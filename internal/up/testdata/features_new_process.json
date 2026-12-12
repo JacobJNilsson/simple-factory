@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "binary": {
+    "release": "0.23.0",
+    "features": [
+      "bases",
+      "factory-folder-exact",
+      "lead-start-proof",
+      "template-agent"
+    ]
+  },
+  "process": {
+    "release": "0.22.1",
+    "features": [
+      "bases"
+    ]
+  }
+}

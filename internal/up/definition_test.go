@@ -40,7 +40,7 @@ func TestRestartReportsAChangedKeyAndTellsTheLead(t *testing.T) {
 		t.Errorf("output %q, want it to start with %q", r.out.String(), line)
 	}
 	if want := []protocol.Request{noteRequest("sfy restarted. " + line)}; !reflect.DeepEqual(r.calls, want) {
-		t.Errorf("requests %q, want %q", r.calls, want)
+		t.Errorf("requests %+v, want %+v", r.calls, want)
 	}
 }
 
@@ -153,7 +153,7 @@ func TestRestartSaysSoInOneLineWhenNothingChanged(t *testing.T) {
 		t.Errorf("output %q, want %q", r.out.String(), want)
 	}
 	if want := []protocol.Request{noteRequest("sfy restarted. " + noChange)}; !reflect.DeepEqual(r.calls, want) {
-		t.Errorf("requests %q, want %q", r.calls, want)
+		t.Errorf("requests %+v, want %+v", r.calls, want)
 	}
 }
 
@@ -195,7 +195,7 @@ func TestTheStartOfTheSfyProcessWritesTheDefinition(t *testing.T) {
 	env := func(k string) string { return map[string]string{"HOME": userHome, "SFY_HOME": home}[k] }
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, env, io.Discard) }()
+	go func() { done <- Serve(ctx, env, io.Discard, "") }()
 	waitAnswering(t, socket(home))
 	cancel()
 	if err := <-done; err != nil {
