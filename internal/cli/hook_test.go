@@ -67,6 +67,17 @@ func TestRunWrapsAHookAnswerForClaude(t *testing.T) {
 	}
 }
 
+func TestRunRefusesATextAnswerToAJSONRequest(t *testing.T) {
+	env, _ := answerOnSocket(t, "t1\tqueued\tTitle")
+	var out, errb bytes.Buffer
+
+	code := Run([]string{"task", "list", "--json"}, env, strings.NewReader(""), &out, &errb)
+
+	if code != exitFailed || out.Len() != 0 || !strings.Contains(errb.String(), "Run sfy restart.") {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out.String(), errb.String())
+	}
+}
+
 func TestRunPrintsAnAnswerOfAnotherCommandAsIs(t *testing.T) {
 	env, commands := answerOnSocket(t, "plain")
 	var out, errb bytes.Buffer

@@ -21,6 +21,8 @@ type Form struct {
 	File bool
 	// Flags lists the flags that may follow the fixed arguments.
 	Flags []string
+	// JSON is true when the command takes --json among its flags. The flag becomes Request.JSON and stays out of Args.
+	JSON bool
 	// Option is a flag that takes one value and may come before the fixed arguments. It is empty for a command with no such flag.
 	Option string
 	// Text is true when the rest of the line is free text.
@@ -45,7 +47,7 @@ var agents = []Kind{KindLead, KindWorker, KindReviewer}
 // Commands lists every socket command.
 var Commands = []Command{
 	{"task new", &Form{Words: 2, IDs: 1, File: true, Option: "--factory"}, []Kind{KindOperator, KindLead}},
-	{"task list", &Form{Words: 2, Flags: []string{"--archived"}}, anyone},
+	{"task list", &Form{Words: 2, Flags: []string{"--archived"}, JSON: true}, anyone},
 	{"task show", &Form{Words: 2, IDs: 1}, anyone},
 	{"task edit", &Form{Words: 2, IDs: 2, File: true}, []Kind{KindLead}},
 	{"task queue", &Form{Words: 2, IDs: 1}, []Kind{KindLead}},

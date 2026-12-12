@@ -346,6 +346,7 @@ func (e *Engine) handleLocked(req protocol.Request) (protocol.Answer, *outgoing)
 // handle runs one command under the lock and logs its answer. It returns an outgoing message instead of an answer for a send to another factory.
 func (e *Engine) handle(req protocol.Request) (protocol.Answer, *outgoing) {
 	ans, out := e.dispatch(req)
+	ans.JSON = ans.OK && req.JSON
 	if out == nil {
 		e.logAnswer(req, ans)
 	}

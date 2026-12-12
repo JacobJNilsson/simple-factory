@@ -50,7 +50,7 @@ const usage = `usage:
                        --json adds the release and features of the running sfy process
   sfy help
   sfy task new [--factory <factory>] <file|->
-  sfy task list [--archived]
+  sfy task list [--archived] [--json]
   sfy task show <id>
   sfy task edit <id> <file>
   sfy task queue <id>
@@ -164,6 +164,10 @@ func parse(args []string, env func(string) string, stdin io.Reader) (protocol.Re
 		return req, &usageError{"unknown or incomplete command"}
 	}
 	rest := args[f.Words:]
+	if f.JSON && slices.Contains(rest, "--json") {
+		req.JSON = true
+		rest = slices.DeleteFunc(slices.Clone(rest), func(word string) bool { return word == "--json" })
+	}
 	need := f.IDs
 	if f.Verdict {
 		return parseVerdict(req, name, rest, stdin)
@@ -334,12 +338,16 @@ func sendTo(home string, req protocol.Request, env func(string) string, stdout, 
 		_, _ = fmt.Fprintln(stderr, strings.TrimRight(ans.Error, "\n"))
 		return exitFailed
 	}
+	if req.JSON && !ans.JSON {
+		_, _ = fmt.Fprintln(stderr, "sfy: the running sfy process is older than this sfy and cannot answer --json. Run sfy restart.")
+		return exitFailed
+	}
 	text := strings.TrimRight(ans.Text, "\n")
 	if reply != nil {
 		text = reply(text)
 	}
 	// The operator may run several factories, so these two commands say which one answered.
-	if req.Command == "status" || req.Command == "task list" {
+	if !req.JSON && (req.Command == "status" || req.Command == "task list") {
 		_, _ = fmt.Fprintf(stdout, "%s\n\n", config.Header(home, env))
 	}
 	if text != "" {
