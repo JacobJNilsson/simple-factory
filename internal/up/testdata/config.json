@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "factory": {
+    "name": "acme",
+    "home": "<home>/.sfy/factories/acme",
+    "folder": "/work/acme",
+    "label": "",
+    "name_prefix": "",
+    "session_prefix": "acme-"
+  },
+  "settings": {
+    "allow": {
+      "value": [
+        "git",
+        "make",
+        "go",
+        "gofmt"
+      ],
+      "source": "default"
+    },
+    "allow_write": {
+      "value": [
+        "~/.cache",
+        "~/go/pkg/mod"
+      ],
+      "source": "default"
+    },
+    "archive_after": {
+      "value": "24h0m0s",
+      "source": "default"
+    },
+    "check_timeout": {
+      "value": "20m0s",
+      "source": "default"
+    },
+    "deny_read": {
+      "value": [
+        "~/.ssh",
+        "~/.aws",
+        "~/.gnupg",
+        "~/.netrc",
+        "~/.docker",
+        "~/.kube",
+        "~/.claude.json"
+      ],
+      "source": "default"
+    },
+    "headless": {
+      "value": false,
+      "source": "default"
+    },
+    "lead_start_timeout": {
+      "value": "1m30s",
+      "source": "default"
+    },
+    "max_workers": {
+      "value": 3,
+      "source": "<home>/.sfy/config.toml"
+    },
+    "max_workers_machine": {
+      "value": 6,
+      "source": "default"
+    },
+    "models.lead": {
+      "value": "opus",
+      "source": "default"
+    },
+    "models.reviewer": {
+      "value": "sonnet",
+      "source": "default"
+    },
+    "models.worker": {
+      "value": "sonnet",
+      "source": "default"
+    },
+    "multiplexer": {
+      "value": "tmux",
+      "source": "<home>/.sfy/factories/acme/config.toml"
+    },
+    "no_merge": {
+      "value": false,
+      "source": "default"
+    },
+    "note_fallback_after": {
+      "value": "5m0s",
+      "source": "default"
+    },
+    "notes_max_lines": {
+      "value": 90,
+      "source": "default"
+    },
+    "provider": {
+      "value": "claude",
+      "source": "default"
+    },
+    "queue_wait_note": {
+      "value": "10m0s",
+      "source": "default"
+    },
+    "resend_minutes": {
+      "value": 5,
+      "source": "default"
+    },
+    "review_rounds": {
+      "value": 4,
+      "source": "<home>/.sfy/factories/acme/config.toml"
+    },
+    "session_settings.worker.env.TOKEN": {
+      "value": "<set>",
+      "source": "<home>/.sfy/factories/acme/config.toml"
+    },
+    "wake.lead": {
+      "value": false,
+      "source": "default"
+    },
+    "wake.max_per_hour": {
+      "value": 3,
+      "source": "default"
+    },
+    "wake.reviewer": {
+      "value": true,
+      "source": "default"
+    },
+    "wake.worker": {
+      "value": true,
+      "source": "default"
+    }
+  }
+}
