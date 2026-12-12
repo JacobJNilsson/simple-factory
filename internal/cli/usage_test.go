@@ -24,7 +24,7 @@ func TestUsageNamesEveryFlag(t *testing.T) {
 		"sfy task list [--archived]",
 		"sfy task archive <id>|--done",
 		"sfy label [<text>]",
-		"sfy factories",
+		"sfy factories [--json]",
 	} {
 		if !strings.Contains(text, line) {
 			t.Errorf("the usage lacks %q", line)
