@@ -117,7 +117,7 @@ func (e *Engine) enter(t task.Task, at process.Position, h handoff) (string, err
 
 // endRound ends the session of a reviewer that passed. A worker's session stays, because a later agent may run in it.
 func (e *Engine) endRound(t task.Task, from string) error {
-	if id, ok := e.sess.parse(from); ok && id.task == t.ID && id.kind == reviewer {
+	if id, ok := e.sess.proc.ParseSession(from); ok && id.Task == t.ID && id.Reviewer {
 		return e.sess.end(from)
 	}
 	return nil

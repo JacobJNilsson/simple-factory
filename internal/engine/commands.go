@@ -653,8 +653,8 @@ func (e *Engine) refuseGone(agent string) error {
 	if !e.sess.isGone(agent) {
 		return nil
 	}
-	session, _ := e.sess.parse(agent)
-	id := session.task
+	session, _ := e.sess.proc.ParseSession(agent)
+	id := session.Task
 	return fmt.Errorf("the session of %s is gone, so nobody would read the message. Run sfy task feedback %s <text> to start a new worker, or sfy task cancel %s", agent, id, id)
 }
 
@@ -663,15 +663,15 @@ func (e *Engine) live(agent string) error {
 	if agent == "lead" {
 		return nil
 	}
-	session, ok := e.sess.parse(agent)
+	session, ok := e.sess.proc.ParseSession(agent)
 	if !ok {
 		return fmt.Errorf("%q is not an agent that runs", agent)
 	}
-	t, err := e.st.Task(session.task)
+	t, err := e.st.Task(session.Task)
 	if err != nil {
 		return fmt.Errorf("%q is not an agent that runs", agent)
 	}
-	if session.kind == worker {
+	if !session.Reviewer {
 		if err := t.Allows(task.ActRuns); err != nil {
 			return fmt.Errorf("%s does not run: %w", agent, err)
 		}
@@ -1139,8 +1139,8 @@ func (e *Engine) waitsForReview(name string, k kind) (bool, error) {
 	if k != worker {
 		return false, nil
 	}
-	session, _ := e.sess.parse(name)
-	t, err := e.st.Task(session.task)
+	session, _ := e.sess.proc.ParseSession(name)
+	t, err := e.st.Task(session.Task)
 	if err != nil {
 		return false, err
 	}

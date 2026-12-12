@@ -81,11 +81,11 @@ func (e *Engine) canWake(name string) (bool, error) {
 // admitGone reports whether a session may wake under the slot caps. The gone waited-on session of a task needs a free slot, as a resume does.
 // Without one, the task saves a slot wait, and the message stays unread until the tick grants the slot. Every other session may wake.
 func (e *Engine) admitGone(name string) (bool, error) {
-	id, ok := e.sess.parse(name)
+	id, ok := e.sess.proc.ParseSession(name)
 	if !ok {
 		return true, nil
 	}
-	t, err := e.st.Task(id.task)
+	t, err := e.st.Task(id.Task)
 	if err != nil || t.Gone != name {
 		return err == nil, err
 	}
@@ -105,11 +105,11 @@ func (e *Engine) taskNeeds(name string) bool {
 // needsReviewer reports whether a session is no reviewer, or the reviewer that its task waits for.
 // A reviewer that gave its verdict is still the reviewer of the round, but no task needs it any more.
 func (e *Engine) needsReviewer(name string) bool {
-	id, ok := e.sess.parse(name)
-	if !ok || id.kind != reviewer {
+	id, ok := e.sess.proc.ParseSession(name)
+	if !ok || !id.Reviewer {
 		return true
 	}
-	t, err := e.st.Task(id.task)
+	t, err := e.st.Task(id.Task)
 	return err == nil && e.waitsForVerdict(t)
 }
 
@@ -140,16 +140,16 @@ func (e *Engine) wakeOne(name string) (bool, error) {
 		e.wakeLead()
 		return true, nil
 	}
-	id, _ := e.sess.parse(name)
-	t, err := e.st.Task(id.task)
+	id, _ := e.sess.proc.ParseSession(name)
+	t, err := e.st.Task(id.Task)
 	if err == nil {
-		err = e.sess.resume(t, e.sess.sessionAgent(t, id.kind == reviewer), wakeNote)
+		err = e.sess.resume(t, e.sess.sessionAgent(t, id.Reviewer), wakeNote)
 	}
 	if err != nil {
 		e.logf("could not wake %s: %v", name, err)
 		return false, e.message("lead", "sfy", fmt.Sprintf(
 			"sfy could not wake %s: %v. Its messages wait in its inbox. Run sfy task feedback %s <text> to start a new worker, or sfy task cancel %s.",
-			name, err, id.task, id.task))
+			name, err, id.Task, id.Task))
 	}
 	e.logf("woke %s: a message waits", name)
 	if t.Gone != name {

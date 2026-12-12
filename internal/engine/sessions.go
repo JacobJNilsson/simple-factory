@@ -170,16 +170,6 @@ func (s *sessions) nameOf(t task.Task, agent string) string {
 	return o.SessionName + "-" + t.ID
 }
 
-// kindOfOwner returns the kind of the session that the agent owner runs: reviewer when an agent in that session ends at a verdict.
-func (s *sessions) kindOfOwner(owner string) kind {
-	for _, a := range s.proc.Agents {
-		if a.Role() == process.RoleVerdict && s.proc.Owner(a.Name).Name == owner {
-			return reviewer
-		}
-	}
-	return worker
-}
-
 // sessionAgent returns the claude agent at the task's position whose kind matches, else the nearest such agent before it in its list,
 // else the first such agent of the task's start list. verdict picks the agents that end at a verdict, and otherwise the agents that end at done or pushed.
 func (s *sessions) sessionAgent(t task.Task, verdict bool) string {
@@ -226,8 +216,10 @@ func (s *sessions) isStartAgent(t task.Task, owner string) bool {
 func (s *sessions) specFor(t task.Task, agent, prompt string) session.Spec {
 	o := s.proc.Owner(agent)
 	perm := o.Permissions
+	name := s.nameOf(t, agent)
+	parsed, _ := s.proc.ParseSession(name)
 	spec := session.Spec{
-		Name: s.nameOf(t, agent), Kind: string(s.kindOfOwner(o.Name)), Harness: o.Harness, Task: t.ID, Dir: t.Dir,
+		Name: name, Kind: string(sessionKind(parsed)), Harness: o.Harness, Task: t.ID, Dir: t.Dir,
 		Prompt: prompt, Protected: t.Protected, Agent: o.Name, Role: o.Prompt, RepoRole: o.RepoPrompt,
 		ReadOnly: !perm.Edit, Unsandboxed: !perm.Sandbox, AllowWrite: perm.AllowWrite, DenyRead: perm.DenyRead, PassEnv: perm.PassEnv,
 		TrustDir: t.Dir, Allow: perm.Allow, ExcludedCommands: perm.ExcludedCommands,

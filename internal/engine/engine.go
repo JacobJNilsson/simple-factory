@@ -482,8 +482,8 @@ func (e *Engine) noteCommand(req protocol.Request) {
 func (e *Engine) answered(req protocol.Request) (id, agent string, answer bool) {
 	switch {
 	case req.Command == "send" && req.Caller.Agent == protocol.Lead:
-		session, _ := e.sess.parse(req.Args[0])
-		return session.task, req.Args[0], true
+		session, _ := e.sess.proc.ParseSession(req.Args[0])
+		return session.Task, req.Args[0], true
 	case req.Command == "task feedback":
 		t, _ := e.st.Task(req.Args[0])
 		return t.ID, t.Blocked.Agent, true
