@@ -110,18 +110,27 @@ func (e *commandError) Unwrap() error { return e.err }
 
 // Runner fills the templates and runs them with sh -c.
 // CONTRACT: callers hold a Mux, so the engine can use a fake in tests.
-func Runner(t Templates) Mux { return RunnerFor(t, "") }
+func Runner(t Templates) Mux { return RunnerFor(t, "", Names{}) }
+
+// Names gives the templates the values {factory}, {agent} and {kind}.
+type Names struct {
+	// Factory is the value of {factory}.
+	Factory string
+	// Agent maps the session name that a template receives as {name} to the values of {agent} and {kind}. A nil Agent gives empty values.
+	Agent func(session string) (agent, kind string)
+}
 
 // RunnerFor works as Runner and gives each template the factory folder home as {home} and as SFY_HOME.
-// An empty home sets neither.
+// An empty home sets neither. The templates also get the values that names holds.
 // CONTRACT: callers hold a Mux, as for Runner, so RunnerFor returns the interface.
-func RunnerFor(t Templates, home string) Mux {
-	return runner{t: t, home: home, timeout: commandTimeout}
+func RunnerFor(t Templates, home string, names Names) Mux {
+	return runner{t: t, home: home, names: names, timeout: commandTimeout}
 }
 
 type runner struct {
 	t       Templates
 	home    string
+	names   Names
 	timeout time.Duration
 }
 
@@ -222,6 +231,10 @@ func (r runner) run(template, which, name, dir, command, text string) (int, erro
 
 // runOut works as run and also returns what the command printed on stdout.
 func (r runner) runOut(template, which, name, dir, command, text string) (string, int, error) {
+	var agent, kind string
+	if name != "" && r.names.Agent != nil {
+		agent, kind = r.names.Agent(name)
+	}
 	// One pass over the template keeps a value that holds "{text}" from being filled again.
 	line := strings.NewReplacer(
 		"{name}", shellQuote(name),
@@ -229,6 +242,9 @@ func (r runner) runOut(template, which, name, dir, command, text string) (string
 		"{command}", command,
 		"{text}", shellQuote(text),
 		"{home}", shellQuote(r.home),
+		"{factory}", shellQuote(r.names.Factory),
+		"{agent}", shellQuote(agent),
+		"{kind}", shellQuote(kind),
 	).Replace(template)
 	ctx, cancel := context.WithTimeout(context.Background(), r.timeout)
 	defer cancel()

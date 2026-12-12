@@ -610,7 +610,7 @@ A file in one repo, such as `~/Developer/work/sandbox/.sfy/config.toml`, can set
 
 ## Multiplexer templates
 
-A template set lives under `[multiplexers.<name>]` in `config.toml`. Each template is one command line. sfy fills in `{name}`, `{dir}`, `{command}`, `{text}` and `{home}`, and quotes each value for the shell. `{home}` is the absolute path of the factory folder of the running factory, and every template accepts it. sfy also sets `SFY_HOME` to that folder in the environment of every template command, also when `sfy up` finds the factory through the folder rules.
+A template set lives under `[multiplexers.<name>]` in `config.toml`. Each template is one command line. sfy fills in `{name}`, `{dir}`, `{command}`, `{text}`, `{home}`, `{factory}`, `{agent}` and `{kind}`, and quotes each value for the shell. `{home}` is the absolute path of the factory folder of the running factory, and every template accepts it. `{factory}` is the factory's session prefix without its final `-`, or `default` for the default factory. `{agent}` is the session name without that prefix, such as `lead`, `sfy` or `worker-t1`. `{kind}` is `lead`, `worker`, `reviewer` or `process`, where `process` is the sfy process. When `{name}` is the lead's recorded address, `{agent}` and `{kind}` are `lead`. All three values are empty in `whoami`. sfy also sets `SFY_HOME` to that folder in the environment of every template command, also when `sfy up` finds the factory through the folder rules.
 
 | Template | Required | What the command does |
 |---|---|---|
