@@ -253,7 +253,6 @@ sfy runs every task through a process of agents, lists and branches. The rules a
 
 - `wait.kind` follows the first rule that matches. An escalated task has `escalated`, with the reason in `text`. A task with a slot wait has `slot`. A task with an open blocked report has `blocked`, with the question in `text`, while the agent that asked still runs. A `held` task has `held`. A `queued` task that waits on other tasks has `after`, with their ids in `tasks`. A `queued` task whose factory has `max_workers` active tasks has `slot`. A `review` task with the push flag has `push`. A `review` task has `review` unless a shell agent runs for it, because the label then names that agent. Every other task has an empty `kind`.
 - `tasks`, `agents` and `wait.tasks` are always lists, never `null`. Every field is always present. `wait.text` holds at most 1000 characters, `note` 300 and `pushed` 2000. A longer text keeps its start and ends in `...` within the limit. `wait.text` keeps its line breaks.
-- A reader ignores fields that it does not know. A change to a field's meaning or type comes with a new `version`.
 - sfy writes one line to `sfy.log` for each refused command and each accepted `sfy report` or `sfy verdict`. The line names the agent, the command, the task and the error or the report text. It holds at most 200 characters of that text, and it never holds a token.
 - The lead's prompt ends with the lead-memory part, `prompts/lead-memory.md`. It says what the lead keeps as its memory and what it reads at each start. A layer that holds `prompts/lead-memory.md` replaces the default part, and `prompts/lead-memory.d/` appends to it, as for any prompt kind.
 - The first messages of the lead name the factory folder and tell the lead to follow the start rules of the memory section. They name no file, so the part decides what the lead reads.
@@ -263,6 +262,26 @@ sfy runs every task through a process of agents, lists and branches. The rules a
 - `sfy up` and `sfy register` create an empty `notes.md` with mode 0600 when it is missing. They create none when a layer replaces the lead-memory part, because only the default part names the file.
 - When a task becomes `done` and `notes.md` has more than `notes_max_lines` lines, sfy sends the lead a note that names the count and the limit. It sends at most one such note an hour, and keeps that time in memory only. A missing `notes.md` gets no note. sfy never edits `notes.md`.
 - The socket file is readable only by the operator's user. It keeps other users out, but it does not separate the operator's own agents from each other, since they all run as that user.
+
+The version rule of `status.json` applies to every JSON document that sfy writes for programs: A reader ignores fields that it does not know. A change to a field's meaning or type comes with a new `version`.
+
+### Files that outside programs may read
+
+An outside program may read the files in this table, and every other name in a factory folder may change without notice.
+
+| File | What a reader may rely on |
+|---|---|
+| `status.json` | The format that the section above describes, with its `version` |
+| `status.md` | It is Markdown for people. Its text has no fixed format. |
+| `sfy.sock` | An accepted connection means that the sfy process runs. The messages on the socket are private. |
+| `folder`, `label`, `name-prefix` | One line of text. White space around it does not count. |
+| `bases` and `local/` | The format that the section Factory definition describes |
+| `drop/` | The format that the section Dropped messages describes |
+| `notes.md` | The lead's notes in Markdown, with no fixed format |
+| `sessions/lead/conversation-id` | The id of the lead's conversation at the provider, on one line |
+| `work/<id>/` | The workspace of the task `<id>` while sfy keeps it |
+| `repos/<name>/` | A git repo that sfy cloned. The name has no fixed form. |
+| `tasks/<id>/task.md` | The task file format. The other files of the folder are private. |
 
 ## Messages
 
