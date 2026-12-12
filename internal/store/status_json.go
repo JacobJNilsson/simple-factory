@@ -36,6 +36,14 @@ type StatusTask struct {
 	Note, Pushed string
 }
 
+// UpdatedText returns Updated in UTC as RFC 3339, or "" for a task that never changed.
+func (t StatusTask) UpdatedText() string {
+	if t.Updated.IsZero() {
+		return ""
+	}
+	return t.Updated.UTC().Format(time.RFC3339)
+}
+
 // StatusWait says why a task does not move on. Kind is empty when the task does not wait.
 type StatusWait struct {
 	Kind string
@@ -74,13 +82,9 @@ type statusWaitFile struct {
 func RenderStatusJSON(tasks []StatusTask) ([]byte, error) {
 	file := statusFile{Version: statusVersion, Tasks: []statusTaskFile{}}
 	for _, t := range tasks {
-		updated := ""
-		if !t.Updated.IsZero() {
-			updated = t.Updated.UTC().Format(time.RFC3339)
-		}
 		file.Tasks = append(file.Tasks, statusTaskFile{
 			ID: t.ID, Title: t.Title, State: t.State, Label: t.Label, Round: t.Round,
-			Agents: orEmpty(t.Agents), Updated: updated,
+			Agents: orEmpty(t.Agents), Updated: t.UpdatedText(),
 			Wait:   statusWaitFile{Kind: t.Wait.Kind, Text: cut(t.Wait.Text, waitTextLimit), Tasks: orEmpty(t.Wait.Tasks)},
 			Note:   cut(strings.Join(strings.Fields(t.Note), " "), noteLimit),
 			Pushed: cut(t.Pushed, pushedLimit),

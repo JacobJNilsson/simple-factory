@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Disk full (from drop:alerts)",
+      "state": "working",
+      "label": "working",
+      "round": 1,
+      "agents": [
+        "worker-t1"
+      ],
+      "updated": "2026-12-12T09:00:00Z",
+      "archived": false,
+      "repo": "",
+      "branch": "",
+      "push": ""
+    },
+    {
+      "id": "t2",
+      "title": "Rotate logs",
+      "state": "queued",
+      "label": "queued (after t1)",
+      "round": 0,
+      "agents": [],
+      "updated": "2026-12-12T08:00:00Z",
+      "archived": false,
+      "repo": "",
+      "branch": "",
+      "push": ""
+    },
+    {
+      "id": "t3",
+      "title": "Add a limit",
+      "state": "held",
+      "label": "held",
+      "round": 1,
+      "agents": [],
+      "updated": "2026-12-12T07:00:00Z",
+      "archived": false,
+      "repo": "https://github.com/example/app",
+      "branch": "feat/add-a-limit",
+      "push": "hold"
+    }
+  ]
+}
