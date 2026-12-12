@@ -2,11 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"maps"
-	"regexp"
-	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
@@ -18,45 +13,12 @@ func roundSession(prefix, id string, round int) string {
 	return fmt.Sprintf("%s-%s-%d", prefix, id, round)
 }
 
-// sessionID is what a session name of a worker or a reviewer tells: the kind, the owning agent, the task and, for a round session, the round.
-type sessionID struct {
-	kind  kind
-	owner string
-	task  string
-	round int
-}
-
-// taskPart matches the part of a session name after the prefix: the task id, then the round for a round session.
-var taskPart = regexp.MustCompile(`^(t[0-9]+)(?:-([0-9]+))?$`)
-
-// owners returns the claude agents that own a session, sorted, with each task session before each round session.
-func (s *sessions) owners() []process.Agent {
-	var task, round []process.Agent
-	for _, name := range slices.Sorted(maps.Keys(s.proc.Agents)) {
-		a := s.proc.Agents[name]
-		switch {
-		case !a.Role().RunsSession() || a.Like != "":
-		case a.Session == process.SessionRound:
-			round = append(round, a)
-		default:
-			task = append(task, a)
-		}
+// sessionKind maps a parsed session name to the kind of its agent.
+func sessionKind(s process.Session) kind {
+	if s.Reviewer {
+		return reviewer
 	}
-	return append(task, round...)
-}
-
-// parse reads a session name of a worker or a reviewer against the session prefixes of the process.
-func (s *sessions) parse(name string) (sessionID, bool) {
-	for _, o := range s.owners() {
-		rest, ok := strings.CutPrefix(name, o.SessionName+"-")
-		m := taskPart.FindStringSubmatch(rest)
-		if !ok || m == nil || (m[2] != "") != (o.Session == process.SessionRound) {
-			continue
-		}
-		round, _ := strconv.Atoi(m[2])
-		return sessionID{kind: s.kindOfOwner(o.Name), owner: o.Name, task: m[1], round: round}, true
-	}
-	return sessionID{}, false
+	return worker
 }
 
 // kindOf reads the kind from a session name. Only the empty name is the operator. The old name of the lead reads as the lead.
@@ -67,8 +29,8 @@ func (e *Engine) kindOf(agent string) (kind, bool) {
 	case protocol.AgentName(agent) == protocol.Lead:
 		return lead, true
 	}
-	if id, ok := e.sess.parse(agent); ok {
-		return id.kind, true
+	if id, ok := e.sess.proc.ParseSession(agent); ok {
+		return sessionKind(id), true
 	}
 	return operator, false
 }
@@ -82,7 +44,7 @@ func (e *Engine) reviewerOf(t task.Task) string { return e.sess.reviewerOf(t) }
 // allSessions returns every session that a task may have had: each task session, then each round session of rounds 0 to t.Round.
 func (s *sessions) allSessions(t task.Task) []string {
 	var names []string
-	for _, o := range s.owners() {
+	for _, o := range s.proc.SessionOwners() {
 		if o.Session != process.SessionRound {
 			names = append(names, o.SessionName+"-"+t.ID)
 			continue
