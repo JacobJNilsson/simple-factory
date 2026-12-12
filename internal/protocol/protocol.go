@@ -16,7 +16,7 @@ type Caller struct {
 // Features returns the names of the features of this binary, in a fixed order.
 // A name keeps its meaning and is never reused, so an outside program tests for a name and never compares releases.
 func Features() []string {
-	return []string{"bases", "factory-folder-exact", "lead-start-proof", "factories-json", "config-json", "template-agent"}
+	return []string{"bases", "factory-folder-exact", "lead-start-proof", "factories-json", "config-json", "task-show-json", "template-agent"}
 }
 
 // Build describes one sfy build, as the running process or the binary reports it.

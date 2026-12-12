@@ -407,7 +407,7 @@ queue_wait_note = "30m"
 
 ## Archive done tasks
 
-sfy archives a task that has been `done` or `cancelled` for `archive_after`. The task then leaves `status.md` and `sfy task list`, and `sfy task list --archived` lists it. Add `--json` to either command to get the tasks as a JSON document.
+sfy archives a task that has been `done` or `cancelled` for `archive_after`. The task then leaves `status.md` and `sfy task list`, and `sfy task list --archived` lists it. Add `--json` to either command to get the tasks as a JSON document. `sfy task show <id> --json` prints one task with its task file and its verdicts and feedback.
 
 `archive_after` in `~/.sfy/config.toml` sets the time. The value is a Go duration. The default is `24h`, and `0` turns the archive off. A per-repo `.sfy.toml` file refuses the key.
 

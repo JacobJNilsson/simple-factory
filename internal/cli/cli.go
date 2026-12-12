@@ -52,7 +52,7 @@ const usage = `usage:
   sfy help
   sfy task new [--factory <factory>] <file|->
   sfy task list [--archived] [--json]
-  sfy task show <id>
+  sfy task show <id> [--json]
   sfy task edit <id> <file>
   sfy task queue <id>
   sfy task cancel <id>
