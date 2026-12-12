@@ -2,10 +2,11 @@ package store
 
 import (
 	"bytes"
-	"encoding/json"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 )
 
 // statusVersion is the version of the status.json format. A change to a field's meaning or type needs a new version.
@@ -86,10 +87,7 @@ func RenderStatusJSON(tasks []StatusTask) ([]byte, error) {
 		})
 	}
 	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(file); err != nil {
+	if err := protocol.WriteJSON(&b, file); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil
