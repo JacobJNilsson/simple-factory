@@ -15,6 +15,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/cli"
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun"
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/up"
 )
 
@@ -72,7 +73,7 @@ var folderModes = map[string]up.FolderMode{
 const folderUsage = "usage: sfy factory-folder [--create | --check] [--exact]"
 
 // noFactory lists the commands that need no factory folder, so a failed factory lookup does not stop them.
-var noFactory = []string{"--version", "help", "--help", "run", "hooks", "factories"}
+var noFactory = []string{"--version", "help", "--help", "run", "hooks", "factories", "features"}
 
 func (a app) run(args []string) int {
 	if len(args) == 0 || args[0] == "up" {
@@ -113,7 +114,7 @@ func (a app) run(args []string) int {
 		return a.runLeadStatus(args[2:])
 	}
 	switch args[0] {
-	case "--version", "help", "--help", "serve", "factories":
+	case "--version", "help", "--help", "serve", "factories", "features":
 		if len(args) > 1 {
 			return cli.Misuse(a.stderr, fmt.Sprintf("%s takes no arguments", args[0]))
 		}
@@ -124,6 +125,11 @@ func (a app) run(args []string) int {
 		return 0
 	case "help", "--help":
 		cli.PrintUsage(a.stdout)
+		return 0
+	case "features":
+		for _, name := range protocol.Features() {
+			_, _ = fmt.Fprintln(a.stdout, name)
+		}
 		return 0
 	case "serve":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
