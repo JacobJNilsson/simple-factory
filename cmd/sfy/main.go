@@ -58,6 +58,7 @@ var handFlags = []handFlag{
 	{command: "restart", flag: "--headless"},
 	{command: "lead status", flag: "--ready"},
 	{command: "factories", flag: "--json"},
+	{command: "config", flag: "--json"},
 	{command: "factory-folder", flag: "--create", unlisted: true},
 	{command: "factory-folder", flag: "--check", unlisted: true},
 	{command: "factory-folder", flag: "--exact", unlisted: true},
@@ -219,15 +220,17 @@ func (a app) runLeadStatus(flags []string) int {
 	return a.report(a.leadStatus(set["--ready"]))
 }
 
-// runConfig runs sfy config. flags may be empty or hold only --env-tokens.
+// runConfig runs sfy config. flags may be empty or hold one of --json and --env-tokens.
 func (a app) runConfig(flags []string) int {
 	switch {
 	case len(flags) == 0:
 		return a.report(up.ShowConfig(a.getenv, a.stdout, a.stderr))
+	case len(flags) == 1 && flags[0] == "--json":
+		return a.report(up.ShowConfigJSON(a.getenv, a.stdout, a.stderr))
 	case len(flags) == 1 && flags[0] == "--env-tokens":
 		return a.report(up.ShowEnvTokens(a.getenv, a.stdout, a.stderr))
 	}
-	return cli.Misuse(a.stderr, "usage: sfy config [--env-tokens]")
+	return cli.Misuse(a.stderr, "usage: sfy config [--json | --env-tokens]")
 }
 
 // flagSet reads args as flags from names, in any order. It reports false for any other word and for a repeated flag.

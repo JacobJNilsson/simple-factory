@@ -37,7 +37,8 @@ const usage = `usage:
                        --new-factory makes a factory where the folder has factories of other name prefixes only.
   sfy register         make the running agent session the lead (not for started agents)
   sfy hooks install    add sfy's hooks to the user's Claude Code settings (operator only)
-  sfy config           print the factory's merged settings and prompt files, with the file behind each
+  sfy config [--json]  print the factory's merged settings and prompt files, with the file behind each.
+                       --json prints the factory and the settings as JSON, for outside programs
   sfy config --env-tokens
                        list the running sessions that hold a token in the environment
   sfy label [<text>]   show the factory as <text> in sfy status and sfy factories, with no text remove the label

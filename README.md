@@ -108,6 +108,7 @@ sfy keeps its state in `~/.sfy`:
 | `sfy status` | Prints `status.md`. |
 | `sfy task list` | Lists the tasks. `--archived` lists the archived tasks, and `--json` prints them as a JSON document for programs. |
 | `sfy config` | Prints the factory's merged settings and prompt files, with the file behind each. |
+| `sfy config --json` | Prints the factory and the settings with the file behind each as JSON. |
 | `sfy config --env-tokens` | Lists the sessions that an older sfy started with a token in the environment and that still run. |
 | `sfy send lead <text>` | Sends a message to the lead. The operator may send only to `lead`. The lead may send to any agent, and to `<factory>/lead`, the lead of another factory on the machine. That message names its sender as `<factory>/lead`. |
 | `sfy task new --factory <factory> <file>` | Lets the lead create a task in another factory on the machine. The task starts in `new` there with the source `<factory>/lead`, and the command prints that factory's task id. |
