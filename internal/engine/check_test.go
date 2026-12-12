@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -107,6 +109,38 @@ func TestAPassedCheckStartsTheReviewerAtRoundOne(t *testing.T) {
 	if v.l.started[len(v.l.started)-1].Name != "review-t1-1" {
 		t.Errorf("started %+v", v.l.started)
 	}
+}
+
+// panicOnceStore panics on its next Task call after arm.
+type panicOnceStore struct {
+	store.Store
+	armed bool
+}
+
+func (s *panicOnceStore) Task(id string) (task.Task, error) {
+	if s.armed {
+		s.armed = false
+		panic("store broke")
+	}
+	return s.Store.Task(id)
+}
+
+func TestAPanicInACheckResultIsLoggedAndALaterRequestGetsAnAnswer(t *testing.T) {
+	v := newEnv(t)
+	ps := &panicOnceStore{Store: v.st}
+	v.st = ps
+	fc := v.seedChecked(t, task.Working, 0)
+	var log bytes.Buffer
+	v.e.SetLog(&log)
+	mustOK(t, v.run("worker-t1", "t1", "report done", "All done."))
+	ps.armed = true
+
+	fc.dones[0](engine.CheckResult{})
+
+	if !strings.Contains(log.String(), "panic: store broke") {
+		t.Errorf("log %q does not name the panic", log.String())
+	}
+	mustOK(t, v.run("", "", "status", ""))
 }
 
 func TestAFailedCheckSendsTheOutputToTheWorkerAndStartsNoReviewer(t *testing.T) {

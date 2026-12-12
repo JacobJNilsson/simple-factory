@@ -199,11 +199,18 @@ func mismatchNote(id string) string {
 // runShell starts the command of run that comes next, after it checks the task's git link.
 // A failed check starts no command and gives done a *session.PreflightError on a new goroutine, because done takes the engine's lock.
 func (e *Engine) runShell(t task.Task, run checkRun, a process.Agent) {
-	done := func(r CheckResult) { e.checkDone(t.ID, run.seq, r) }
+	done := func(r CheckResult) {
+		e.logBackground("check of task "+t.ID, Safely(func() error {
+			e.checkDone(t.ID, run.seq, r)
+			return nil
+		}))
+	}
 	gitDir, err := e.w.GitFolder(t)
 	if err != nil {
 		e.logf("git link of task %s: %v", t.ID, err)
-		go done(CheckResult{Err: &session.PreflightError{Cause: session.CauseWorkspaceMismatch, Msg: mismatchNote(t.ID)}})
+		e.goSafely("check of task "+t.ID, func() {
+			done(CheckResult{Err: &session.PreflightError{Cause: session.CauseWorkspaceMismatch, Msg: mismatchNote(t.ID)}})
+		})
 		return
 	}
 	command := run.cmds[run.next]

@@ -172,7 +172,7 @@ func (e *Engine) wakeLead() {
 	}
 	e.leadStarting = true
 	l := e.l
-	e.background(func() { e.leadWoke(l.Start(spec)) })
+	e.goSafely("lead start", func() { e.leadWoke(Safely(func() error { return l.Start(spec) })) })
 }
 
 // leadWoke takes the lock and records the result of a lead start that ran in the background.

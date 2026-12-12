@@ -45,7 +45,22 @@ func (r Runner) Start(dir, command string, done func(engine.CheckResult)) {
 	wrap := func(dir, tmp string, argv []string) ([]string, error) {
 		return r.Sandbox.Wrap(runtime.GOOS, dir, tmp, argv)
 	}
-	go func() { done(Run(r.Ctx, dir, command, r.Timeout, r.prefixed(wrap))) }()
+	goCheck(done, func() engine.CheckResult { return Run(r.Ctx, dir, command, r.Timeout, r.prefixed(wrap)) })
+}
+
+// goCheck runs check on a new goroutine and calls done once with its result.
+// A panic in check becomes a result with an error, and done runs outside the recovered part.
+func goCheck(done func(engine.CheckResult), check func() engine.CheckResult) {
+	go func() {
+		var res engine.CheckResult
+		if err := engine.Safely(func() error {
+			res = check()
+			return nil
+		}); err != nil {
+			res = engine.CheckResult{Err: err}
+		}
+		done(res)
+	}()
 }
 
 // prefixed returns wrap with Prefix in front of its argv, so the prefix runs outside the sandbox.
@@ -98,11 +113,11 @@ func (r Runner) StartShell(spec engine.ShellSpec, done func(engine.CheckResult))
 	if spec.PassEnv != nil {
 		keep = keepOnly(*spec.PassEnv)
 	}
-	go func() {
+	goCheck(done, func() engine.CheckResult {
 		res := runWith(r.Ctx, spec.Dir, spec.Command, r.Timeout, wrap, keep)
 		res.Drops = readDrops(spec.Drop)
-		done(res)
-	}()
+		return res
+	})
 }
 
 // shellBase lists the variables that a shell agent with its own pass_env list keeps besides that list and the LC_ variables.

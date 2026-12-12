@@ -276,21 +276,11 @@ func tickLoop(ctx context.Context, eng *engine.Engine, tick time.Duration, log i
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := safeTick(eng); err != nil {
+			if err := engine.Safely(eng.Tick); err != nil {
 				_, _ = fmt.Fprintf(log, "%s tick: %v\n", time.Now().Format(time.RFC3339), err)
 			}
 		}
 	}
-}
-
-// safeTick runs one tick and turns a panic into an error, so the tick loop goes on.
-func safeTick(eng *engine.Engine) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v", r)
-		}
-	}()
-	return eng.Tick()
 }
 
 // safeHandle runs one command and turns a panic into an error answer, so the server goes on.
