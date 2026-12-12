@@ -104,6 +104,9 @@ func (e *Engine) taskList(req protocol.Request) (string, error) {
 		return "", err
 	}
 	archived := len(req.Args) > 0 && req.Args[0] == "--archived"
+	if req.JSON {
+		return e.taskListJSON(tasks, archived)
+	}
 	var b strings.Builder
 	for _, t := range tasks {
 		if t.Archived != archived {

@@ -10,12 +10,17 @@ import (
 func (e *Engine) statusTasks(all []task.Task) []store.StatusTask {
 	var out []store.StatusTask
 	for _, t := range store.StatusOrder(all) {
-		out = append(out, store.StatusTask{
-			ID: t.ID, Title: t.ShownTitle(), State: string(t.State), Label: e.label(t, all), Round: t.Round,
-			Agents: store.Agents(t), Updated: t.Updated, Wait: e.waitOf(t, all), Note: t.Note, Pushed: t.Pushed,
-		})
+		out = append(out, e.statusTask(t, all))
 	}
 	return out
+}
+
+// statusTask returns t as status.json lists it. The task list shares its fields.
+func (e *Engine) statusTask(t task.Task, all []task.Task) store.StatusTask {
+	return store.StatusTask{
+		ID: t.ID, Title: t.ShownTitle(), State: string(t.State), Label: e.label(t, all), Round: t.Round,
+		Agents: store.Agents(t), Updated: t.Updated, Wait: e.waitOf(t, all), Note: t.Note, Pushed: t.Pushed,
+	}
 }
 
 // waitOf returns why a task does not move on, by the first rule that matches. It is zero for a task that does not wait.
