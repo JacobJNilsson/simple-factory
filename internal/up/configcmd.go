@@ -323,6 +323,24 @@ func listedAgents(p process.Process) map[string]listedAgent {
 // flatSettings maps the dotted key of each setting of cfg and of each agent permission list of p to its inline TOML value.
 // It hides each session_settings env value.
 func flatSettings(cfg config.Config, p process.Process) (map[string]string, error) {
+	values, err := settingValues(cfg, p)
+	if err != nil {
+		return nil, err
+	}
+	flat := make(map[string]string, len(values))
+	for key, v := range values {
+		text, err := inline(v)
+		if err != nil {
+			return nil, err
+		}
+		flat[key] = text
+	}
+	return flat, nil
+}
+
+// settingValues maps the dotted key of each setting of cfg and of each agent permission list of p to its decoded value.
+// It replaces each session_settings env value with hiddenValue.
+func settingValues(cfg config.Config, p process.Process) (decodedValues, error) {
 	var text bytes.Buffer
 	if err := toml.NewEncoder(&text).Encode(listedSettings{cfg, listedAgents(p)}); err != nil {
 		return nil, err
@@ -331,37 +349,30 @@ func flatSettings(cfg config.Config, p process.Process) (map[string]string, erro
 	if _, err := toml.Decode(text.String(), &raw); err != nil {
 		return nil, err
 	}
-	flat := map[string]string{}
-	if err := flatten(raw, nil, flat); err != nil {
-		return nil, err
-	}
-	return flat, nil
+	values := decodedValues{}
+	flatten(raw, nil, values)
+	return values, nil
 }
+
+// decodedValues maps a dotted key to the decoded value of a setting.
+type decodedValues map[string]any
 
 // decodedTable is a TOML table as toml.Decode gives it. A nested table is a map[string]any.
 type decodedTable map[string]any
 
-// flatten adds each value below table that is not a table to flat, keyed by its dotted key and written as an inline TOML value.
-func flatten(table decodedTable, prefix toml.Key, flat map[string]string) error {
+// flatten adds each value below table that is not a table to values, keyed by its dotted key.
+func flatten(table decodedTable, prefix toml.Key, values decodedValues) {
 	for k, v := range table {
 		key := append(append(toml.Key{}, prefix...), k)
 		if sub, ok := v.(map[string]any); ok {
-			if err := flatten(sub, key, flat); err != nil {
-				return err
-			}
+			flatten(sub, key, values)
 			continue
 		}
 		if secret(key) {
-			flat[key.String()] = `"` + hiddenValue + `"`
-			continue
+			v = hiddenValue
 		}
-		text, err := inline(v)
-		if err != nil {
-			return err
-		}
-		flat[key.String()] = text
+		values[key.String()] = v
 	}
-	return nil
 }
 
 // secret reports whether key names a variable of a session_settings env table.
