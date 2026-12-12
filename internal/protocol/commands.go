@@ -48,7 +48,7 @@ var agents = []Kind{KindLead, KindWorker, KindReviewer}
 var Commands = []Command{
 	{"task new", &Form{Words: 2, IDs: 1, File: true, Option: "--factory"}, []Kind{KindOperator, KindLead}},
 	{"task list", &Form{Words: 2, Flags: []string{"--archived"}, JSON: true}, anyone},
-	{"task show", &Form{Words: 2, IDs: 1}, anyone},
+	{"task show", &Form{Words: 2, IDs: 1, JSON: true}, anyone},
 	{"task edit", &Form{Words: 2, IDs: 2, File: true}, []Kind{KindLead}},
 	{"task queue", &Form{Words: 2, IDs: 1}, []Kind{KindLead}},
 	{"task cancel", &Form{Words: 2, IDs: 1}, []Kind{KindOperator, KindLead}},

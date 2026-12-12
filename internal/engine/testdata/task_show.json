@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "task": {
+    "id": "t3",
+    "title": "Add a limit",
+    "state": "held",
+    "label": "held",
+    "round": 1,
+    "agents": [],
+    "updated": "2026-12-12T07:00:00Z",
+    "archived": false,
+    "repo": "https://github.com/example/app",
+    "branch": "feat/add-a-limit",
+    "push": "hold"
+  },
+  "markdown": "# Add a limit\n\n## Description\n\nDo it.\n\n## Goal\n\nDone.\n\n## Repo\n\nhttps://github.com/example/app\n\n## Push\n\nhold\n",
+  "results": [
+    {
+      "kind": "verdict",
+      "round": 1,
+      "pass": false,
+      "text": "Add a test."
+    },
+    {
+      "kind": "feedback",
+      "round": 1,
+      "pass": false,
+      "text": "Keep it small."
+    },
+    {
+      "kind": "verdict",
+      "round": 2,
+      "pass": true,
+      "text": "Looks right."
+    }
+  ]
+}

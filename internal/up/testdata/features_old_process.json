@@ -8,6 +8,7 @@
       "lead-start-proof",
       "factories-json",
       "config-json",
+      "task-show-json",
       "template-agent"
     ]
   },

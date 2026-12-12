@@ -424,7 +424,7 @@ The CLI is the interface for agents and for the operator. A program such as a ti
 | `sfy task edit <id> <file>` | lead | Replaces the file of a task in any state except `approved`, `done` and `cancelled`. The task keeps its id, state, round, source, progress and folder. Once the task has a workspace, an edit may not change `## Repo`, `## Branch`, `## List` or `## Protected`. A running worker and a running reviewer each get a message that names the path of the new file. A queued task's worker gets no message, because the prompt of its next session holds the task file. Both read the current file with the Read tool, so an edit is visible to them at once. |
 | `sfy task queue <id>` | lead | Moves a `new` task to `queued`. |
 | `sfy task list [--archived] [--json]` | anyone | Lists the tasks and their states, without archived tasks. With `--archived`, lists only the archived tasks. With `--json`, prints one JSON document and no `Factory:` line, in the order of the text list. It has `version`, now `1`, and `tasks`. Each task has `id`, `title`, `state`, `label`, `round`, `agents` and `updated`, which mean what they mean in `status.json`, and `archived`, `repo`, `branch` and `push`. `repo` and `push` are the texts of the `## Repo` and `## Push` sections, and `branch` is the task's branch. Each is `""` when there is none. A running sfy process that is older than the binary prints no JSON. The command then names `sfy restart` on stderr and exits with 1. |
-| `sfy task show <id>` | lead, operator | Prints a task's file, state and verdicts. |
+| `sfy task show <id> [--json]` | lead, operator | Prints a task's file, state and verdicts. With `--json`, prints one JSON document and no `Factory:` line. It has `version` (now `1`), `task`, `markdown` and `results`. `task` has every field of a task in `sfy task list --json`. `markdown` is the task file. `results` lists the verdicts and the feedback in the order of the text output. Each has `kind` (`verdict` or `feedback`), `round`, `pass` (always `false` for feedback) and `text`. A running sfy process that is older than the binary prints no JSON. The command then names `sfy restart` on stderr and exits with 1. |
 | `sfy task complete <id>` | lead, operator | Moves an `approved` task to `done` and cleans up. Fails for a task in any other state. |
 | `sfy task integrate <id>` | lead, operator | Integrates the branch of an `approved` repo task into the default branch, as the state rules describe, then moves the task to `done` and cleans up. It refuses in a no-merge repo and names the branch. It fails for a task with no repo, for a task with a `## Branch` section, and for a task in any other state. |
 | `sfy task release <id>` | lead, operator | Passes the `operator` agent of a `held` task. In the default process, it releases the push hold and starts a worker that pushes the branch. Run it only on the operator's word. Fails for a task in any other state. |
@@ -472,6 +472,7 @@ A feature name is lower case words joined by `-`. Its meaning never changes, and
 | `lead-start-proof` | `sfy up` and `sfy restart` fail when the lead does not prove its start |
 | `factories-json` | `sfy factories --json` works |
 | `config-json` | `sfy config --json` works |
+| `task-show-json` | `sfy task show --json` works |
 
 ## Permissions
 

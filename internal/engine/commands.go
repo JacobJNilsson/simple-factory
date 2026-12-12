@@ -131,6 +131,9 @@ func (e *Engine) taskShow(req protocol.Request) (string, error) {
 		return "", err
 	}
 	_, t.Checking = e.checking[t.ID]
+	if req.JSON {
+		return e.taskShowJSON(t, tasks, verdicts)
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "State: %s\n", e.label(t, tasks))
 	if t.Archived {
