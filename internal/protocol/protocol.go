@@ -19,6 +19,18 @@ func Features() []string {
 	return []string{"bases", "factory-folder-exact", "lead-start-proof", "template-agent"}
 }
 
+// Build describes one sfy build, as the running process or the binary reports it.
+type Build struct {
+	// Release is the text of sfy --version, and is empty for a process that is too old to answer.
+	Release string `json:"release"`
+	// Features holds the names that Features returns, and is empty for a process that is too old to answer.
+	Features []string `json:"features"`
+}
+
+// FeaturesCommand is the request that asks a process for its release and its features.
+// The server answers it before the engine, so the engine has no handler for it.
+const FeaturesCommand = "features"
+
 // RelayCommand is the request that one factory's sfy process sends to another, to pass on a message of its lead.
 const RelayCommand = "relay"
 
@@ -33,6 +45,8 @@ type Request struct {
 	Args    []string
 	// Body carries file contents and long text.
 	Body string
+	// JSON is true when the caller wants a JSON document in the answer's Text.
+	JSON bool
 }
 
 // Answer is the result of a command.
@@ -42,6 +56,8 @@ type Answer struct {
 	Error string
 	// Warning is one line for stderr, such as a note that the request used an old name. The command still succeeds or fails as before.
 	Warning string
+	// JSON is true when Text holds one JSON document.
+	JSON bool
 }
 
 // Lead is the session name of the agent that leads a factory.

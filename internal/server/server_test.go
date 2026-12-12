@@ -131,7 +131,7 @@ func serveLocked(ctx context.Context, socket string, eng *engine.Engine, tick ti
 		return err
 	}
 	defer func() { _ = lock.Close() }()
-	return server.Serve(ctx, lock, socket, eng, tick, log)
+	return server.Serve(ctx, lock, socket, eng, tick, log, "9.9.9")
 }
 
 // start runs Serve in the background and returns when the socket accepts connections.

@@ -353,7 +353,7 @@ func TestRestartHeadlessNotesARunningLead(t *testing.T) {
 	}
 
 	if want := []protocol.Request{noteRequest("sfy restarted.")}; !reflect.DeepEqual(r.calls, want) {
-		t.Errorf("requests %q, want %q", r.calls, want)
+		t.Errorf("requests %+v, want %+v", r.calls, want)
 	}
 	if len(r.l.specs) != 0 || len(r.m.shownLead) != 0 {
 		t.Errorf("specs %v, shown %v", r.l.specs, r.m.shownLead)
@@ -383,7 +383,7 @@ func TestRestartHeadlessLeavesARegisteredLeadAlone(t *testing.T) {
 		}
 	}
 	if want := []protocol.Request{noteRequest("sfy restarted.")}; !reflect.DeepEqual(r.calls, want) {
-		t.Errorf("requests %q, want %q", r.calls, want)
+		t.Errorf("requests %+v, want %+v", r.calls, want)
 	}
 	if len(r.l.specs) != 0 {
 		t.Errorf("specs %v", r.l.specs)

@@ -119,7 +119,7 @@ func TestDispatch(t *testing.T) {
 		{"--help takes no arguments", []string{"--help", "x"}, "", 2, noStart, "", "usage:"},
 		{"serve takes no arguments", []string{"serve", "--help"}, "", 2, noStart, "", "usage:"},
 		{"features prints the names for an agent", []string{"features"}, "worker-t1", 0, noStart, "bases\nfactory-folder-exact\nlead-start-proof\n", ""},
-		{"features takes no arguments", []string{"features", "x"}, "", 2, noStart, "", "usage:"},
+		{"features takes only --json", []string{"features", "x"}, "", 2, noStart, "", "usage: sfy features [--json]"},
 		{"--version takes no arguments", []string{"--version", "x"}, "", 2, noStart, "", "usage:"},
 	}
 	for _, tc := range cases {

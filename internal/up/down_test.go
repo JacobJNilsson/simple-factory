@@ -123,7 +123,7 @@ func serveFactory(t *testing.T, home string) <-chan error {
 		return ""
 	}
 	done := make(chan error, 1)
-	go func() { done <- Serve(context.Background(), env, io.Discard) }()
+	go func() { done <- Serve(context.Background(), env, io.Discard, "") }()
 	waitAnswering(t, socket(home))
 	return done
 }

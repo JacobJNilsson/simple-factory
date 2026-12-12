@@ -72,12 +72,13 @@ func (l *HeldLock) Close() error { return l.file.Close() }
 
 // Serve answers requests on the Unix socket until ctx ends, and calls eng.Tick every tick.
 // The caller holds lock, the lock of the socket's folder, and closes it after Serve returns.
-func Serve(ctx context.Context, lock *HeldLock, socket string, eng *engine.Engine, tick time.Duration, log io.Writer) error {
-	return serve(ctx, lock, socket, eng, tick, log, defaultMaxLine, nil)
+// The features request reports release as the release of this process.
+func Serve(ctx context.Context, lock *HeldLock, socket string, eng *engine.Engine, tick time.Duration, log io.Writer, release string) error {
+	return serve(ctx, lock, socket, eng, tick, log, release, defaultMaxLine, nil)
 }
 
 // serve is Serve with a seam for tests. It sets the request size limit. A non-nil wrap replaces the listener after it starts.
-func serve(ctx context.Context, lock *HeldLock, socket string, eng *engine.Engine, tick time.Duration, log io.Writer, maxLine int, wrap func(net.Listener) net.Listener) error {
+func serve(ctx context.Context, lock *HeldLock, socket string, eng *engine.Engine, tick time.Duration, log io.Writer, release string, maxLine int, wrap func(net.Listener) net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	pidPath := filepath.Join(lock.dir, pidName)
@@ -144,7 +145,7 @@ func serve(ctx context.Context, lock *HeldLock, socket string, eng *engine.Engin
 		go func() {
 			defer wg.Done()
 			defer conns.remove(conn)
-			stop := handle(conn, eng, maxLine)
+			stop := handle(conn, eng, release, maxLine)
 			// The answer is written, so the connection can close with the process.
 			if stop {
 				cancel()
@@ -297,7 +298,8 @@ var errTooLarge = errors.New("request too large")
 
 // handle answers one request. It returns true when the request was the sfy down that stops the process.
 // A probe or another request must not end the server, because it could close the connection of sfy down before its answer.
-func handle(conn net.Conn, eng *engine.Engine, maxLine int) bool {
+// It answers the features request itself and checks no token, because the socket has mode 0600 and the answer holds no secret.
+func handle(conn net.Conn, eng *engine.Engine, release string, maxLine int) bool {
 	defer func() { _ = conn.Close() }()
 	// The deadline covers the request only. The engine may take minutes to answer.
 	_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
@@ -313,6 +315,8 @@ func handle(conn net.Conn, eng *engine.Engine, maxLine int) bool {
 		ans = protocol.Answer{Error: errTooLarge.Error()}
 	case err != nil:
 		ans = protocol.Answer{Error: fmt.Sprintf("bad request: %v", err)}
+	case req.Command == protocol.FeaturesCommand:
+		ans = featuresAnswer(release)
 	default:
 		ans = safeHandle(eng, req)
 	}
@@ -323,6 +327,32 @@ func handle(conn net.Conn, eng *engine.Engine, maxLine int) bool {
 		_, _ = io.Copy(io.Discard, conn)
 	}
 	return req.Command == "down" && ans.OK && eng.Stopping()
+}
+
+// featuresAnswer reports the release and the features of this process as a JSON document.
+func featuresAnswer(release string) protocol.Answer {
+	var b strings.Builder
+	if err := protocol.WriteJSON(&b, protocol.Build{Release: release, Features: protocol.Features()}); err != nil {
+		return protocol.Answer{Error: fmt.Sprintf("internal error: %v", err)}
+	}
+	return protocol.Answer{OK: true, Text: b.String(), JSON: true}
+}
+
+// AskBuild asks the process on socket for its release and features.
+// A process that is too old to know the request, or that gives no answer within timeout, gives an empty Build and no error.
+func AskBuild(socket string, timeout time.Duration) (protocol.Build, error) {
+	ans, err := call(socket, protocol.Request{Command: protocol.FeaturesCommand, JSON: true}, timeout)
+	if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return protocol.Build{}, nil
+	}
+	if err != nil || !ans.OK {
+		return protocol.Build{}, err
+	}
+	var b protocol.Build
+	if err := json.Unmarshal([]byte(ans.Text), &b); err != nil {
+		return protocol.Build{}, fmt.Errorf("bad features answer: %w", err)
+	}
+	return b, nil
 }
 
 // readLine reads one line of at most maxLine bytes.

@@ -192,7 +192,7 @@ func TestServeFailsWhenItCannotTellWhetherTheOldLeadRuns(t *testing.T) {
 	writeTestFile(t, filepath.Join(home, "config.toml"), "multiplexer = \"broken\"\n[multiplexers.broken]\nstart = \"true\"\nsend = \"true\"\nalive = \"exit 3\"\nstop = \"true\"\n")
 	env := func(k string) string { return map[string]string{"HOME": t.TempDir(), "SFY_HOME": home}[k] }
 
-	err := Serve(context.Background(), env, io.Discard)
+	err := Serve(context.Background(), env, io.Discard, "")
 
 	var moved *moveError
 	// The factory folder is not the default one, so the terminal name has the folder's prefix.

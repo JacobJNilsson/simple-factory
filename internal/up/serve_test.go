@@ -30,7 +30,7 @@ func TestServeWritesAFatalStartupErrorToTheLog(t *testing.T) {
 		return ""
 	}
 
-	err := Serve(context.Background(), env, &bytes.Buffer{})
+	err := Serve(context.Background(), env, &bytes.Buffer{}, "")
 
 	var perr *socketPathError
 	if !errors.As(err, &perr) {
@@ -161,7 +161,7 @@ func TestServeStopsWhenItsOwnFolderIsALink(t *testing.T) {
 				return ""
 			}
 
-			err := Serve(context.Background(), env, &bytes.Buffer{})
+			err := Serve(context.Background(), env, &bytes.Buffer{}, "")
 
 			var perr *ownFolderError
 			if !errors.As(err, &perr) {

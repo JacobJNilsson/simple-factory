@@ -92,7 +92,7 @@ func TestRestartNotesThatSfyRestarted(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := []protocol.Request{noteRequest("sfy restarted.")}; !reflect.DeepEqual(r.calls, want) || len(r.m.sends) != 0 {
-		t.Errorf("requests %q, typed %q, want %q and nothing typed", r.calls, r.m.sends, want)
+		t.Errorf("requests %+v, typed %q, want %+v and nothing typed", r.calls, r.m.sends, want)
 	}
 }
 
@@ -111,7 +111,7 @@ func TestRestartTypesNothingIntoARegisteredLeadPane(t *testing.T) {
 		t.Fatalf("typed %q", r.m.sends)
 	}
 	if want := []protocol.Request{noteRequest("sfy restarted.")}; !reflect.DeepEqual(r.calls, want) {
-		t.Fatalf("requests %q, want %q", r.calls, want)
+		t.Fatalf("requests %+v, want %+v", r.calls, want)
 	}
 }
 
@@ -152,7 +152,7 @@ func TestRestartNotesAChangedPrompt(t *testing.T) {
 	path := filepath.Join(r.o.home, "lead-prompt.md")
 	want := []protocol.Request{noteRequest("sfy restarted. Your prompt changed. Read the new text in " + path + " with the Read tool.")}
 	if !reflect.DeepEqual(r.calls, want) {
-		t.Fatalf("requests = %q, want %q", r.calls, want)
+		t.Fatalf("requests = %+v, want %+v", r.calls, want)
 	}
 	memory, err := prompts.For(prompts.LeadMemoryPart, r.o.layers)
 	if err != nil {
@@ -178,7 +178,7 @@ func TestRestartNotesAChangedPromptAddition(t *testing.T) {
 	path := filepath.Join(r.o.home, "lead-prompt.md")
 	want := []protocol.Request{noteRequest("sfy restarted. Your prompt changed. Read the new text in " + path + " with the Read tool.")}
 	if !reflect.DeepEqual(r.calls, want) {
-		t.Fatalf("requests = %q, want %q", r.calls, want)
+		t.Fatalf("requests = %+v, want %+v", r.calls, want)
 	}
 	if b, _ := os.ReadFile(path); !strings.Contains(string(b), "\n\nExtra rule.\n") {
 		t.Errorf("%s lacks the addition", path)
@@ -198,7 +198,7 @@ func TestRestartNotesAChangedPromptOnce(t *testing.T) {
 	}
 	want := []protocol.Request{noteRequest("sfy restarted.")}
 	if !reflect.DeepEqual(r.calls, want) {
-		t.Errorf("second restart requests = %q, want %q", r.calls, want)
+		t.Errorf("second restart requests = %+v, want %+v", r.calls, want)
 	}
 }
 
@@ -214,7 +214,7 @@ func TestRestartWithNothingRunningActsLikeUp(t *testing.T) {
 		t.Errorf("starts: %v %v", r.m.starts, r.l.specs)
 	}
 	if len(r.m.sends) != 0 || len(r.calls) != 0 {
-		t.Errorf("sends = %q, requests %q, want none for a new lead", r.m.sends, r.calls)
+		t.Errorf("sends = %q, requests %+v, want none for a new lead", r.m.sends, r.calls)
 	}
 	if r.out.String() != "Started the sfy process and the lead (new conversation).\n" {
 		t.Errorf("output %q", r.out.String())
@@ -231,7 +231,7 @@ func TestRestartWithDeadLeadStartsLead(t *testing.T) {
 		t.Errorf("stops = %v", r.m.stops)
 	}
 	if len(r.l.specs) != 1 || len(r.m.sends) != 0 || len(r.calls) != 0 {
-		t.Errorf("starts %v, sends %q, requests %q", r.l.specs, r.m.sends, r.calls)
+		t.Errorf("starts %v, sends %q, requests %+v", r.l.specs, r.m.sends, r.calls)
 	}
 	if !strings.HasPrefix(r.out.String(), "Stopped the sfy process.\nStarted ") {
 		t.Errorf("output %q", r.out.String())
