@@ -9,7 +9,8 @@
       "factories-json",
       "config-json",
       "task-show-json",
-      "template-agent"
+      "template-agent",
+      "lead-type"
     ]
   },
   "process": null

@@ -63,6 +63,7 @@ var Commands = []Command{
 	{"down", &Form{Words: 1}, []Kind{KindOperator}},
 	{"send", &Form{Words: 1, IDs: 1, Text: true}, []Kind{KindOperator, KindLead}},
 	{"lead command", &Form{Words: 2, Text: true, Flags: []string{"--cancel"}}, []Kind{KindOperator}},
+	{"lead type", &Form{Words: 2, Text: true}, []Kind{KindOperator}},
 	{"lead interrupt", &Form{Words: 2}, []Kind{KindOperator}},
 	{"unstick", &Form{Words: 1, IDs: 1}, []Kind{KindLead}},
 	{"report done", &Form{Words: 2, Text: true}, []Kind{KindWorker}},

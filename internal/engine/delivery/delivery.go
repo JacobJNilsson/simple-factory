@@ -93,8 +93,14 @@ type session struct {
 	held []string
 	// heldAt is when the oldest held note arrived. It is zero when nothing is held.
 	heldAt time.Time
-	// commands lists the slash commands that wait until the session waits for input, oldest first.
-	commands []string
+	// queued lists the commands and texts that wait until the session waits for input, oldest first.
+	queued []typed
+}
+
+// typed is one line of input that sfy types into a pane. A private line never reaches the log.
+type typed struct {
+	text    string
+	private bool
 }
 
 // restartGrace gives the hook a fresh grace period when the session starts to wait with queued messages.
@@ -205,42 +211,60 @@ func (d *Delivery) Note(name, text string) (Outcome, error) {
 // Command types a slash command into a session that waits for input, and holds it until the next turn end or idle report otherwise.
 // It never uses the channel, because only typed text runs as a command.
 func (d *Delivery) Command(name, text string) (Outcome, error) {
+	return d.typeOrHold(name, typed{text: text})
+}
+
+// Text is Command for plain text of the operator. The log holds no part of the text.
+func (d *Delivery) Text(name, text string) (Outcome, error) {
+	return d.typeOrHold(name, typed{text: text, private: true})
+}
+
+// typeOrHold types t into a session that waits for input and holds it otherwise.
+func (d *Delivery) typeOrHold(name string, t typed) (Outcome, error) {
 	if !d.reachable(name) {
 		return Skipped, nil
 	}
 	s := d.session(name)
 	if s.waiting && s.hookedAt.IsZero() && len(s.held) == 0 {
-		return Given, d.typeCommand(name, s, text)
+		return Given, d.typeCommand(name, s, t)
 	}
-	s.commands = append(s.commands, text)
-	d.logf("command held for %s until it waits", name)
+	s.queued = append(s.queued, t)
+	if t.private {
+		d.logf("text held for %s until it waits", name)
+	} else {
+		d.logf("command held for %s until it waits", name)
+	}
 	return Held, nil
 }
 
-// CancelCommands drops the held commands of a session and returns how many it dropped.
+// CancelCommands drops the held commands and texts of a session and returns how many it dropped.
 func (d *Delivery) CancelCommands(name string) int {
 	s := d.session(name)
-	n := len(s.commands)
-	s.commands = nil
+	n := len(s.queued)
+	s.queued = nil
 	return n
 }
 
-// typeCommand types one command, and the session then counts as busy until its next hook, because nobody has checked which hooks a built-in command fires.
+// typeCommand types one command or text, and the session then counts as busy until its next hook, because nobody has checked which hooks a built-in command fires.
 // The tick types and resends nothing in that state.
-func (d *Delivery) typeCommand(name string, s *session, text string) error {
+func (d *Delivery) typeCommand(name string, s *session, t typed) error {
 	s.waiting, s.hookSince = false, true
-	d.logf("command typed to %s: %s", name, text)
-	return d.d.Panes.Send(name, text)
+	if t.private {
+		d.logf("text typed to %s", name)
+	} else {
+		d.logf("command typed to %s: %s", name, t.text)
+	}
+	return d.d.Panes.Send(name, t.text)
 }
 
-// typeHeldCommand types the oldest held command and reports whether one waited.
+// typeHeldCommand types the oldest held command or text and reports whether one waited.
 func (d *Delivery) typeHeldCommand(name string, s *session) (bool, error) {
-	if len(s.commands) == 0 {
+	if len(s.queued) == 0 {
 		return false, nil
 	}
-	text := s.commands[0]
-	s.commands = s.commands[1:]
-	return true, d.typeCommand(name, s, text)
+	t := s.queued[0]
+	s.queued = s.queued[1:]
+	return true, d.typeCommand(name, s, t)
 }
 
 // TurnEnded records the end of a turn and gives the session one held command, or else a non-empty reminder, before anything else.

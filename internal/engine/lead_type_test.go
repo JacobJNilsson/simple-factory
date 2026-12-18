@@ -1,0 +1,157 @@
+package engine_test
+
+// These tests check sfy lead type: the operator types plain text into the lead as a user turn when it waits,
+// and sfy holds the text while the lead does not wait. Neither the answer nor sfy.log holds the text.
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestLeadTypeTypesTheTextIntoALeadThatWaits(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+	}{
+		{"one line", "Web: hi there"},
+		{"three lines keep their line breaks", "Web: first\nsecond\n\tthird"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v := newEnv(t)
+			mustOK(t, v.run("lead", "", "hook idle", ""))
+
+			a := v.run("", "", "lead type", tc.text)
+
+			mustOK(t, a)
+			if want := []string{"lead: " + tc.text}; !slices.Equal(v.l.sent, want) || a.Text != "Typed the text." {
+				t.Fatalf("typed %q, text %q", v.l.sent, a.Text)
+			}
+		})
+	}
+}
+
+func TestLeadTypeHoldsTheTextUntilTheTurnOfTheLeadEnds(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("lead", "", "hook busy", ""))
+
+	a := v.run("", "", "lead type", "Web: later")
+
+	mustOK(t, a)
+	if len(v.l.sent) != 0 || a.Text != "The lead does not wait for input now. sfy types the text when it waits." {
+		t.Fatalf("typed %q, text %q", v.l.sent, a.Text)
+	}
+	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
+	if want := []string{"lead: Web: later"}; !slices.Equal(v.l.sent, want) {
+		t.Fatalf("typed %q, want %q", v.l.sent, want)
+	}
+}
+
+func TestLeadTypeAndLeadCommandKeepTheOrderSentAndTypeOneEntryPerTurnEnd(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("lead", "", "hook busy", ""))
+	mustOK(t, v.run("", "", "lead type", "Web: first"))
+	mustOK(t, v.run("", "", "lead command", "", "/model", "opus"))
+	mustOK(t, v.run("", "", "lead type", "Web: third"))
+
+	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
+	if want := []string{"lead: Web: first"}; !slices.Equal(v.l.sent, want) {
+		t.Fatalf("after the first turn end typed %q, want %q", v.l.sent, want)
+	}
+	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
+	if want := []string{"lead: Web: first", "lead: /model opus"}; !slices.Equal(v.l.sent, want) {
+		t.Fatalf("after the second turn end typed %q, want %q", v.l.sent, want)
+	}
+	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
+	if want := []string{"lead: Web: first", "lead: /model opus", "lead: Web: third"}; !slices.Equal(v.l.sent, want) {
+		t.Fatalf("after the third turn end typed %q, want %q", v.l.sent, want)
+	}
+}
+
+func TestLeadTypeRefusesTextThatIsNotPlainInput(t *testing.T) {
+	tests := []struct {
+		name    string
+		text    string
+		mention string
+	}{
+		{"blank", " \n\t ", "needs text"},
+		{"slash command", "/model opus", "starts with /"},
+		{"slash command after spaces", "  /model opus", "starts with /"},
+		{"escape sequence", "Web: \x1b[A", "control characters"},
+		{"carriage return", "Web: a\rb", "control characters"},
+		{"over 16 KiB", strings.Repeat("a", 16<<10+1), "at most 16384 bytes"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v := newEnv(t)
+			mustOK(t, v.run("lead", "", "hook idle", ""))
+
+			a := v.run("", "", "lead type", tc.text)
+
+			mustFail(t, a, tc.mention)
+			if len(v.l.sent) != 0 {
+				t.Errorf("typed %q", v.l.sent)
+			}
+		})
+	}
+}
+
+func TestLeadTypeTakesExactly16KiB(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("lead", "", "hook idle", ""))
+
+	mustOK(t, v.run("", "", "lead type", strings.Repeat("a", 16<<10)))
+}
+
+func TestLeadTypeWithoutALeadFails(t *testing.T) {
+	v := newEnv(t)
+	v.l.dead = map[string]bool{"lead": true}
+
+	mustFail(t, v.run("", "", "lead type", "Web: hi"), "no lead runs")
+	if len(v.l.sent) != 0 {
+		t.Fatalf("typed %q", v.l.sent)
+	}
+}
+
+func TestLeadCommandCancelDropsAHeldTextAndCountsIt(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("", "", "lead type", "Web: dropped"))
+	mustOK(t, v.run("", "", "lead command", "", "/model", "opus"))
+
+	a := v.run("", "", "lead command", "", "--cancel")
+	mustOK(t, v.run("lead", "", "hook idle", ""))
+
+	mustOK(t, a)
+	if len(v.l.sent) != 0 || a.Text != "Dropped 2 held commands." {
+		t.Fatalf("typed %q, text %q", v.l.sent, a.Text)
+	}
+}
+
+func TestLeadTypeLeavesNoPartOfTheTextInTheLog(t *testing.T) {
+	v := newEnv(t)
+	var log strings.Builder
+	v.e.SetLog(&log)
+	mustOK(t, v.run("lead", "", "hook idle", ""))
+	mustOK(t, v.run("", "", "lead type", "Web: secret-typed"))
+	mustOK(t, v.run("", "", "lead type", "Web: secret-held"))
+	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
+
+	if got := log.String(); strings.Contains(got, "secret") || !strings.Contains(got, "text typed to lead") || !strings.Contains(got, "text held for lead") {
+		t.Fatalf("log: %q", got)
+	}
+	if want := []string{"lead: Web: secret-typed", "lead: Web: secret-held"}; !slices.Equal(v.l.sent, want) {
+		t.Fatalf("typed %q, want %q", v.l.sent, want)
+	}
+}
+
+func TestOnlyTheOperatorMayRunLeadType(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("lead", "", "hook idle", ""))
+
+	mustFail(t, v.run("lead", "", "lead type", "Web: hi"), "not for a lead")
+	mustFail(t, v.run("worker-t1", "t1", "lead type", "Web: hi"), "not for a worker")
+	if len(v.l.sent) != 0 {
+		t.Fatalf("typed %q", v.l.sent)
+	}
+}
