@@ -33,6 +33,44 @@ func (e *Engine) leadCommand(req protocol.Request) (string, error) {
 	return fmt.Sprintf("Typed %s.", line), err
 }
 
+// maxLeadText is the most bytes that sfy lead type types in one turn.
+const maxLeadText = 16 << 10
+
+// leadType types the operator's text into the lead as a user turn when it waits, and holds it otherwise.
+// The answer and the log never hold the text, because a web message may be long and private.
+func (e *Engine) leadType(req protocol.Request) (string, error) {
+	body := text(req, req.Args)
+	if err := checkLeadText(body); err != nil {
+		return "", err
+	}
+	outcome, err := e.notes.Text(protocol.Lead, body)
+	switch outcome {
+	case delivery.Held:
+		return "The lead does not wait for input now. sfy types the text when it waits.", err
+	case delivery.Skipped:
+		return "", errors.New("no lead runs, so sfy typed nothing")
+	}
+	return "Typed the text.", err
+}
+
+// checkLeadText fails for text that the lead's prompt would not take as plain input.
+// Other control characters than line feed and tab could carry escape sequences into the pane.
+// A text that starts with "/" is the job of sfy lead command.
+func checkLeadText(body string) error {
+	trimmed := strings.TrimSpace(body)
+	switch {
+	case trimmed == "":
+		return errors.New("sfy lead type needs text")
+	case len(body) > maxLeadText:
+		return fmt.Errorf("sfy lead type takes at most %d bytes of text", maxLeadText)
+	case strings.ContainsFunc(body, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }):
+		return errors.New("sfy lead type refuses control characters other than line feed and tab")
+	case strings.HasPrefix(trimmed, "/"):
+		return errors.New("sfy lead type refuses text that starts with /. Use sfy lead command for a slash command")
+	}
+	return nil
+}
+
 // leadInterrupt presses Escape once in the lead's pane, and only while a hook reports a turn.
 // A second Escape at an empty prompt opens Claude Code's rewind menu.
 func (e *Engine) leadInterrupt(protocol.Request) (string, error) {

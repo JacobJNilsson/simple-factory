@@ -306,6 +306,7 @@ var handlers = map[string]handler{
 	"down":                    (*Engine).downCommand,
 	"send":                    (*Engine).send,
 	"lead command":            (*Engine).leadCommand,
+	"lead type":               (*Engine).leadType,
 	"lead interrupt":          (*Engine).leadInterrupt,
 	"unstick":                 (*Engine).unstick,
 	"report done":             (*Engine).reportDone,
