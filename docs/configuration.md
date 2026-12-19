@@ -374,7 +374,7 @@ The worker and the reviewer of that task run a command that matches a pattern ou
 
 An unsandboxed command runs with your full user rights, and it can run code that the agent wrote. It can read your credentials and every file of the factory. Name only the commands that the task needs.
 
-- The lead writes the section when it creates the task. An edit may change it only before the task has a workspace, as for `## Protected`.
+- The lead writes the section when it creates the task. An edit may change it only before the task has a workspace, as for `## Protected`. A task from a drop or from another factory's lead is refused when it has the section. Add the section with `sfy task edit` after you review such a task.
 - `make test` matches only that exact command. `docker compose *` matches the command with or without arguments.
 - A call leaves the sandbox only when the patterns cover every command in it. A `cd`, a pipe, `&&`, a substitution, a subshell or a redirection to a file keeps the call in the sandbox. `2>&1` does not. Run each command in a call of its own.
 - sfy refuses a pattern whose first word holds `*`, a line that starts with `Bash(`, and a code fence in the section.

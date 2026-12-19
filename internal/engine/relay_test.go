@@ -166,6 +166,15 @@ func TestATaskForTheOwnFactoryFails(t *testing.T) {
 	noTasks(t, a)
 }
 
+func TestARelayedTaskWithAnUnsandboxedSectionFailsAndStoresNothing(t *testing.T) {
+	a, b := twoFactories(t)
+
+	ans := taskNewAt(a, "lead", issue(t, a, "lead"), "b", taskFile+"\n## Unsandboxed\n\n- make test\n")
+
+	mustFail(t, ans, "a task from a/lead cannot have an ## Unsandboxed section. Only the lead of this factory may add it")
+	noTasks(t, b)
+}
+
 func TestAnInvalidRelayedTaskFileCreatesNothing(t *testing.T) {
 	a, b := twoFactories(t)
 

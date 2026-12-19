@@ -106,6 +106,24 @@ func TestATaskDropCreatesANewTaskWithItsSourceAndTellsTheLead(t *testing.T) {
 	}
 }
 
+func TestATaskDropWithAnUnsandboxedSectionIsRejectedWithTheReason(t *testing.T) {
+	v := dropEnv(t)
+	v.dropFile(t, "1-alerts-a1.md", dropTask+"\n## Unsandboxed\n\n- make test\n")
+
+	v.pickUp(t)
+
+	if tasks, err := v.st.Tasks(); err != nil || len(tasks) != 0 {
+		t.Fatalf("tasks %+v, err %v", tasks, err)
+	}
+	if got := v.dropFolder(t, "rejected"); len(got) != 2 {
+		t.Errorf("rejected/ holds %v, want the drop and its reason", got)
+	}
+	got := v.replies(t, "alerts")
+	if len(got) != 1 || !strings.Contains(got[0], "a task from drop:alerts cannot have an ## Unsandboxed section") {
+		t.Fatalf("replies %q", got)
+	}
+}
+
 func TestABadDropMovesToRejected(t *testing.T) {
 	cases := map[string]string{
 		"operator": "To: lead\nFrom: operator\nId: a1\n\nx\n",

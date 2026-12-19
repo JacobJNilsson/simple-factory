@@ -428,6 +428,21 @@ func TestTaskEditReplacesTheGoalOfANewTask(t *testing.T) {
 	}
 }
 
+func TestTaskEditByTheLeadAddsAnUnsandboxedSectionToANewDropTask(t *testing.T) {
+	v := newEnv(t)
+	err := v.st.Create(task.Task{ID: "t1", Title: "Title", Description: "Do it.", Goal: "Done.", State: task.New, Source: "drop:alerts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := v.run("lead", "", "task edit", taskFile+"\n## Unsandboxed\n\n- make test\n", "t1")
+
+	mustOK(t, a)
+	if got := v.state(t, "t1").UnsandboxedCommands; len(got) != 1 || got[0] != "make test" {
+		t.Fatalf("unsandboxed commands %q", got)
+	}
+}
+
 const editedFile = "# Title\n\n## Description\n\nDo it.\n\n## Goal\n\nBetter.\n"
 
 func editGoal(v env, t *testing.T) {
