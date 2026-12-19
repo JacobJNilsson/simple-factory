@@ -341,7 +341,9 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 	if err := eng.RenewPushNotes(); err != nil {
 		_, _ = fmt.Fprintf(log, "%s push notes: %v\n", time.Now().Format(time.RFC3339), err)
 	}
-	return server.Serve(ctx, lock, socket(p.home), eng, tickEvery, log, release)
+	serveErr := server.Serve(ctx, lock, socket(p.home), eng, tickEvery, log, release)
+	// No request or tick runs now, so the held texts of the lead are final.
+	return errors.Join(serveErr, eng.HandOverTexts())
 }
 
 // startDrops creates the folders that senders write, removes old records, and takes the drops that arrived while sfy was down.

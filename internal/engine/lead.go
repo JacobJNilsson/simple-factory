@@ -53,6 +53,28 @@ func (e *Engine) leadType(req protocol.Request) (string, error) {
 	return "Typed the text.", err
 }
 
+// HandOverTexts sends the texts that sfy holds for the lead as messages from the operator, after one message from sfy that says why.
+// The sfy process runs it when it stops, because the held texts live in memory only. Held slash commands are dropped.
+// It tries every text. The log and the errors never hold a text.
+func (e *Engine) HandOverTexts() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	texts := e.notes.TakeTexts(protocol.Lead)
+	if len(texts) == 0 {
+		return nil
+	}
+	noun, handed := "texts", "They follow as messages"
+	if len(texts) == 1 {
+		noun, handed = "text", "It follows as a message"
+	}
+	errs := []error{e.message(protocol.Lead, "sfy", fmt.Sprintf("sfy held %d %s of the operator when it stopped or restarted. %s from the operator.", len(texts), noun, handed))}
+	for _, body := range texts {
+		errs = append(errs, e.message(protocol.Lead, "operator", body))
+	}
+	e.logf("handed %d held %s to lead", len(texts), noun)
+	return errors.Join(errs...)
+}
+
 // checkLeadText fails for text that the lead's prompt would not take as plain input.
 // Other control characters than line feed and tab could carry escape sequences into the pane.
 // A text that starts with "/" is the job of sfy lead command.
