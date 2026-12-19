@@ -17,16 +17,27 @@ type Sandbox struct {
 
 // Wrap returns the argv that runs argv in dir under the sandbox. tmp is the one temp folder that the command may write.
 // It uses bwrap on Linux and sandbox-exec on macOS. The command has no network limit.
+// On Linux the command also cannot reach the Docker socket or the user's systemd bus.
 func (s Sandbox) Wrap(goos, dir, tmp string, argv []string) ([]string, error) {
 	write := existing(append([]string{dir, tmp}, s.AllowWrite...))
 	deny := existing(s.DenyRead)
 	switch goos {
 	case "linux":
-		return bwrapArgv(dir, write, deny, argv), nil
+		return bwrapArgv(dir, write, append(deny, existing(hostSockets())...), argv), nil
 	case "darwin":
 		return append([]string{"sandbox-exec", "-p", seatbeltProfile(write, deny), "--"}, argv...), nil
 	}
 	return nil, fmt.Errorf("a sandboxed check is not supported on %s", goos)
+}
+
+// hostSockets lists the sockets that give a command control of the machine outside its sandbox:
+// the Docker socket and the user's systemd bus.
+func hostSockets() []string {
+	paths := []string{"/run/docker.sock", "/var/run/docker.sock", fmt.Sprintf("/run/user/%d/bus", os.Getuid())}
+	if runtime := os.Getenv("XDG_RUNTIME_DIR"); runtime != "" {
+		paths = append(paths, filepath.Join(runtime, "bus"))
+	}
+	return paths
 }
 
 // bwrapArgv mounts the root read-only, makes the write paths writable, and hides the denied paths.
