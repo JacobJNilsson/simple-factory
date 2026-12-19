@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"io"
@@ -55,6 +56,8 @@ func TestAskBuildGivesAnEmptyBuildForAProcessThatDoesNotKnowTheRequest(t *testin
 			return
 		}
 		defer func() { _ = conn.Close() }()
+		// Read the whole request first so the client's write cannot hit a closed socket.
+		_, _ = bufio.NewReader(conn).ReadBytes('\n')
 		_ = json.NewEncoder(conn).Encode(protocol.Answer{Error: `unknown command "features"`})
 	}()
 
