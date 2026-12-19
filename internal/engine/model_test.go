@@ -53,6 +53,18 @@ func TestTaskShowNamesTheModelOfATask(t *testing.T) {
 	}
 }
 
+func TestTaskShowNamesTheUnsandboxedCommandsOfATask(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("lead", "", "task new", "# T\n\n## Description\n\nd\n\n## Goal\n\ng\n\n## Unsandboxed\n\n- make test\n- docker compose *\n"))
+
+	a := v.run("lead", "", "task show", "", "t1")
+
+	mustOK(t, a)
+	if !strings.Contains(a.Text, "Unsandboxed commands: make test, docker compose *") {
+		t.Fatalf("show:\n%s", a.Text)
+	}
+}
+
 func TestEditChangesTheModelOfATaskWithAWorkspace(t *testing.T) {
 	v := newEnv(t)
 	if err := v.st.Create(task.Task{ID: "t1", Title: "T", Description: "d", Goal: "g", State: task.Queued, Source: "lead"}); err != nil {
