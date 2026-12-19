@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -60,6 +61,9 @@ func (e *Engine) createTask(t task.Task, source string) (task.Task, error) {
 	t.State, t.Source = task.New, source
 	if source == "lead" {
 		t.State = task.Queued
+	}
+	if len(t.UnsandboxedCommands) > 0 && cmp.Or(t.StatedSource(), t.FactorySource()) != "" {
+		return t, fmt.Errorf("a task from %s cannot have an ## Unsandboxed section. Only the lead of this factory may add it", source)
 	}
 	if t.ID, err = e.st.NextID(); err != nil {
 		return t, err
