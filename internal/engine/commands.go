@@ -188,6 +188,9 @@ func (e *Engine) taskEdit(req protocol.Request) (string, error) {
 	if t.Dir != "" && !slices.Equal(edited.Protected, t.Protected) {
 		return "", fmt.Errorf("task %s has a workspace, so its protected paths are fixed", t.ID)
 	}
+	if t.Dir != "" && !slices.Equal(edited.UnsandboxedCommands, t.UnsandboxedCommands) {
+		return "", fmt.Errorf("task %s has a workspace, so its unsandboxed commands are fixed", t.ID)
+	}
 	if t.Dir != "" && edited.Existing != t.Existing {
 		return "", fmt.Errorf("task %s has a workspace, so its branch is fixed", t.ID)
 	}

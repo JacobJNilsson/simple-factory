@@ -107,15 +107,16 @@ func TestMarkdownRoundTripKeepsEveryField(t *testing.T) {
 		in   task.Task
 	}{
 		{"every field without a push", task.Task{
-			Title:       "Fix it",
-			Description: "Broken.\n\nSecond paragraph.",
-			Goal:        "Fixed.",
-			Repo:        "git@example.com:x/y.git",
-			Check:       "make check",
-			Protected:   []string{"a/b", "c.go"},
-			After:       []string{"t1", "t4"},
-			Existing:    "chore/drop-parts",
-			Extra:       "## Notes\n\nSome notes.\n\n## Links\n\n- one\n- two",
+			Title:               "Fix it",
+			Description:         "Broken.\n\nSecond paragraph.",
+			Goal:                "Fixed.",
+			Repo:                "git@example.com:x/y.git",
+			Check:               "make check",
+			Protected:           []string{"a/b", "c.go"},
+			After:               []string{"t1", "t4"},
+			Existing:            "chore/drop-parts",
+			UnsandboxedCommands: []string{"make test", "docker compose *"},
+			Extra:               "## Notes\n\nSome notes.\n\n## Links\n\n- one\n- two",
 		}},
 		{"a held task", task.Task{Title: "Fix it", Description: "Broken.", Goal: "Fixed.", Push: task.PushHold}},
 	}
@@ -165,7 +166,7 @@ func assertFormat(t *testing.T, err error, problem, section string) {
 }
 
 func TestParseFailsOnADuplicateSection(t *testing.T) {
-	for _, name := range []string{"Description", "Goal", "Repo", "Check", "Protected"} {
+	for _, name := range []string{"Description", "Goal", "Repo", "Check", "Protected", "Unsandboxed"} {
 		md := "# T\n\n## Description\n\nD.\n\n## Goal\n\nG.\n\n## " + name + "\n\nx\n\n## " + name + "\n\ny\n"
 
 		_, err := task.Parse(md)
@@ -295,6 +296,44 @@ func TestLabelNamesWhatTheTaskWaitsFor(t *testing.T) {
 			if got := tt.task.Label(all); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
+		})
+	}
+}
+
+func TestParseReadsTheUnsandboxedCommandPatterns(t *testing.T) {
+	md := "# T\n\n## Description\n\nD.\n\n## Goal\n\nG.\n\n## Unsandboxed\n\n- make test\ndocker compose *\n- `go test ./...`\n"
+
+	got, err := task.Parse(md)
+
+	if err != nil {
+		t.Fatalf("Parse: %s", err)
+	}
+	want := []string{"make test", "docker compose *", "go test ./..."}
+	if !reflect.DeepEqual(got.UnsandboxedCommands, want) {
+		t.Fatalf("patterns %q, want %q", got.UnsandboxedCommands, want)
+	}
+	if got.Extra != "" {
+		t.Fatalf("extra %q, want none", got.Extra)
+	}
+}
+
+func TestParseRefusesAnUnsandboxedSectionThatWidensTheRule(t *testing.T) {
+	tests := []struct {
+		name    string
+		body    string
+		problem string
+	}{
+		{"a wildcard in the command name", "- * test", "a command name with * in"},
+		{"a Bash wrapper", "- Bash(make test)", "a Bash(...) wrapper in"},
+		{"a code fence", "```\nmake test\n```", "a code fence in"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			md := "# T\n\n## Description\n\nD.\n\n## Goal\n\nG.\n\n## Unsandboxed\n\n" + tt.body + "\n"
+
+			_, err := task.Parse(md)
+
+			assertFormat(t, err, tt.problem, "Unsandboxed")
 		})
 	}
 }

@@ -49,6 +49,8 @@ type Task struct {
 	// Type is the optional Conventional Commits type from the Type section. It decides the branch prefix.
 	Type      string
 	Protected []string
+	// UnsandboxedCommands lists the command patterns from the Unsandboxed section. The task's sessions run them outside the sandbox.
+	UnsandboxedCommands []string
 	// After lists the ids of tasks that must be done before sfy starts this task's worker.
 	After []string
 	// Push is the value of the Push section, or empty when the task file has none.
@@ -188,7 +190,7 @@ func Parse(md string) (Task, error) {
 		}
 		body := strings.Trim(strings.Join(buf, "\n"), "\n")
 		switch name {
-		case "Description", "Goal", "Repo", "Check", "Type", "Protected", "After", "Push", "Branch", "Model", "Reviewer model", "List":
+		case "Description", "Goal", "Repo", "Check", "Type", "Protected", "Unsandboxed", "After", "Push", "Branch", "Model", "Reviewer model", "List":
 			if _, seen := sections[name]; seen && dup == "" {
 				dup = name
 			}
@@ -295,6 +297,9 @@ func Parse(md string) (Task, error) {
 		return Task{}, &FormatError{Problem: "invalid section", Section: "List"}
 	}
 	t.Protected = listItems(sections["Protected"])
+	if t.UnsandboxedCommands, err = commandPatterns(sections["Unsandboxed"]); err != nil {
+		return Task{}, err
+	}
 	for _, id := range strings.FieldsFunc(sections["After"], func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
 		if id != "-" {
 			t.After = append(t.After, id)
@@ -314,6 +319,26 @@ func listItems(body string) []string {
 		}
 	}
 	return items
+}
+
+// commandPatterns reads the command patterns of the Unsandboxed section.
+// It refuses forms that widen what the patterns cover: a code fence, a Bash(...) wrapper and a wildcard in the command name.
+func commandPatterns(body string) ([]string, error) {
+	for _, line := range strings.Split(body, "\n") {
+		if _, ok := fenceStart(line); ok {
+			return nil, &FormatError{Problem: "a code fence in", Section: "Unsandboxed"}
+		}
+	}
+	patterns := listItems(body)
+	for _, p := range patterns {
+		if strings.HasPrefix(p, "Bash(") {
+			return nil, &FormatError{Problem: "a Bash(...) wrapper in", Section: "Unsandboxed"}
+		}
+		if strings.Contains(strings.Fields(p)[0], "*") {
+			return nil, &FormatError{Problem: "a command name with * in", Section: "Unsandboxed"}
+		}
+	}
+	return patterns, nil
 }
 
 // validBranch limits a branch name to plain characters, so it cannot act as a git option or a permission rule pattern.
@@ -428,6 +453,7 @@ func oneLine(section, body string) (string, error) {
 func (t Task) WithFileFieldsOf(edited Task) Task {
 	t.Title, t.Description, t.Goal = edited.Title, edited.Description, edited.Goal
 	t.Repo, t.Check, t.Protected = edited.Repo, edited.Check, edited.Protected
+	t.UnsandboxedCommands = edited.UnsandboxedCommands
 	t.After, t.Type, t.Extra, t.Push = edited.After, edited.Type, edited.Extra, edited.Push
 	t.Existing, t.Model, t.ReviewerModel, t.List = edited.Existing, edited.Model, edited.ReviewerModel, edited.List
 	return t
@@ -465,6 +491,12 @@ func (t Task) Markdown() string {
 		b.WriteString("\n## Protected\n\n")
 		for _, p := range t.Protected {
 			fmt.Fprintf(&b, "- %s\n", p)
+		}
+	}
+	if len(t.UnsandboxedCommands) > 0 {
+		b.WriteString("\n## Unsandboxed\n\n")
+		for _, c := range t.UnsandboxedCommands {
+			fmt.Fprintf(&b, "- %s\n", c)
 		}
 	}
 	if len(t.After) > 0 {

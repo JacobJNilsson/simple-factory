@@ -288,7 +288,7 @@ func checkRoundTrip(t task.Task) error {
 	}
 	same := back.Title == t.Title && back.Description == t.Description && back.Goal == t.Goal &&
 		back.Repo == t.Repo && back.Existing == t.Existing && back.Check == t.Check && back.Type == t.Type && back.Push == t.Push && back.Model == t.Model && back.ReviewerModel == t.ReviewerModel && back.Extra == t.Extra &&
-		slices.Equal(back.Protected, t.Protected) && slices.Equal(back.After, t.After)
+		slices.Equal(back.Protected, t.Protected) && slices.Equal(back.UnsandboxedCommands, t.UnsandboxedCommands) && slices.Equal(back.After, t.After)
 	if !same {
 		return fmt.Errorf("store: task %s does not parse back to the same fields", t.ID)
 	}

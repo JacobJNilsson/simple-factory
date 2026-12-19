@@ -613,6 +613,15 @@ func TestTaskEditRefusesNewProtectedPathsOnceTheWorkspaceExists(t *testing.T) {
 	mustFail(t, a, "protected paths are fixed")
 }
 
+func TestTaskEditRefusesNewUnsandboxedCommandsOnceTheWorkspaceExists(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 0)
+
+	a := v.run("lead", "", "task edit", taskFile+"\n## Unsandboxed\n\n- make test\n", "t1")
+
+	mustFail(t, a, "unsandboxed commands are fixed")
+}
+
 func TestTaskEditAllowsANewRepoBeforeTheWorkspaceExists(t *testing.T) {
 	v := newEnv(t)
 	v.seed(t, task.Queued, 0)
