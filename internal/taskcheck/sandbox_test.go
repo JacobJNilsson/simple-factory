@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,35 @@ func TestWrapOnLinuxBindsTheWritePathsAndHidesTheDeniedOnes(t *testing.T) {
 	}
 	if strings.Contains(line, "/no/such/path") {
 		t.Errorf("argv names a missing path: %v", argv)
+	}
+}
+
+func TestWrapOnLinuxHidesTheUserBusAndTheDockerSocket(t *testing.T) {
+	dir, tmp, runtime := t.TempDir(), t.TempDir(), t.TempDir()
+	bus := filepath.Join(runtime, "bus")
+	if err := os.WriteFile(bus, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", runtime)
+
+	argv, err := taskcheck.Sandbox{}.Wrap("linux", dir, tmp, []string{"true"})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := " " + strings.Join(argv, " ") + " "
+	masked := []string{bus, "/run/docker.sock", "/var/run/docker.sock", "/run/user/" + strconv.Itoa(os.Getuid()) + "/bus"}
+	for _, p := range masked {
+		resolved, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			continue
+		}
+		if want := " --ro-bind /dev/null " + resolved + " "; !strings.Contains(line, want) {
+			t.Errorf("argv lacks %q: %v", want, argv)
+		}
+	}
+	if !strings.Contains(line, " --ro-bind /dev/null "+realPath(t, bus)+" ") {
+		t.Errorf("argv does not mask the bus of XDG_RUNTIME_DIR: %v", argv)
 	}
 }
 

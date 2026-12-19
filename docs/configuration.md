@@ -459,7 +459,7 @@ A leading `~/` in the first word means your home folder. The default is an empty
 
 A task may have a `## Check` section with one command line. When the worker reports done, sfy runs that command in the task's workspace. A pass starts the review. A failure goes back to the worker as a message, with the command, the error and the last 8 KiB of the output, and no reviewer starts. A failed check counts as a review round.
 
-The command runs in a sandbox with the worker's `allow_write` and `deny_read` lists. It uses `bwrap` on Linux and `sandbox-exec` on macOS, and it leaves the network open. A check that needs another write path, such as a build cache, needs that path in `allow_write`.
+The command runs in a sandbox with the worker's `allow_write` and `deny_read` lists. It uses `bwrap` on Linux and `sandbox-exec` on macOS, and it leaves the network open. On Linux the sandbox also hides the Docker socket and the user's systemd bus socket, so a check cannot control the host through them. A check that needs another write path, such as a build cache, needs that path in `allow_write`.
 
 With `agent_prefix` set, the check runs behind the prefix, and the prefix runs outside the sandbox. The order is `<agent_prefix> <sandbox> sh -c <command>`. sfy probes the prefix first, as before an agent's start. A shell agent command runs behind the prefix only when its `run` entry holds `{task_check}`, so the gate of the next section never does. When the probe fails, the check does not run and counts no round. The task moves to `escalated` at its worker, and the lead and the operator get the error. After the fix, `sfy task resume <id>` lets the worker run `sfy report done` again.
 
