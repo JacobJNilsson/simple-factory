@@ -156,7 +156,7 @@ The sandbox of workers, reviewers and task checks hides the `private/` folder of
 
 The folder is a sandbox rule and not encryption. These can still read it:
 
-- an agent with `sandbox = false`, and a command in `excluded_commands`,
+- an agent with `sandbox = false`, a command in `excluded_commands`, and a command in a task's `## Unsandboxed` section,
 - a session that an older sfy started, and a session that started before the factory existed,
 - any other program that runs as your user.
 
@@ -358,6 +358,27 @@ excluded_commands = ["<tool> *"]
 ```
 
 The worker instructions go in `prompts/worker-repo.d/pr.md`. They tell the worker to open the pull request after the push that sfy asks for. The lead instructions go in `prompts/lead.d/pr.md`. They tell it to merge the pull request instead of running `sfy task integrate`. Replace `<tool>` with the command that talks to your hosting service. The lead's settings deny `gh pr merge`, so the tool must be another command, or you merge the pull request yourself.
+
+## Run commands of one task outside the sandbox
+
+Some commands cannot run in the sandbox. A test run that starts containers needs the Docker socket, for example. A task can name such commands in an `## Unsandboxed` section. Write one command pattern per line, in Claude Code's permission rule syntax:
+
+```markdown
+## Unsandboxed
+
+- make test
+- docker compose *
+```
+
+The worker and the reviewer of that task run a command that matches a pattern outside the sandbox and without a prompt. Other tasks and the lead are not affected.
+
+An unsandboxed command runs with your full user rights, and it can run code that the agent wrote. It can read your credentials and every file of the factory. Name only the commands that the task needs.
+
+- The lead writes the section when it creates the task. An edit may change it only before the task has a workspace, as for `## Protected`.
+- `make test` matches only that exact command. `docker compose *` matches the command with or without arguments.
+- A call leaves the sandbox only when the patterns cover every command in it. A `cd`, a pipe, `&&`, a substitution, a subshell or a redirection to a file keeps the call in the sandbox. `2>&1` does not. Run each command in a call of its own.
+- sfy refuses a pattern whose first word holds `*`, a line that starts with `Bash(`, and a code fence in the section.
+- The task's `## Check` keeps its sandbox, which hides the Docker socket. Do not name a command that needs Docker in `## Check`. Let the worker and the reviewer run it from the section.
 
 ## Note delivery
 

@@ -834,6 +834,46 @@ func TestSessionRulesAddAllowRulesAndExcludedCommandsForOneKind(t *testing.T) {
 	}
 }
 
+func TestATasksUnsandboxedCommandsGetAnAllowRuleAndLeaveTheSandbox(t *testing.T) {
+	cases := map[string]struct {
+		spec          session.Spec
+		wantExcluded  []string
+		wantBashRules []string
+	}{
+		"worker": {
+			spec:          worker(),
+			wantExcluded:  []string{"sfy report *", "sfy inbox", "make test", "docker compose *"},
+			wantBashRules: []string{"Bash(sfy report *)", "Bash(sfy inbox)", "Bash(make test)", "Bash(docker compose *)"},
+		},
+		"reviewer": {
+			spec:          reviewerSpec(),
+			wantExcluded:  []string{"sfy verdict *", "sfy report blocked *", "sfy inbox", "make test", "docker compose *"},
+			wantBashRules: []string{"Bash(sfy verdict *)", "Bash(sfy report blocked *)", "Bash(sfy inbox)", "Bash(make test)", "Bash(docker compose *)"},
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			home := t.TempDir()
+			p := claude.New(config.Config{}, home, bin, []string{home})
+			spec := c.spec
+			spec.UnsandboxedCommands = []string{"make test", "docker compose *"}
+			command(t, p, spec)
+
+			s := readSettings(t, home, spec.Name)
+
+			if !slices.Equal(s.Sandbox.ExcludedCommands, c.wantExcluded) {
+				t.Errorf("excludedCommands\n got %v\nwant %v", s.Sandbox.ExcludedCommands, c.wantExcluded)
+			}
+			wantRules := slices.Clone(c.wantBashRules)
+			slices.Sort(wantRules)
+			if got := bashRules(s.Permissions.Allow); !slices.Equal(got, wantRules) {
+				t.Errorf("Bash rules\n got %v\nwant %v", got, wantRules)
+			}
+		})
+	}
+}
+
 // table is a settings table with any JSON value.
 type table map[string]any
 

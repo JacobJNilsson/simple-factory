@@ -1511,6 +1511,28 @@ func TestStartedSessionsCarryTheTasksProtectedPaths(t *testing.T) {
 	}
 }
 
+func TestStartedSessionsCarryOnlyTheirOwnTasksUnsandboxedCommands(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("lead", "", "task new", taskFile+"\n## Unsandboxed\n\n- make test\n- docker compose *\n"))
+	mustOK(t, v.run("lead", "", "task new", taskFile))
+	want := map[string][]string{
+		"worker-t1":   {"make test", "docker compose *"},
+		"review-t1-1": {"make test", "docker compose *"},
+		"worker-t2":   nil,
+	}
+
+	v.tick(t)
+	mustOK(t, v.run("worker-t1", "t1", "report done", "", "finished"))
+
+	got := map[string][]string{}
+	for _, s := range v.l.started {
+		got[s.Name] = s.UnsandboxedCommands
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unsandboxed commands %v, want %v", got, want)
+	}
+}
+
 func TestResumeReturnsAWorkingTaskToWorking(t *testing.T) {
 	v := newEnv(t)
 	v.seed(t, task.Working, 0)

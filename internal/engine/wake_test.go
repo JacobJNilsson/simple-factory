@@ -37,16 +37,16 @@ var wakeAll = config.Wake{Worker: true, Reviewer: true, MaxPerHour: 3}
 
 // permissions holds the spec fields that decide what a session may do.
 type permissions struct {
-	ReadOnly, Unsandboxed         bool
-	AllowWrite, DenyRead, PassEnv *[]string
-	Protected                     []string
-	Dir, Model, Branch, TaskFile  string
+	ReadOnly, Unsandboxed          bool
+	AllowWrite, DenyRead, PassEnv  *[]string
+	Protected, UnsandboxedCommands []string
+	Dir, Model, Branch, TaskFile   string
 }
 
 func permissionsOf(s session.Spec) permissions {
 	return permissions{
 		ReadOnly: s.ReadOnly, Unsandboxed: s.Unsandboxed,
-		AllowWrite: s.AllowWrite, DenyRead: s.DenyRead, PassEnv: s.PassEnv, Protected: s.Protected,
+		AllowWrite: s.AllowWrite, DenyRead: s.DenyRead, PassEnv: s.PassEnv, Protected: s.Protected, UnsandboxedCommands: s.UnsandboxedCommands,
 		Dir: s.Dir, Model: s.Model, Branch: s.Branch, TaskFile: s.TaskFile,
 	}
 }

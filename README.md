@@ -88,6 +88,8 @@ To work on an existing branch of the remote, such as the branch of your pull req
 
 To choose the model of a task, add a `## Model` section with one line, the model name of the task's worker, such as `opus` or `sonnet`. It overrides `[models] worker` in `config.toml` for that task only. A `## Reviewer model` section does the same for the task's reviewer and overrides `[models] reviewer`. An empty or missing section keeps the configured model. A name may hold letters, digits, `.`, `-`, `[` and `]`, and sfy refuses any other name. `sfy task show` and `status.md` show the models that a task sets. An edit may change them, even after the task has a workspace. The next agent start uses the new model. A planning task on `opus` and an implementation task on `sonnet` can follow each other with `## After`.
 
+To let a task's worker and reviewer run some commands outside the sandbox, such as `docker compose *`, add an `## Unsandboxed` section with one command pattern per line. Such a command runs with your full user rights, so name only what the task needs. [Run commands of one task outside the sandbox](docs/configuration.md#run-commands-of-one-task-outside-the-sandbox) explains the rules.
+
 sfy keeps its state in `~/.sfy`:
 
 - `tasks/` holds one folder for each task.
