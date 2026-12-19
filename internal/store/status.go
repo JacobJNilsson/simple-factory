@@ -26,9 +26,17 @@ func RenderStatusLabeled(tasks []task.Task, label func(task.Task) string) string
 		}
 		title := strings.ReplaceAll(t.ShownTitle(), "|", `\|`)
 		agents := cmp.Or(strings.Join(Agents(t), ", "), "-")
-		fmt.Fprintf(&b, "| %s | %s | %s | %d | %s | %s |\n", t.ID, title, label(t), t.Round, agents+models(t), changed)
+		fmt.Fprintf(&b, "| %s | %s | %s | %d | %s | %s |\n", t.ID, title, label(t), t.Round, agents+models(t)+unsandboxedMark(t), changed)
 	}
 	return b.String()
+}
+
+// unsandboxedMark flags a task whose sessions run some commands outside the sandbox, and is empty for any other task.
+func unsandboxedMark(t task.Task) string {
+	if len(t.UnsandboxedCommands) == 0 {
+		return ""
+	}
+	return " (unsandboxed commands)"
 }
 
 // StatusOrder returns the unarchived tasks in the order of status.md.

@@ -423,6 +423,18 @@ func TestRenderStatusShowsTheModelsThatATaskSets(t *testing.T) {
 	}
 }
 
+func TestRenderStatusMarksATaskWithUnsandboxedCommands(t *testing.T) {
+	tk := sample("t3", task.Working)
+	tk.Model = "opus"
+	tk.UnsandboxedCommands = []string{"make test"}
+
+	out := store.RenderStatus([]task.Task{tk})
+
+	if !strings.Contains(out, "worker-t3 (worker model opus) (unsandboxed commands)") {
+		t.Fatalf("mark missing:\n%s", out)
+	}
+}
+
 func TestRenderStatusShowsADashForAgentsOfAQueuedTask(t *testing.T) {
 	out := store.RenderStatus([]task.Task{sample("t1", task.Queued)})
 

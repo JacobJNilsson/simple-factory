@@ -159,6 +159,9 @@ func (e *Engine) taskShow(req protocol.Request) (string, error) {
 	if t.ReviewerModel != "" {
 		fmt.Fprintf(&b, "Reviewer model: %s\n", t.ReviewerModel)
 	}
+	if len(t.UnsandboxedCommands) > 0 {
+		fmt.Fprintf(&b, "Unsandboxed commands: %s\n", strings.Join(t.UnsandboxedCommands, ", "))
+	}
 	fmt.Fprintf(&b, "\n%s", t.Markdown())
 	for _, v := range verdicts {
 		if v.Feedback {
