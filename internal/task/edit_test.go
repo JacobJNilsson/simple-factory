@@ -47,21 +47,22 @@ func TestParseTrimsBackticksFromProtectedPaths(t *testing.T) {
 // taskFields mirrors task.Task field for field. The conversion below stops compiling when task.Task gains,
 // loses or reorders a field, which forces this file to say whether an edit keeps or replaces the new field.
 type taskFields struct {
-	ID            string
-	Title         string
-	Description   string
-	Goal          string
-	Repo          string
-	Check         string
-	Type          string
-	Protected     []string
-	After         []string
-	Push          task.Push
-	Existing      string
-	Model         string
-	ReviewerModel string
-	List          string
-	Extra         string
+	ID                  string
+	Title               string
+	Description         string
+	Goal                string
+	Repo                string
+	Check               string
+	Type                string
+	Protected           []string
+	UnsandboxedCommands []string
+	After               []string
+	Push                task.Push
+	Existing            string
+	Model               string
+	ReviewerModel       string
+	List                string
+	Extra               string
 
 	State    task.State
 	Before   task.State
@@ -94,7 +95,7 @@ var _ = taskFields(task.Task{})
 func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 	stored := task.Task{
 		ID: "s-ID", Title: "s-Title", Description: "s-Description", Goal: "s-Goal", Repo: "s-Repo",
-		Check: "s-Check", Type: "s-Type", Protected: []string{"s-Protected"}, After: []string{"s-After"},
+		Check: "s-Check", Type: "s-Type", Protected: []string{"s-Protected"}, UnsandboxedCommands: []string{"s-Unsandboxed"}, After: []string{"s-After"},
 		Existing: "s-Existing", Model: "s-Model", ReviewerModel: "s-RModel", List: "s-List", Extra: "s-Extra", State: "s-State", Before: "s-Before", Round: 3,
 		Archived: true, Source: "s-Source", SourceID: "s-SourceID", Progress: "s-Progress", Note: "s-Note", Pushed: "s-Pushed", Blocked: task.Block{Agent: "s-Agent"}, SlotWait: time.Unix(500, 0), Gone: "s-Gone", Reason: "s-Reason", Pending: []string{"s-Pending"},
 		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", PushURL: "s-PushURL", Dir: "s-Dir", Updated: time.Unix(1000, 0),
@@ -102,7 +103,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 	}
 	edited := task.Task{
 		ID: "e-ID", Title: "e-Title", Description: "e-Description", Goal: "e-Goal", Repo: "e-Repo",
-		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, After: []string{"e-After"}, Push: task.PushHold,
+		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, UnsandboxedCommands: []string{"e-Unsandboxed"}, After: []string{"e-After"}, Push: task.PushHold,
 		Existing: "e-Existing", Model: "e-Model", ReviewerModel: "e-RModel", List: "e-List", Extra: "e-Extra", State: "e-State", Before: "e-Before", Round: 9,
 		Archived: false, Source: "e-Source", SourceID: "e-SourceID", Progress: "e-Progress", Note: "e-Note", Pushed: "e-Pushed", Blocked: task.Block{Agent: "e-Agent"}, SlotWait: time.Unix(600, 0), Gone: "e-Gone", Reason: "e-Reason", Pending: []string{"e-Pending"},
 		Reopened: false, Pushing: false, Released: false, Branch: "e-Branch", Lease: "e-Lease", PushURL: "e-PushURL", Dir: "e-Dir", Updated: time.Unix(2000, 0),
@@ -111,7 +112,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 	// File fields come from edited, and every other field comes from stored.
 	want := task.Task{
 		ID: "s-ID", Title: "e-Title", Description: "e-Description", Goal: "e-Goal", Repo: "e-Repo",
-		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, After: []string{"e-After"}, Push: task.PushHold,
+		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, UnsandboxedCommands: []string{"e-Unsandboxed"}, After: []string{"e-After"}, Push: task.PushHold,
 		Existing: "e-Existing", Model: "e-Model", ReviewerModel: "e-RModel", List: "e-List", Extra: "e-Extra", State: "s-State", Before: "s-Before", Round: 3,
 		Archived: true, Source: "s-Source", SourceID: "s-SourceID", Progress: "s-Progress", Note: "s-Note", Pushed: "s-Pushed", Blocked: task.Block{Agent: "s-Agent"}, SlotWait: time.Unix(500, 0), Gone: "s-Gone", Reason: "s-Reason", Pending: []string{"s-Pending"},
 		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", PushURL: "s-PushURL", Dir: "s-Dir", Updated: time.Unix(1000, 0),
