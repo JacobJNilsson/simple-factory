@@ -437,6 +437,70 @@ func TestUserHookActsForTheFactoryThatRegisteredTheSessionAmongTwoOfOneFolder(t 
 	}
 }
 
+func TestNoteHookReportsTheTurnThatItsTextStarts(t *testing.T) {
+	cases := []struct {
+		name         string
+		note         string
+		wantCode     int
+		wantCommands []string
+	}{
+		{"waiting note", "From main:\nPlease rebase.", 2, []string{"hook busy"}},
+		{"empty file", "", 0, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			env, home := socketEnv(t)
+			path, _ := claude.NotePath(home, "worker-t1")
+			commands := fakeSfy(t, home)
+			if c.note != "" {
+				if err := claude.AppendNote(path, "", c.note); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			code, _, _ := noteHookRun(env, "note")
+
+			if code != c.wantCode || !slices.Equal(*commands, c.wantCommands) {
+				t.Fatalf("code %d, commands %q", code, *commands)
+			}
+		})
+	}
+}
+
+func TestWorkingHookReportsATurnOfTheMainConversation(t *testing.T) {
+	cases := []struct {
+		name         string
+		stdin        string
+		wantCommands []string
+	}{
+		{"main conversation", `{"hook_event_name":"PreToolUse","tool_name":"Bash"}`, []string{"hook busy"}},
+		{"subagent", `{"hook_event_name":"PreToolUse","agent_id":"a1"}`, nil},
+		{"broken json", `{"agent_id"`, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			env, home := socketEnv(t)
+			commands := fakeSfy(t, home)
+
+			code, out, errb := noteHookRunWith(env, "working", c.stdin)
+
+			if code != 0 || out != "" || errb != "" || !slices.Equal(*commands, c.wantCommands) {
+				t.Fatalf("code %d, stdout %q, stderr %q, commands %q", code, out, errb, *commands)
+			}
+		})
+	}
+}
+
+func TestWorkingHookExitsQuietlyWithoutASfyProcess(t *testing.T) {
+	env, _ := socketEnv(t)
+
+	code, out, errb := noteHookRunWith(env, "working", `{"tool_name":"Bash"}`)
+
+	if code != 0 || out != "" || errb != "" {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errb)
+	}
+}
+
 func TestRunReportsAFormThatMatchesNoHook(t *testing.T) {
 	for _, args := range [][]string{nil, {"idle", "x"}, {"--user", "bogus"}} {
 		_, err := Run(args, envOf(nil), strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{}, nil, nil)

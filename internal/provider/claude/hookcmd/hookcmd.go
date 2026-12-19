@@ -28,7 +28,7 @@ const (
 )
 
 // sessionEvents lists the hook events that the settings of a started session run.
-var sessionEvents = []string{"turn-ended", "permission", "idle", "busy", "note", "note-watch"}
+var sessionEvents = []string{"turn-ended", "permission", "idle", "busy", "working", "note", "note-watch"}
 
 // userEvents lists the events that the hooks in the user settings report.
 var userEvents = []string{"turn-ended", "permission", "idle", "busy"}
@@ -61,7 +61,9 @@ func Run(args []string, env func(string) string, stdin io.Reader, stdout, stderr
 	case len(args) != 1:
 		return exitFailed, &UsageError{`wrong arguments for "hook"`}
 	case args[0] == "note" || args[0] == "note-watch":
-		return noteHook(args[0], env, stdin, stdout, stderr), nil
+		return noteHook(args[0], env, stdin, stdout, stderr, caller), nil
+	case args[0] == "working":
+		return workingHook(env, stdin, caller), nil
 	case args[0] == "merge-guard":
 		return mergeGuardHook(env, stdin, stderr), nil
 	case args[0] == "turn-ended":
@@ -175,9 +177,9 @@ func hookEventName(stdin io.Reader) string {
 func agentName(env func(string) string) string { return protocol.AgentName(env("SFY_AGENT")) }
 
 // noteHook runs the two hooks that deliver notes through the session's note file. It needs no sfy process.
-// note-watch prints the SessionStart or CwdChanged output that names the file. note prints the file's text to stderr and exits with exitWake.
+// note-watch prints the SessionStart or CwdChanged output that names the file. note prints the file's text to stderr, reports the turn that the text starts and exits with exitWake.
 // A caller with no session name, such as a registered lead, gets no output and exit code 0.
-func noteHook(event string, env func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
+func noteHook(event string, env func(string) string, stdin io.Reader, stdout, stderr io.Writer, caller func() protocol.Caller) int {
 	path, ok := claude.NotePath(config.Home(env), agentName(env))
 	if !ok {
 		return exitOK
@@ -193,6 +195,7 @@ func noteHook(event string, env func(string) string, stdin io.Reader, stdout, st
 	}
 	text, err := drainNoteText(env, path)
 	if text != "" {
+		reportBusy(env, caller())
 		_, _ = fmt.Fprintln(stderr, text)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "sfy: %v\n", err)
@@ -204,6 +207,21 @@ func noteHook(event string, env func(string) string, stdin io.Reader, stdout, st
 		return exitFailed
 	}
 	return exitOK
+}
+
+// workingHook is the PreToolUse hook that tells sfy a turn runs, so the busy flag recovers at the next tool call.
+// A tool call of a subagent says nothing about the lead, which may be idle then. It always exits with 0 and prints nothing, because exit code 2 blocks the tool call.
+func workingHook(env func(string) string, stdin io.Reader, caller func() protocol.Caller) int {
+	raw, _ := io.ReadAll(stdin)
+	if in, err := claude.ParseHookInput(raw); err == nil && in.AgentID == "" {
+		reportBusy(env, caller())
+	}
+	return exitOK
+}
+
+// reportBusy tells the sfy process that the session's turn runs. The agent needs no answer, so a failed report is ignored.
+func reportBusy(env func(string) string, caller protocol.Caller) {
+	_, _ = server.Call(filepath.Join(config.Home(env), "sfy.sock"), protocol.Request{Caller: caller, Command: "hook busy"})
 }
 
 // drainNoteText empties the note file at path and returns the text that still waits.
@@ -232,9 +250,7 @@ func turnEndedHook(env func(string) string, stdin io.Reader, stderr io.Writer, c
 		}
 		if text != "" {
 			// The turn goes on, so sfy must not count the session as waiting. A failed report must not hide the text.
-			busy := req
-			busy.Command = "hook busy"
-			_, _ = server.Call(filepath.Join(config.Home(env), "sfy.sock"), busy)
+			reportBusy(env, req.Caller)
 			_, _ = fmt.Fprintln(stderr, text)
 			return exitWake, nil
 		}

@@ -116,7 +116,7 @@ sfy keeps its state in `~/.sfy`:
 | `sfy task new --factory <factory> <file>` | Lets the lead create a task in another factory on the machine. The task starts in `new` there with the source `<factory>/lead`, and the command prints that factory's task id. |
 | `sfy lead command <text>` | Types a slash command, such as `/effort high`, into the lead when it waits for input. While the lead runs a turn, sfy holds the command until the turn ends. `sfy lead command --cancel` drops the held commands and the held texts of `sfy lead type`. sfy refuses `/clear`, `/reset`, `/new`, `/exit`, `/quit` and `/logout`. |
 | `sfy lead type <text>` | Types the text into the lead as a user turn when it waits for input. The text may span lines and may not start with `/`. While the lead runs a turn or shows a dialog, sfy holds the text until the lead waits. sfy keeps held texts in memory only, so an sfy restart drops them. |
-| `sfy lead interrupt` | Presses Escape once in the lead while it runs a turn, which stops the turn. |
+| `sfy lead interrupt` | Presses Escape once in the lead while it runs a turn, which stops the turn. The lead reports a running turn at each tool call, so a second press works while the turn goes on. |
 | `sfy help` | Lists every command. |
 
 ## Send from a program
