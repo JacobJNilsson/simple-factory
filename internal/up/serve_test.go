@@ -13,6 +13,8 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/server"
 )
 
 // longHome returns a home whose socket path is over every platform limit.
@@ -203,5 +205,36 @@ func TestCheckSocketPathAllowsOneByteUnderTheLimit(t *testing.T) {
 	}
 	if err := checkSocketPath(strings.Repeat("a", limit)); err == nil {
 		t.Fatal("a path at the limit must fail")
+	}
+}
+
+func TestServeHandsAHeldTextToTheLeadWhenItStops(t *testing.T) {
+	// A short folder keeps the socket path within the system limit.
+	home, err := os.MkdirTemp("", "fh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	writeTestFile(t, filepath.Join(home, "config.toml"), multiplexerConfig(home, "stopped"))
+	writeTestFile(t, filepath.Join(home, "sessions", "lead", "hooks-ready"), "")
+	env := func(k string) string { return map[string]string{"HOME": t.TempDir(), "SFY_HOME": home}[k] }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Serve(ctx, env, io.Discard, "") }()
+	waitAnswering(t, socket(home))
+	ans, err := server.Call(socket(home), protocol.Request{Command: "lead type", Body: "Web: later"})
+	if err != nil || !ans.OK {
+		t.Fatalf("answer %+v, %v", ans, err)
+	}
+
+	cancel()
+
+	waitExited(t, done)
+	note, err := os.ReadFile(filepath.Join(home, "sessions", "lead", "note.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "From operator:\nWeb: later\nEnd of the message from operator."; !strings.Contains(string(note), want) {
+		t.Errorf("note file %q, want it to hold %q", note, want)
 	}
 }

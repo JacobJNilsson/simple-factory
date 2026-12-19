@@ -136,12 +136,76 @@ func TestLeadTypeLeavesNoPartOfTheTextInTheLog(t *testing.T) {
 	mustOK(t, v.run("", "", "lead type", "Web: secret-typed"))
 	mustOK(t, v.run("", "", "lead type", "Web: secret-held"))
 	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
+	mustOK(t, v.run("", "", "lead type", "Web: secret-handed"))
+	if err := v.e.HandOverTexts(); err != nil {
+		t.Fatal(err)
+	}
 
-	if got := log.String(); strings.Contains(got, "secret") || !strings.Contains(got, "text typed to lead") || !strings.Contains(got, "text held for lead") {
+	if got := log.String(); strings.Contains(got, "secret") || !strings.Contains(got, "text typed to lead") || !strings.Contains(got, "text held for lead") || !strings.Contains(got, "handed 1 held text to lead") {
 		t.Fatalf("log: %q", got)
 	}
 	if want := []string{"lead: Web: secret-typed", "lead: Web: secret-held"}; !slices.Equal(v.l.sent, want) {
 		t.Fatalf("typed %q, want %q", v.l.sent, want)
+	}
+}
+
+func TestHandOverTextsSendsTheHeldTextsAsMessagesAndDropsTheCommands(t *testing.T) {
+	const statement = "sfy held 2 texts of the operator when it stopped or restarted. They follow as messages from the operator."
+	tests := []struct {
+		name string
+		// canDeliver makes the channel take each message at once.
+		canDeliver bool
+	}{
+		{"a channel that delivers", true},
+		{"a channel that cannot deliver", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v := newEnv(t)
+			v.ch.canDeliver = tc.canDeliver
+			mustOK(t, v.run("", "", "lead type", "Web: first"))
+			mustOK(t, v.run("", "", "lead command", "", "/model", "opus"))
+			mustOK(t, v.run("", "", "lead type", "Web: second"))
+
+			err := v.e.HandOverTexts()
+
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.canDeliver {
+				if want := []string{"lead: From sfy:\n" + statement,
+					"lead: From operator:\nWeb: first\nEnd of the message from operator.",
+					"lead: From operator:\nWeb: second\nEnd of the message from operator."}; !slices.Equal(v.ch.delivered, want) {
+					t.Fatalf("delivered %q, want %q", v.ch.delivered, want)
+				}
+				return
+			}
+			var got []string
+			for _, m := range v.inbox(t, "lead") {
+				got = append(got, m.From+": "+m.Body)
+			}
+			if want := []string{"sfy: " + statement, "operator: Web: first", "operator: Web: second"}; !slices.Equal(got, want) {
+				t.Fatalf("lead inbox %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestHandOverTextsSaysOneTextInTheSingularAndSendsNothingWhenNoneWaits(t *testing.T) {
+	v := newEnv(t)
+
+	err := v.e.HandOverTexts()
+
+	if err != nil || len(v.inbox(t, "lead")) != 0 {
+		t.Fatalf("error %v, inbox %+v", err, v.inbox(t, "lead"))
+	}
+	mustOK(t, v.run("", "", "lead type", "Web: only"))
+	if err := v.e.HandOverTexts(); err != nil {
+		t.Fatal(err)
+	}
+	msgs := v.inbox(t, "lead")
+	if len(msgs) != 2 || msgs[0].Body != "sfy held 1 text of the operator when it stopped or restarted. It follows as a message from the operator." {
+		t.Fatalf("lead inbox %+v", msgs)
 	}
 }
 

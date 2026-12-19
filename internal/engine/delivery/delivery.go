@@ -5,6 +5,7 @@ package delivery
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -243,6 +244,19 @@ func (d *Delivery) CancelCommands(name string) int {
 	n := len(s.queued)
 	s.queued = nil
 	return n
+}
+
+// TakeTexts removes the held texts of a session from its queue and returns them, oldest first. Held commands stay queued.
+func (d *Delivery) TakeTexts(name string) []string {
+	s := d.session(name)
+	var texts []string
+	s.queued = slices.DeleteFunc(s.queued, func(t typed) bool {
+		if t.private {
+			texts = append(texts, t.text)
+		}
+		return t.private
+	})
+	return texts
 }
 
 // typeCommand types one command or text, and the session then counts as busy until its next hook, because nobody has checked which hooks a built-in command fires.
