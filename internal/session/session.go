@@ -10,6 +10,8 @@ type Spec struct {
 	Harness string
 	// Protected lists the paths that a worker or reviewer must not edit. It is empty for the lead.
 	Protected []string
+	// UnsandboxedCommands lists the command patterns of the task that run outside the sandbox without a prompt. It is empty for the lead.
+	UnsandboxedCommands []string
 	// HasRepo reports that the task names a repo, so a worker gets the repo part of its prompt.
 	HasRepo bool
 	// Branch is the git branch of the task. It is empty for a task with no repo.

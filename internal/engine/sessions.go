@@ -220,7 +220,7 @@ func (s *sessions) specFor(t task.Task, agent, prompt string) session.Spec {
 	parsed, _ := s.proc.ParseSession(name)
 	spec := session.Spec{
 		Name: name, Kind: string(sessionKind(parsed)), Harness: o.Harness, Task: t.ID, Dir: t.Dir,
-		Prompt: prompt, Protected: t.Protected, Agent: o.Name, Role: o.Prompt, RepoRole: o.RepoPrompt,
+		Prompt: prompt, Protected: t.Protected, UnsandboxedCommands: t.UnsandboxedCommands, Agent: o.Name, Role: o.Prompt, RepoRole: o.RepoPrompt,
 		ReadOnly: !perm.Edit, Unsandboxed: !perm.Sandbox, AllowWrite: perm.AllowWrite, DenyRead: perm.DenyRead, PassEnv: perm.PassEnv,
 		TrustDir: t.Dir, Allow: perm.Allow, ExcludedCommands: perm.ExcludedCommands,
 	}

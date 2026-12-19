@@ -184,7 +184,7 @@ func (a adapter) writeSettings(spec session.Spec, dir string) (string, error) {
 		// An agent outside the sandbox runs only the commands that its allow rules name.
 		s.Permissions.DefaultMode = "acceptEdits"
 	default:
-		excluded := slices.Concat(a.rules(rulesKey(spec), excludedCommandsKey), spec.ExcludedCommands)
+		excluded := slices.Concat(a.rules(rulesKey(spec), excludedCommandsKey), spec.ExcludedCommands, spec.UnsandboxedCommands)
 		if err := a.sandboxFor(&s, spec, excluded); err != nil {
 			return "", err
 		}
@@ -379,6 +379,9 @@ func (a adapter) allow(spec session.Spec) []string {
 	}
 	rules = append(rules, a.rules(rulesKey(spec), allowKey)...)
 	rules = append(rules, spec.Allow...)
+	for _, c := range spec.UnsandboxedCommands {
+		rules = append(rules, "Bash("+c+")")
+	}
 	// Agents run sfy by its name on the PATH, and the hooks run it by its full path.
 	// Hooks run from the settings and need no rule. Agents run sfy by its name on the PATH.
 	if spec.Kind == "lead" {
