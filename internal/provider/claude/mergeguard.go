@@ -16,8 +16,10 @@ type MergeTarget struct {
 	Command string
 }
 
-// HookInput is the part of a PreToolUse hook input that the merge guard reads.
+// HookInput is the part of a PreToolUse hook input that the hooks of the lead read.
+// AgentID is set when a subagent runs the tool call.
 type HookInput struct {
+	AgentID   string `json:"agent_id"`
 	Cwd       string `json:"cwd"`
 	ToolInput struct {
 		Command string `json:"command"`

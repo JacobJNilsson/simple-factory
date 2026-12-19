@@ -65,3 +65,16 @@ func TestOnlyTheOperatorMayInterruptTheLead(t *testing.T) {
 		t.Fatalf("escaped %v", v.l.escaped)
 	}
 }
+
+func TestLeadInterruptPressesAgainWhenAHookReportsAnotherTurnAfterAPress(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("lead", "", "hook busy", ""))
+	mustOK(t, v.run("", "", "lead interrupt", ""))
+	mustOK(t, v.run("lead", "", "hook busy", ""))
+
+	mustOK(t, v.run("", "", "lead interrupt", ""))
+
+	if !slices.Equal(v.l.escaped, []string{"lead", "lead"}) {
+		t.Fatalf("escaped %v", v.l.escaped)
+	}
+}

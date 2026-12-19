@@ -178,8 +178,11 @@ func (a adapter) writeSettings(spec session.Spec, dir string) (string, error) {
 	s.Permissions.DenyInsteadOfPrompting = spec.Kind != "lead"
 	switch {
 	case spec.Kind == "lead":
-		// The hook blocks a hand push, merge or rebase in a no-merge repo. sfy task integrate refuses there too.
-		s.Hooks["PreToolUse"] = []hookGroup{{Matcher: "Bash", Hooks: []hook{a.hook("merge-guard")}}}
+		// The working hook runs before every tool call, so it has a short timeout. It makes sfy see a running turn again.
+		working := a.hook("working")
+		working.Timeout = 2
+		// The merge guard blocks a hand push, merge or rebase in a no-merge repo. sfy task integrate refuses there too.
+		s.Hooks["PreToolUse"] = []hookGroup{{Hooks: []hook{working}}, {Matcher: "Bash", Hooks: []hook{a.hook("merge-guard")}}}
 	case spec.Unsandboxed:
 		// An agent outside the sandbox runs only the commands that its allow rules name.
 		s.Permissions.DefaultMode = "acceptEdits"
