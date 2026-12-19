@@ -294,12 +294,7 @@ func Parse(md string) (Task, error) {
 	if t.List != "" && !process.ValidName(t.List) {
 		return Task{}, &FormatError{Problem: "invalid section", Section: "List"}
 	}
-	for _, line := range strings.Split(sections["Protected"], "\n") {
-		p := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- "))
-		if p = strings.TrimSpace(strings.Trim(p, "`")); p != "" {
-			t.Protected = append(t.Protected, p)
-		}
-	}
+	t.Protected = listItems(sections["Protected"])
 	for _, id := range strings.FieldsFunc(sections["After"], func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
 		if id != "-" {
 			t.After = append(t.After, id)
@@ -307,6 +302,18 @@ func Parse(md string) (Task, error) {
 	}
 	t.Extra = strings.Join(extra, "\n\n")
 	return t, nil
+}
+
+// listItems returns the lines of a section body, each without its "- " marker and backticks. It skips blank lines.
+func listItems(body string) []string {
+	var items []string
+	for _, line := range strings.Split(body, "\n") {
+		p := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- "))
+		if p = strings.TrimSpace(strings.Trim(p, "`")); p != "" {
+			items = append(items, p)
+		}
+	}
+	return items
 }
 
 // validBranch limits a branch name to plain characters, so it cannot act as a git option or a permission rule pattern.
