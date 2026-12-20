@@ -41,6 +41,8 @@ type Load struct {
 	Local int
 	// Others maps each other factory's name to its active tasks.
 	Others map[string]int
+	// First is the waiting factory that gets the free slot before this one. It is empty when the machine is full.
+	First string
 }
 
 // Wait is how a factory shows that only max_workers_machine holds back its tasks.
@@ -51,11 +53,24 @@ type Wait struct {
 	Since time.Time `json:"since"`
 }
 
-// Full returns the machine's load when the local tasks and the other factories' tasks reach machineCap.
-// It returns nil while the machine has a free slot.
-func Full(others map[string]int, local, machineCap int) *Load {
+// Held returns the machine's load when this factory may not take a slot now.
+// That is when the local tasks and the other factories' tasks reach machineCap, which leaves First empty.
+// It is also when a waiting factory with room under its own cap has fewer active tasks than local, which sets First to the one with the fewest.
+// It returns nil when this factory may take a slot.
+func Held(others map[string]int, waits map[string]Wait, local, machineCap int) *Load {
 	load := &Load{Local: local, Others: others}
-	if load.Total() < machineCap {
+	total := load.Total()
+	if total >= machineCap {
+		return load
+	}
+	fewest := local
+	for _, name := range slices.Sorted(maps.Keys(waits)) {
+		if waits[name].MachineCap > total && others[name] < fewest {
+			fewest = others[name]
+			load.First = name
+		}
+	}
+	if load.First == "" {
 		return nil
 	}
 	return load
@@ -86,5 +101,9 @@ func (l Load) Sentences(machineCap int) string {
 	if len(counts) > 1 {
 		list = strings.Join(counts[:len(counts)-1], ", ") + ", and " + counts[len(counts)-1]
 	}
-	return fmt.Sprintf("This machine has %d active %s and max_workers_machine is %d. %s.", l.Total(), tasks, machineCap, list)
+	note := fmt.Sprintf("This machine has %d active %s and max_workers_machine is %d. %s.", l.Total(), tasks, machineCap, list)
+	if l.First != "" {
+		note += fmt.Sprintf(" The free slot goes to %s first.", l.First)
+	}
+	return note
 }

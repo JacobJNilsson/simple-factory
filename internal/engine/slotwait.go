@@ -30,7 +30,7 @@ func (e *Engine) admit(t *task.Task) (bool, error) {
 	if claim != nil {
 		defer claim.Release()
 	}
-	if !ok || e.machineFull(claim, holders) != nil {
+	if !ok || e.machineHolds(claim, holders) != nil {
 		t.SlotWait = e.c.Now()
 		return false, nil
 	}
@@ -42,7 +42,7 @@ func (e *Engine) admit(t *task.Task) (bool, error) {
 func (e *Engine) grantSlots(waiters []task.Task, claim *MachineClaim, running int) (int, []task.Task, error) {
 	var errs []error
 	for i, t := range waiters {
-		if running >= e.cfg.MaxWorkers || e.machineFull(claim, running) != nil {
+		if running >= e.cfg.MaxWorkers || e.machineHolds(claim, running) != nil {
 			return running, waiters[i:], errors.Join(errs...)
 		}
 		granted, err := e.goOn(t)

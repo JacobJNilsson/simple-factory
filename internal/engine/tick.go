@@ -45,6 +45,7 @@ func (e *Engine) archiveDone() error {
 
 // startQueued gives the free slots under max_workers and max_workers_machine to the tasks that wait for a slot, oldest wait first.
 // It then starts workers for the oldest ready queued tasks while a slot stays free.
+// A free machine slot that another waiting factory with fewer active tasks gets first counts as no free slot.
 // It counts the machine only when a task could go on or start. When it cannot count, it starts nothing and keeps the slot waits as they are.
 func (e *Engine) startQueued() error {
 	tasks, err := e.st.Tasks()
@@ -75,7 +76,7 @@ func (e *Engine) startQueued() error {
 	errs = append(errs, err)
 	started := map[string]bool{}
 	for _, t := range ready {
-		if running >= e.cfg.MaxWorkers || e.machineFull(claim, running) != nil {
+		if running >= e.cfg.MaxWorkers || e.machineHolds(claim, running) != nil {
 			break
 		}
 		if err := e.startWorker(t); err != nil {
@@ -88,7 +89,7 @@ func (e *Engine) startQueued() error {
 	localFull := running >= e.cfg.MaxWorkers
 	var machine *slots.Load
 	if !localFull {
-		machine = e.machineFull(claim, running)
+		machine = e.machineHolds(claim, running)
 	}
 	errs = append(errs, e.noteSlotWaits(tasks, waiters, started, localFull, machine))
 	var held []task.Task
@@ -101,6 +102,7 @@ func (e *Engine) startQueued() error {
 
 // noteSlotWaits tells the lead once when a ready queued task has waited queue_wait_note for a slot.
 // It needs a slot waiter, unless machine is set, which means that only max_workers_machine holds the task back.
+// That is a full machine, or a free slot that another factory gets first, and both keep the wait time.
 // A task that starts, or a free slot, ends the wait, so a later wait gets its own note.
 func (e *Engine) noteSlotWaits(tasks, waiters []task.Task, started map[string]bool, localFull bool, machine *slots.Load) error {
 	ready := map[string]bool{}

@@ -71,6 +71,47 @@ func TestTwoFactoriesStartOneTaskUnderAMachineCapOfOne(t *testing.T) {
 	}
 }
 
+func TestAFreedSlotGoesToTheWaitingFactoryWithFewerTasks(t *testing.T) {
+	home := shortHome(t)
+	env := factoryTestEnv(home, "")
+	cfg := config.Config{ReviewRounds: 3, MaxWorkers: 4, MaxWorkersMachine: 3, ResendMinutes: 5}
+	engines := map[string]*engine.Engine{}
+	folders := map[string]string{}
+	for name, states := range map[string]map[string]task.State{
+		"web": {"t1": task.Queued, "t2": task.Working, "t3": task.Working, "t4": task.Working},
+		"api": {"t1": task.Queued},
+	} {
+		folders[name] = filepath.Join(config.FactoriesDir(home), name)
+		addTasks(t, folders[name], states)
+		listen(t, folders[name])
+		engines[name] = engine.New(store.Files(folders[name]), heldLauncher{}, nil, workspace.New(folders[name]), cfg, fixedClock{})
+		engines[name].SetMachineSlots(machine{home: folders[name], env: env})
+	}
+	for _, name := range []string{"web", "api"} {
+		if err := engines[name].Tick(); err != nil {
+			t.Fatalf("Tick of %s = %v", name, err)
+		}
+	}
+	ended, err := store.Files(folders["web"]).Task("t2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended.State = task.Done
+	if err := store.Files(folders["web"]).Save(ended); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"web", "api"} {
+		if err := engines[name].Tick(); err != nil {
+			t.Fatalf("Tick of %s = %v", name, err)
+		}
+	}
+
+	if got := states(t, home); got != [2]task.State{task.Queued, task.Working} {
+		t.Errorf("web and api t1 = %v, want queued and working", got)
+	}
+}
+
 func TestAnotherFactorysGoneTaskDoesNotCountTowardTheMachineCap(t *testing.T) {
 	home := shortHome(t)
 	web := filepath.Join(config.FactoriesDir(home), "web")

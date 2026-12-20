@@ -420,6 +420,12 @@ When `max_workers_machine` holds the task back and `max_workers` does not, the n
 Task t2 has waited 10 minutes for a worker slot. This machine has 6 active tasks and max_workers_machine is 6. This factory has 2, and web has 4.
 ```
 
+When a free slot goes to another factory first, the machine part ends with one more sentence.
+
+```text
+Task t3 has waited 10 minutes for a worker slot. This machine has 5 active tasks and max_workers_machine is 6. This factory has 3, and web has 2. The free slot goes to web first.
+```
+
 The note names the other factories in name order and leaves out a factory with no active task. The sentences about waiting tasks in this factory follow.
 
 `queue_wait_note` in `~/.sfy/config.toml` sets the wait. The value is a Go duration. The default is `10m`, and `0` turns the note off. A per-repo `.sfy.toml` file refuses the key.
@@ -457,6 +463,8 @@ max_workers_machine = 4
 ```
 
 The cap applies only to the start of a queued task. Resumes, feedback and reviewer starts do not wait for it. A lower cap stops no running task.
+
+When the machine has a free slot and several factories wait for one, the slot goes to the factory with the fewest active tasks. A factory that has as many tasks as another does not wait for it, and the first one to tick takes the slot. No lead frees or holds a slot. An older sfy shows no wait, so other factories keep no slot for it.
 
 sfy counts the active tasks of the default factory and of each factory in `~/.sfy/factories`. A running factory counts all its active tasks. A stopped factory counts a task only while one of the task's agents still runs. After `sfy down` or a reboot, its tasks no longer count. When sfy cannot count the tasks, it starts no worker and tells the lead once.
 

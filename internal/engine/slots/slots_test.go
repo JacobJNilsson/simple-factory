@@ -57,17 +57,77 @@ func TestWaitersGoOldestWaitFirstThenByNumber(t *testing.T) {
 	}
 }
 
-func TestFullReportsTheLoadOnlyAtTheCap(t *testing.T) {
+func TestHeldReportsTheLoadAtTheCapWithoutAFirstFactory(t *testing.T) {
 	others := map[string]int{"web": 2}
 
-	if got := slots.Full(others, 1, 4); got != nil {
-		t.Fatalf("Full below the cap = %+v, want nil", got)
+	if got := slots.Held(others, nil, 1, 4); got != nil {
+		t.Fatalf("Held below the cap = %+v, want nil", got)
 	}
 
-	got := slots.Full(others, 2, 4)
+	got := slots.Held(others, nil, 2, 4)
 	want := &slots.Load{Local: 2, Others: others}
 	if !reflect.DeepEqual(want, got) {
-		t.Fatalf("Full at the cap = %+v, want %+v", got, want)
+		t.Fatalf("Held at the cap = %+v, want %+v", got, want)
+	}
+}
+
+func TestHeldLeavesTheFreeSlotToTheWaitingFactoryWithTheFewestTasks(t *testing.T) {
+	tests := []struct {
+		name   string
+		others map[string]int
+		waits  map[string]slots.Wait
+		local  int
+		want   string
+	}{
+		{
+			name:   "a waiting factory with fewer tasks",
+			others: map[string]int{"web": 2},
+			waits:  map[string]slots.Wait{"web": {MachineCap: 6}},
+			local:  3,
+			want:   "web",
+		},
+		{
+			name:  "a waiting factory with no tasks",
+			waits: map[string]slots.Wait{"web": {MachineCap: 6}},
+			local: 1,
+			want:  "web",
+		},
+		{
+			name:   "the waiting factory with the fewest of several",
+			others: map[string]int{"api": 2},
+			waits:  map[string]slots.Wait{"api": {MachineCap: 6}, "web": {MachineCap: 6}},
+			local:  3,
+			want:   "web",
+		},
+		{
+			name:   "as many tasks as this factory",
+			others: map[string]int{"web": 2},
+			waits:  map[string]slots.Wait{"web": {MachineCap: 6}},
+			local:  2,
+		},
+		{
+			name:   "fewer tasks and no wait",
+			others: map[string]int{"web": 1},
+			local:  3,
+		},
+		{
+			name:   "fewer tasks and a wait with a cap that the machine reaches",
+			others: map[string]int{"web": 1},
+			waits:  map[string]slots.Wait{"web": {MachineCap: 4}},
+			local:  3,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := slots.Held(tt.others, tt.waits, tt.local, 6)
+
+			switch {
+			case tt.want == "" && got != nil:
+				t.Fatalf("Held = %+v, want nil", got)
+			case tt.want != "" && (got == nil || got.First != tt.want):
+				t.Fatalf("Held = %+v, want First %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -91,6 +151,11 @@ func TestSentencesNameEachFactoryThatHasTasks(t *testing.T) {
 			name: "other factories in name order, skipping one with none",
 			load: slots.Load{Local: 1, Others: map[string]int{"web": 1, "api": 1, "idle": 0}},
 			want: "This machine has 3 active tasks and max_workers_machine is 3. This factory has 1, api has 1, and web has 1.",
+		},
+		{
+			name: "a factory that gets the free slot first",
+			load: slots.Load{Local: 3, Others: map[string]int{"web": 2}, First: "web"},
+			want: "This machine has 5 active tasks and max_workers_machine is 3. This factory has 3, and web has 2. The free slot goes to web first.",
 		},
 	}
 	for _, tt := range tests {

@@ -53,13 +53,14 @@ func (e *Engine) claimMachine(canStart bool) (claim *MachineClaim, ok bool, err 
 	return claim, true, nil
 }
 
-// machineFull returns the machine's load when the local tasks and the claim's tasks reach max_workers_machine.
-// It returns nil for a nil claim, or while the machine has a free slot.
-func (e *Engine) machineFull(claim *MachineClaim, local int) *slots.Load {
+// machineHolds returns the machine's load when this factory may not take a slot now.
+// That is when the local tasks and the claim's tasks reach max_workers_machine, or when another waiting factory goes first.
+// It returns nil for a nil claim, or when this factory may take a slot.
+func (e *Engine) machineHolds(claim *MachineClaim, local int) *slots.Load {
 	if claim == nil {
 		return nil
 	}
-	return slots.Full(claim.Others, local, e.cfg.MaxWorkersMachine)
+	return slots.Held(claim.Others, claim.Waits, local, e.cfg.MaxWorkersMachine)
 }
 
 // showWait shows the wait of the held tasks, which only max_workers_machine holds back. An empty list shows no wait.
