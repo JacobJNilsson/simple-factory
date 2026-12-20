@@ -237,6 +237,9 @@ func (s *sessions) specFor(t task.Task, agent, prompt string) session.Spec {
 		spec.Model = t.WorkerModel(spec.Model)
 	}
 	spec.HasRepo, spec.Branch = t.Repo != "", s.branchOf(t)
+	if pushRefusal(s.proc, t) == nil {
+		spec.PushBranch = spec.Branch
+	}
 	return spec
 }
 

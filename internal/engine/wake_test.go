@@ -41,6 +41,7 @@ type permissions struct {
 	AllowWrite, DenyRead, PassEnv  *[]string
 	Protected, UnsandboxedCommands []string
 	Dir, Model, Branch, TaskFile   string
+	PushBranch                     string
 }
 
 func permissionsOf(s session.Spec) permissions {
@@ -48,6 +49,7 @@ func permissionsOf(s session.Spec) permissions {
 		ReadOnly: s.ReadOnly, Unsandboxed: s.Unsandboxed,
 		AllowWrite: s.AllowWrite, DenyRead: s.DenyRead, PassEnv: s.PassEnv, Protected: s.Protected, UnsandboxedCommands: s.UnsandboxedCommands,
 		Dir: s.Dir, Model: s.Model, Branch: s.Branch, TaskFile: s.TaskFile,
+		PushBranch: s.PushBranch,
 	}
 }
 

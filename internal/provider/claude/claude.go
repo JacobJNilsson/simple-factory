@@ -187,7 +187,7 @@ func (a adapter) writeSettings(spec session.Spec, dir string) (string, error) {
 		// An agent outside the sandbox runs only the commands that its allow rules name.
 		s.Permissions.DefaultMode = "acceptEdits"
 	default:
-		excluded := slices.Concat(a.rules(rulesKey(spec), excludedCommandsKey), spec.ExcludedCommands, spec.UnsandboxedCommands)
+		excluded := slices.Concat(pushCommands(spec.PushBranch), a.rules(rulesKey(spec), excludedCommandsKey), spec.ExcludedCommands, spec.UnsandboxedCommands)
 		if err := a.sandboxFor(&s, spec, excluded); err != nil {
 			return "", err
 		}
@@ -380,6 +380,9 @@ func (a adapter) allow(spec session.Spec) []string {
 			rules = append(rules, "Bash("+c+" *)")
 		}
 	}
+	for _, c := range pushCommands(spec.PushBranch) {
+		rules = append(rules, "Bash("+c+")")
+	}
 	rules = append(rules, a.rules(rulesKey(spec), allowKey)...)
 	rules = append(rules, spec.Allow...)
 	for _, c := range spec.UnsandboxedCommands {
@@ -411,6 +414,15 @@ func sfyRules(kind string) []string {
 		return []string{"sfy verdict *", "sfy report blocked *", "sfy inbox"}
 	}
 	return nil
+}
+
+// pushCommands returns the two commands that push branch, as exact command patterns. It returns nil for an empty branch.
+// The patterns hold no star, because git forbids a star in a branch name and so a branch cannot widen them.
+func pushCommands(branch string) []string {
+	if branch == "" {
+		return nil
+	}
+	return []string{"git push origin " + branch, "git push --force-with-lease origin " + branch}
 }
 
 // leadReads lets the lead read the factory folder without a prompt and list folders. It gets no cat rule, because a rule matches the command text and cannot limit a path.

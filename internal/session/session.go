@@ -16,6 +16,8 @@ type Spec struct {
 	HasRepo bool
 	// Branch is the git branch of the task. It is empty for a task with no repo.
 	Branch string
+	// PushBranch is the branch that the session may push outside the sandbox. It is empty for a session that sfy has not asked to push.
+	PushBranch string
 	// ResumePrompt is the first message of any session whose recorded conversation the provider resumes.
 	ResumePrompt string
 	// Resume continues the recorded conversation of a worker or a reviewer. The start then fails rather than begin a new conversation.
