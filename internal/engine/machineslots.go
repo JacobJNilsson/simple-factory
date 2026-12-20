@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/engine/slots"
@@ -55,12 +56,13 @@ func (e *Engine) claimMachine(canStart bool) (claim *MachineClaim, ok bool, err 
 
 // machineHolds returns the machine's load when this factory may not take a slot now.
 // That is when the local tasks and the claim's tasks reach max_workers_machine, or when another waiting factory goes first.
+// since is the oldest wait of this factory, which breaks a tie in the active tasks.
 // It returns nil for a nil claim, or when this factory may take a slot.
-func (e *Engine) machineHolds(claim *MachineClaim, local int) *slots.Load {
+func (e *Engine) machineHolds(claim *MachineClaim, local int, since time.Time) *slots.Load {
 	if claim == nil {
 		return nil
 	}
-	return slots.Held(claim.Others, claim.Waits, local, e.cfg.MaxWorkersMachine)
+	return slots.Held(claim.Others, claim.Waits, local, since, e.cfg.MaxWorkersMachine)
 }
 
 // showWait shows the wait of the held tasks, which only max_workers_machine holds back. An empty list shows no wait.
@@ -89,6 +91,11 @@ func (e *Engine) waitedSince(held []task.Task) time.Time {
 		}
 	}
 	return since
+}
+
+// stillWaiting returns the tasks that still wait for a slot after some starts: the waiters, then the ready tasks that did not start.
+func stillWaiting(waiters, ready []task.Task, started map[string]bool) []task.Task {
+	return slices.Concat(waiters, slices.DeleteFunc(slices.Clone(ready), func(t task.Task) bool { return started[t.ID] }))
 }
 
 // tellCountFailed tells the lead once that sfy cannot count the machine's active tasks. A count that works allows the next message.

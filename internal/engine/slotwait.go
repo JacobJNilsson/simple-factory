@@ -30,7 +30,7 @@ func (e *Engine) admit(t *task.Task) (bool, error) {
 	if claim != nil {
 		defer claim.Release()
 	}
-	if !ok || e.machineHolds(claim, holders) != nil {
+	if !ok || e.machineHolds(claim, holders, e.c.Now()) != nil {
 		t.SlotWait = e.c.Now()
 		return false, nil
 	}
@@ -38,11 +38,12 @@ func (e *Engine) admit(t *task.Task) (bool, error) {
 }
 
 // grantSlots lets the waiters go on in their order while a slot is free.
+// The ready tasks wait for a slot too, so they count for the tie rule of the factories.
 // It returns the new number of slot holders and the waiters that found no free slot.
-func (e *Engine) grantSlots(waiters []task.Task, claim *MachineClaim, running int) (int, []task.Task, error) {
+func (e *Engine) grantSlots(waiters, ready []task.Task, claim *MachineClaim, running int) (int, []task.Task, error) {
 	var errs []error
 	for i, t := range waiters {
-		if running >= e.cfg.MaxWorkers || e.machineHolds(claim, running) != nil {
+		if running >= e.cfg.MaxWorkers || e.machineHolds(claim, running, e.waitedSince(slices.Concat(waiters[i:], ready))) != nil {
 			return running, waiters[i:], errors.Join(errs...)
 		}
 		granted, err := e.goOn(t)

@@ -72,11 +72,11 @@ func (e *Engine) startQueued() error {
 	if claim != nil {
 		defer claim.Release()
 	}
-	running, waiters, err = e.grantSlots(waiters, claim, running)
+	running, waiters, err = e.grantSlots(waiters, ready, claim, running)
 	errs = append(errs, err)
 	started := map[string]bool{}
 	for _, t := range ready {
-		if running >= e.cfg.MaxWorkers || e.machineHolds(claim, running) != nil {
+		if running >= e.cfg.MaxWorkers || e.machineHolds(claim, running, e.waitedSince(stillWaiting(waiters, ready, started))) != nil {
 			break
 		}
 		if err := e.startWorker(t); err != nil {
@@ -89,12 +89,12 @@ func (e *Engine) startQueued() error {
 	localFull := running >= e.cfg.MaxWorkers
 	var machine *slots.Load
 	if !localFull {
-		machine = e.machineHolds(claim, running)
+		machine = e.machineHolds(claim, running, e.waitedSince(stillWaiting(waiters, ready, started)))
 	}
 	errs = append(errs, e.noteSlotWaits(tasks, waiters, started, localFull, machine))
 	var held []task.Task
 	if machine != nil {
-		held = slices.Concat(waiters, slices.DeleteFunc(slices.Clone(ready), func(t task.Task) bool { return started[t.ID] }))
+		held = stillWaiting(waiters, ready, started)
 	}
 	errs = append(errs, e.showWait(held))
 	return errors.Join(errs...)

@@ -3,6 +3,7 @@ package up
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
@@ -104,6 +105,54 @@ func TestAFreedSlotGoesToTheWaitingFactoryWithFewerTasks(t *testing.T) {
 	for _, name := range []string{"web", "api"} {
 		if err := engines[name].Tick(); err != nil {
 			t.Fatalf("Tick of %s = %v", name, err)
+		}
+	}
+
+	if got := states(t, home); got != [2]task.State{task.Queued, task.Working} {
+		t.Errorf("web and api t1 = %v, want queued and working", got)
+	}
+}
+
+// stepClock is a clock that a test sets.
+type stepClock struct{ now time.Time }
+
+func (c stepClock) Now() time.Time { return c.now }
+
+func TestAFreedSlotGoesToTheFactoryThatWaitedLonger(t *testing.T) {
+	home := shortHome(t)
+	env := factoryTestEnv(home, "")
+	cfg := config.Config{ReviewRounds: 3, MaxWorkers: 2, MaxWorkersMachine: 1, ResendMinutes: 5}
+	folder := func(name string) string { return filepath.Join(config.FactoriesDir(home), name) }
+	addTasks(t, folder("db"), map[string]task.State{"t1": task.Working})
+	listen(t, folder("db"))
+	begin := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	engines := map[string]*engine.Engine{}
+	for name, since := range map[string]time.Time{"api": begin, "web": begin.Add(time.Minute)} {
+		addTasks(t, folder(name), map[string]task.State{"t1": task.Queued})
+		listen(t, folder(name))
+		engines[name] = engine.New(store.Files(folder(name)), heldLauncher{}, nil, workspace.New(folder(name)), cfg, stepClock{since})
+		engines[name].SetMachineSlots(machine{home: folder(name), env: env})
+	}
+	for _, name := range []string{"api", "web"} {
+		if err := engines[name].Tick(); err != nil {
+			t.Fatalf("Tick of %s = %v", name, err)
+		}
+	}
+	ended, err := store.Files(folder("db")).Task("t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended.State = task.Done
+	if err := store.Files(folder("db")).Save(ended); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"web", "api"} {
+		if err := engines[name].Tick(); err != nil {
+			t.Fatalf("Tick of %s = %v", name, err)
+		}
+		if name == "web" && states(t, home) != [2]task.State{task.Queued, task.Queued} {
+			t.Fatalf("web and api t1 = %v after the tick of web, want both queued", states(t, home))
 		}
 	}
 

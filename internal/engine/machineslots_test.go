@@ -114,7 +114,7 @@ func TestATickStartsQueuedTasksOnlyBelowBothCaps(t *testing.T) {
 
 			v.tick(t)
 
-			if got := countPrefix(*log, "start worker-"); got != c.wantStarts {
+			if got := countStarts(*log); got != c.wantStarts {
 				t.Errorf("started %d workers, want %d: %v", got, c.wantStarts, *log)
 			}
 		})
@@ -176,6 +176,32 @@ func TestTheEngineShowsAWaitOnlyWhenTheMachineHoldsATaskBack(t *testing.T) {
 
 			if got := m.lastShown(t); !reflect.DeepEqual(got, c.want) {
 				t.Errorf("shown wait = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestAFactoryWithAsManyTasksGoesFirstOnlyWithAnEarlierWait(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		webSince   time.Duration
+		wantStarts int
+	}{
+		{"web waited longer", -time.Minute, 0},
+		{"web waited less", time.Minute, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := newEnv(t)
+			m := &fakeMachineSlots{others: map[string]int{"web": 2}}
+			log := v.withMachine(3, 6, m)
+			m.waits = map[string]slots.Wait{"web": {MachineCap: 6, Since: v.clock.now.Add(c.webSince)}}
+			v.create(t, 1, 2, task.Working)
+			v.create(t, 3, 1, task.Queued)
+
+			v.tick(t)
+
+			if got := countStarts(*log); got != c.wantStarts {
+				t.Errorf("started %d workers, want %d: %v", got, c.wantStarts, *log)
 			}
 		})
 	}
@@ -257,7 +283,7 @@ func TestABusyLockStartsNothingAndKeepsTheWaitTime(t *testing.T) {
 	m.busy = false
 	v.after(t, 5*time.Minute)
 
-	if got := countPrefix(*log, "start worker-"); got != 0 {
+	if got := countStarts(*log); got != 0 {
 		t.Errorf("started %d workers, want 0: %v", got, *log)
 	}
 	if got := v.slotNotes(t); len(got) != 1 || !strings.Contains(got[0], "Task t3 has waited 10 minutes") {
@@ -278,7 +304,7 @@ func TestTheLeadHearsOnceForEachRunOfFailedCounts(t *testing.T) {
 	}
 
 	// Only the tick with a count starts a worker, and the machine has room for one.
-	if got := countPrefix(*log, "start worker-"); got != 1 {
+	if got := countStarts(*log); got != 1 {
 		t.Errorf("started %d workers, want 1: %v", got, *log)
 	}
 	var notes []string
@@ -292,11 +318,11 @@ func TestTheLeadHearsOnceForEachRunOfFailedCounts(t *testing.T) {
 	}
 }
 
-// countPrefix counts the entries of log that start with prefix.
-func countPrefix(log []string, prefix string) int {
+// countStarts counts the worker starts in log.
+func countStarts(log []string) int {
 	n := 0
 	for _, entry := range log {
-		if strings.HasPrefix(entry, prefix) {
+		if strings.HasPrefix(entry, "start worker-") {
 			n++
 		}
 	}

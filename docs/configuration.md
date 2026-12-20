@@ -464,7 +464,7 @@ max_workers_machine = 4
 
 The cap applies only to the start of a queued task. Resumes, feedback and reviewer starts do not wait for it. A lower cap stops no running task.
 
-When the machine has a free slot and several factories wait for one, the slot goes to the factory with the fewest active tasks. A factory that has as many tasks as another does not wait for it, and the first one to tick takes the slot. No lead frees or holds a slot. An older sfy shows no wait, so other factories keep no slot for it.
+When the machine has a free slot and several factories wait for one, the slot goes to the factory with the fewest active tasks. When two factories have as many active tasks, the slot goes to the one whose task has waited longest. The wait of a `queued` task starts again when its sfy process restarts. When the tasks have waited equally long, the first one to tick takes the slot. No lead frees or holds a slot. An older sfy shows no wait, so other factories keep no slot for it.
 
 sfy counts the active tasks of the default factory and of each factory in `~/.sfy/factories`. A running factory counts all its active tasks. A stopped factory counts a task only while one of the task's agents still runs. After `sfy down` or a reboot, its tasks no longer count. When sfy cannot count the tasks, it starts no worker and tells the lead once.
 

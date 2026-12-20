@@ -60,11 +60,11 @@ func TestWaitersGoOldestWaitFirstThenByNumber(t *testing.T) {
 func TestHeldReportsTheLoadAtTheCapWithoutAFirstFactory(t *testing.T) {
 	others := map[string]int{"web": 2}
 
-	if got := slots.Held(others, nil, 1, 4); got != nil {
+	if got := slots.Held(others, nil, 1, start, 4); got != nil {
 		t.Fatalf("Held below the cap = %+v, want nil", got)
 	}
 
-	got := slots.Held(others, nil, 2, 4)
+	got := slots.Held(others, nil, 2, start, 4)
 	want := &slots.Load{Local: 2, Others: others}
 	if !reflect.DeepEqual(want, got) {
 		t.Fatalf("Held at the cap = %+v, want %+v", got, want)
@@ -77,6 +77,7 @@ func TestHeldLeavesTheFreeSlotToTheWaitingFactoryWithTheFewestTasks(t *testing.T
 		others map[string]int
 		waits  map[string]slots.Wait
 		local  int
+		since  time.Time
 		want   string
 	}{
 		{
@@ -116,10 +117,48 @@ func TestHeldLeavesTheFreeSlotToTheWaitingFactoryWithTheFewestTasks(t *testing.T
 			waits:  map[string]slots.Wait{"web": {MachineCap: 4}},
 			local:  3,
 		},
+		{
+			name:   "as many tasks and an earlier wait",
+			others: map[string]int{"web": 2},
+			waits:  map[string]slots.Wait{"web": {MachineCap: 6, Since: start.Add(-time.Minute)}},
+			local:  2,
+			since:  start,
+			want:   "web",
+		},
+		{
+			name:   "as many tasks and a later wait",
+			others: map[string]int{"web": 2},
+			waits:  map[string]slots.Wait{"web": {MachineCap: 6, Since: start.Add(time.Minute)}},
+			local:  2,
+			since:  start,
+		},
+		{
+			name:   "as many tasks and an equal wait",
+			others: map[string]int{"web": 2},
+			waits:  map[string]slots.Wait{"web": {MachineCap: 6, Since: start}},
+			local:  2,
+			since:  start,
+		},
+		{
+			name:   "fewer tasks and a later wait",
+			others: map[string]int{"web": 1},
+			waits:  map[string]slots.Wait{"web": {MachineCap: 6, Since: start.Add(time.Minute)}},
+			local:  2,
+			since:  start,
+			want:   "web",
+		},
+		{
+			name:   "as many tasks as the waiting factory with fewer than this one and a later wait",
+			others: map[string]int{"api": 1, "web": 1},
+			waits:  map[string]slots.Wait{"api": {MachineCap: 6, Since: start.Add(time.Minute)}, "web": {MachineCap: 6, Since: start.Add(-time.Minute)}},
+			local:  2,
+			since:  start,
+			want:   "web",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := slots.Held(tt.others, tt.waits, tt.local, 6)
+			got := slots.Held(tt.others, tt.waits, tt.local, tt.since, 6)
 
 			switch {
 			case tt.want == "" && got != nil:
