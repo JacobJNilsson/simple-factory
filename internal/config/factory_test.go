@@ -228,7 +228,7 @@ func TestFactoryFilesOfTheDefaultFactoryLeaveOutStateDefinitionAndFactories(t *t
 	for _, name := range []string{"tasks", "prompts", "local", "factories", "checks"} {
 		mkdir(t, def, name)
 	}
-	for _, name := range []string{"config.toml", "notes.md", "sfy.log", "knowledge.md"} {
+	for _, name := range []string{"config.toml", "notes.md", "sfy.log", "slot-wait.json", "knowledge.md"} {
 		if err := os.WriteFile(filepath.Join(def, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}

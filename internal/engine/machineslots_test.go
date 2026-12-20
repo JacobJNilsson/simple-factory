@@ -3,6 +3,7 @@ package engine_test
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/engine/slots"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -20,9 +22,12 @@ import (
 // fakeMachineSlots answers Claim with the active tasks of other factories, and logs each claim and release in log.
 type fakeMachineSlots struct {
 	others map[string]int
+	waits  map[string]slots.Wait
 	busy   bool
 	err    error
 	log    *[]string
+	// shown holds the argument of each ShowWait call.
+	shown []*slots.Wait
 }
 
 func (m *fakeMachineSlots) Claim() (*engine.MachineClaim, error) {
@@ -30,7 +35,21 @@ func (m *fakeMachineSlots) Claim() (*engine.MachineClaim, error) {
 	if m.err != nil || m.busy {
 		return nil, m.err
 	}
-	return &engine.MachineClaim{Others: m.others, Release: func() { *m.log = append(*m.log, "release") }}, nil
+	return &engine.MachineClaim{Others: m.others, Waits: m.waits, Release: func() { *m.log = append(*m.log, "release") }}, nil
+}
+
+func (m *fakeMachineSlots) ShowWait(w *slots.Wait) error {
+	m.shown = append(m.shown, w)
+	return nil
+}
+
+// lastShown returns the wait of the latest ShowWait call. It fails the test when nothing called ShowWait.
+func (m *fakeMachineSlots) lastShown(t *testing.T) *slots.Wait {
+	t.Helper()
+	if len(m.shown) == 0 {
+		t.Fatal("the engine never called ShowWait")
+	}
+	return m.shown[len(m.shown)-1]
 }
 
 // loggingLauncher logs each session start in log, before the start can fail.
@@ -99,6 +118,81 @@ func TestATickStartsQueuedTasksOnlyBelowBothCaps(t *testing.T) {
 				t.Errorf("started %d workers, want %d: %v", got, c.wantStarts, *log)
 			}
 		})
+	}
+}
+
+func TestTheEngineShowsAWaitOnlyWhenTheMachineHoldsATaskBack(t *testing.T) {
+	first := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	older := first.Add(-time.Hour)
+	for _, c := range []struct {
+		name  string
+		setup func(t *testing.T, v env, m *fakeMachineSlots)
+		want  *slots.Wait
+	}{
+		{"the machine is full and one task is queued", func(t *testing.T, v env, m *fakeMachineSlots) {
+			v.withMachine(3, 6, m)
+			m.others = map[string]int{"web": 4}
+			v.twoWorkingThenQueued(t, 1)
+		}, &slots.Wait{MachineCap: 6, Since: first}},
+		{"another factory holds the lock", func(t *testing.T, v env, m *fakeMachineSlots) {
+			v.withMachine(3, 6, m)
+			m.busy = true
+			v.twoWorkingThenQueued(t, 1)
+		}, &slots.Wait{MachineCap: 6, Since: first}},
+		{"a task with a slot wait is older than the queued task", func(t *testing.T, v env, m *fakeMachineSlots) {
+			v.withMachine(3, 3, m)
+			m.others = map[string]int{"web": 2}
+			v.create(t, 1, 1, task.Working)
+			waiting := task.Task{ID: "t2", Title: "Title", Description: "Do it.", Goal: "Done.", State: task.Working, Source: "lead", Dir: "/work/t2", SlotWait: older}
+			if err := v.st.Create(waiting); err != nil {
+				t.Fatal(err)
+			}
+			v.create(t, 3, 1, task.Queued)
+			v.tick(t)
+		}, &slots.Wait{MachineCap: 3, Since: older}},
+		{"max_workers is reached", func(t *testing.T, v env, m *fakeMachineSlots) {
+			v.withMachine(2, 6, m)
+			m.others = map[string]int{"web": 4}
+			v.twoWorkingThenQueued(t, 1)
+		}, nil},
+		{"no task is ready", func(t *testing.T, v env, m *fakeMachineSlots) {
+			v.withMachine(3, 6, m)
+			m.others = map[string]int{"web": 4}
+			v.create(t, 1, 2, task.Working)
+			v.tick(t)
+		}, nil},
+		{"the worker start fails while a slot is free", func(t *testing.T, v env, m *fakeMachineSlots) {
+			v.withMachine(3, 6, m)
+			v.l.startErr = errors.New("no pane")
+			v.create(t, 1, 1, task.Queued)
+			_ = v.e.Tick()
+		}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := newEnv(t)
+			m := &fakeMachineSlots{}
+
+			c.setup(t, v, m)
+
+			if got := m.lastShown(t); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("shown wait = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestABusyLockKeepsTheShownWaitTime(t *testing.T) {
+	v := newEnv(t)
+	m := &fakeMachineSlots{others: map[string]int{"web": 4}}
+	v.withMachine(3, 6, m)
+	first := v.clock.now
+	v.twoWorkingThenQueued(t, 1)
+
+	m.busy = true
+	v.after(t, time.Minute)
+
+	if got, want := m.lastShown(t), (&slots.Wait{MachineCap: 6, Since: first}); !reflect.DeepEqual(got, want) {
+		t.Errorf("shown wait = %+v, want %+v", got, want)
 	}
 }
 

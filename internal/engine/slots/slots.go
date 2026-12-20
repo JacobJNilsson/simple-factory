@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -40,6 +41,14 @@ type Load struct {
 	Local int
 	// Others maps each other factory's name to its active tasks.
 	Others map[string]int
+}
+
+// Wait is how a factory shows that only max_workers_machine holds back its tasks.
+type Wait struct {
+	// MachineCap is the max_workers_machine that the waiting factory applies.
+	MachineCap int `json:"max_workers_machine"`
+	// Since is the start of the oldest wait among the factory's tasks that could take a slot.
+	Since time.Time `json:"since"`
 }
 
 // Full returns the machine's load when the local tasks and the other factories' tasks reach machineCap.

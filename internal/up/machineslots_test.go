@@ -2,15 +2,18 @@ package up
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/agentproc"
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/engine/slots"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -177,4 +180,96 @@ func TestAFailedScanReleasesTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	claimOthers(t, m)
+}
+
+// factoryAt returns the machine of the factory folder named name below the user's home.
+func factoryAt(home, name string) machine {
+	dir := filepath.Join(config.FactoriesDir(home), name)
+	return machine{home: dir, env: factoryTestEnv(home, dir)}
+}
+
+func TestAClaimReturnsTheWaitThatAnotherFactoryShows(t *testing.T) {
+	home := shortHome(t)
+	web, api := factoryAt(home, "web"), factoryAt(home, "api")
+	for _, m := range []machine{web, api} {
+		if err := os.MkdirAll(m.home, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := time.Date(2026, 12, 20, 10, 0, 0, 123456789, time.UTC)
+	want := slots.Wait{MachineCap: 6, Since: since}
+
+	if err := web.ShowWait(&want); err != nil {
+		t.Fatal(err)
+	}
+
+	claim, err := api.Claim()
+	if err != nil || claim == nil {
+		t.Fatalf("Claim = %v, %v", claim, err)
+	}
+	claim.Release()
+	if got := claim.Waits["web"]; !got.Since.Equal(since) || got.MachineCap != 6 || len(claim.Waits) != 1 {
+		t.Errorf("Waits = %+v, want web with %+v", claim.Waits, want)
+	}
+}
+
+func TestAClaimLeavesOutAnOldOrMalformedWait(t *testing.T) {
+	home := shortHome(t)
+	web, api := factoryAt(home, "web"), factoryAt(home, "api")
+	for _, m := range []machine{web, api} {
+		if err := os.MkdirAll(m.home, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(web.home, slotWaitName)
+	if err := web.ShowWait(&slots.Wait{MachineCap: 6, Since: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := claimWaits(t, api); len(got) != 0 {
+		t.Errorf("Waits with an old file = %+v, want none", got)
+	}
+
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := claimWaits(t, api); len(got) != 0 {
+		t.Errorf("Waits with a malformed file = %+v, want none", got)
+	}
+}
+
+func TestShowWaitWithNilRemovesTheFileAndNeedsNoFile(t *testing.T) {
+	home := shortHome(t)
+	web := factoryAt(home, "web")
+	if err := os.MkdirAll(web.home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := web.ShowWait(&slots.Wait{MachineCap: 6, Since: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		if err := web.ShowWait(nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := os.Stat(filepath.Join(web.home, slotWaitName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Stat = %v, want the file gone", err)
+	}
+}
+
+func claimWaits(t *testing.T, m machine) map[string]slots.Wait {
+	t.Helper()
+	claim, err := m.Claim()
+	if err != nil || claim == nil {
+		t.Fatalf("Claim = %v, %v", claim, err)
+	}
+	claim.Release()
+	return claim.Waits
 }
