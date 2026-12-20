@@ -10,6 +10,7 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/engine/slots"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -432,6 +433,43 @@ func TestAResumeBelowTheCapsTakesASlot(t *testing.T) {
 	}
 	if want := []string{"worker-t1: " + note}; !slices.Equal(v.l.sent, want) {
 		t.Errorf("sfy typed %q, want %q", v.l.sent, want)
+	}
+}
+
+func TestAResumeLeavesAFreeSlotToAWaitingFactoryWithFewerTasks(t *testing.T) {
+	v := newEnv(t)
+	v.withMachine(3, 6, &fakeMachineSlots{others: map[string]int{"web": 1}, waits: map[string]slots.Wait{"web": {MachineCap: 6}}})
+	v.escalatedWorkers(t, 3, "t1")
+
+	a := v.run("lead", "", "task resume", "", "t1")
+
+	mustOK(t, a)
+	if a.Text != waitLine || v.state(t, "t1").SlotWait.IsZero() {
+		t.Errorf("resume printed %q, and t1 waits since %v", a.Text, v.state(t, "t1").SlotWait)
+	}
+}
+
+func TestAWaitingFactoryWithFewerTasksGetsTheFreeSlotFirst(t *testing.T) {
+	v := newEnv(t)
+	m := &fakeMachineSlots{others: map[string]int{"web": 1}, waits: map[string]slots.Wait{"web": {MachineCap: 6}}}
+	v.withMachine(3, 6, m)
+	v.twoWorkingThenQueued(t, 1)
+
+	v.after(t, 10*time.Minute)
+
+	if got := v.state(t, "t3").State; got != task.Queued {
+		t.Errorf("t3 is %s, want queued", got)
+	}
+	want := []string{"Task t3 has waited 10 minutes for a worker slot. This machine has 3 active tasks and max_workers_machine is 6. This factory has 2, and web has 1. The free slot goes to web first."}
+	if got := v.slotNotes(t); !slices.Equal(got, want) {
+		t.Errorf("the lead got %q, want %q", got, want)
+	}
+
+	m.waits = nil
+	v.after(t, 2*time.Second)
+
+	if got := v.state(t, "t3").State; got != task.Working {
+		t.Errorf("t3 is %s after web stopped waiting, want working", got)
 	}
 }
 
