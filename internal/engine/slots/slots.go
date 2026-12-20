@@ -55,9 +55,11 @@ type Wait struct {
 
 // Held returns the machine's load when this factory may not take a slot now.
 // That is when the local tasks and the other factories' tasks reach machineCap, which leaves First empty.
-// It is also when a waiting factory with room under its own cap has fewer active tasks than local, which sets First to the one with the fewest.
+// It is also when a waiting factory with room under its own cap goes first, which sets First.
+// A factory goes first with fewer active tasks than local, or with as many and a wait that started before since, the oldest wait of this factory.
+// Of several such factories, the one with the fewest tasks wins, and then the one with the earliest wait.
 // It returns nil when this factory may take a slot.
-func Held(others map[string]int, waits map[string]Wait, local, machineCap int) *Load {
+func Held(others map[string]int, waits map[string]Wait, local int, since time.Time, machineCap int) *Load {
 	load := &Load{Local: local, Others: others}
 	total := load.Total()
 	if total >= machineCap {
@@ -65,8 +67,12 @@ func Held(others map[string]int, waits map[string]Wait, local, machineCap int) *
 	}
 	fewest := local
 	for _, name := range slices.Sorted(maps.Keys(waits)) {
-		if waits[name].MachineCap > total && others[name] < fewest {
-			fewest = others[name]
+		w := waits[name]
+		if w.MachineCap <= total {
+			continue
+		}
+		if others[name] < fewest || (others[name] == fewest && w.Since.Before(since)) {
+			fewest, since = others[name], w.Since
 			load.First = name
 		}
 	}
