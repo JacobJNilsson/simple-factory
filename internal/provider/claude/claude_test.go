@@ -369,7 +369,32 @@ func pushReviewers() map[string]session.Spec {
 	}
 }
 
-// TestAWorkerGetsNoGitPushRule checks that a worker's settings neither allow nor deny git push, because a worker pushes its own branch after a pass.
+// TestAWorkerWithPushBranchRunsTheTwoPushCommandsOutsideTheSandbox checks the exact commands that a worker may run outside the sandbox at its push step.
+func TestAWorkerWithPushBranchRunsTheTwoPushCommandsOutsideTheSandbox(t *testing.T) {
+	p, home := setupSandbox(t)
+	spec := worker()
+	spec.PushBranch = "feat/x"
+	command(t, p, spec)
+
+	s := readSettings(t, home, spec.Name)
+
+	wantExcluded := []string{"sfy report *", "sfy inbox", "git push origin feat/x", "git push --force-with-lease origin feat/x"}
+	if got := s.Sandbox.ExcludedCommands; !slices.Equal(got, wantExcluded) {
+		t.Errorf("excludedCommands = %v, want %v", got, wantExcluded)
+	}
+	for _, c := range wantExcluded[2:] {
+		if !slices.Contains(s.Permissions.Allow, "Bash("+c+")") {
+			t.Errorf("allow rules %v lack %s", s.Permissions.Allow, c)
+		}
+	}
+	for _, r := range slices.Concat(s.Permissions.Allow, s.Sandbox.ExcludedCommands) {
+		if strings.Contains(r, "git push *") {
+			t.Errorf("entry %s allows any push", r)
+		}
+	}
+}
+
+// TestAWorkerGetsNoGitPushRule checks that a worker with no PushBranch has no git push rule, so its push stays in the sandbox until sfy asks for it.
 func TestAWorkerGetsNoGitPushRule(t *testing.T) {
 	unsandboxed := worker()
 	unsandboxed.Unsandboxed = true

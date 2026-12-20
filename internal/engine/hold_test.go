@@ -58,6 +58,9 @@ func TestTaskPushReleasesTheHoldAndStartsAWorkerThatMayPush(t *testing.T) {
 	if last.Name != "worker-t1" || !strings.Contains(last.Prompt, pushNow) || strings.Contains(last.Prompt, "holds the push") {
 		t.Fatalf("started %+v", last)
 	}
+	if last.PushBranch != "feat/t1-title" {
+		t.Fatalf("PushBranch = %q, want feat/t1-title", last.PushBranch)
+	}
 	mustOK(t, v.run("worker-t1", "t1", "report pushed", "Pushed."))
 	if tk := v.state(t, "t1"); tk.State != task.Approved {
 		t.Fatalf("got %+v", tk)
@@ -72,7 +75,7 @@ func TestThePushWorkerStartsWithTheSpecOfTheFirstWorker(t *testing.T) {
 	mustOK(t, v.run("lead", "", "task push", "", "t1"))
 
 	last := v.l.started[len(v.l.started)-1]
-	first.Prompt, last.Prompt = "", ""
+	first.Prompt, last.Prompt, last.PushBranch = "", "", ""
 	if !reflect.DeepEqual(first, last) {
 		t.Fatalf("first worker %+v, push worker %+v", first, last)
 	}
@@ -112,8 +115,8 @@ func TestFeedbackAfterTheReleaseRestartsTheWorkerWithoutPush(t *testing.T) {
 		t.Fatalf("got %+v", tk)
 	}
 	v.tick(t)
-	if last := v.l.started[len(v.l.started)-1]; !strings.Contains(last.Prompt, "holds the push") {
-		t.Fatalf("started %+v", last)
+	if last := v.l.started[len(v.l.started)-1]; !strings.Contains(last.Prompt, "holds the push") || last.PushBranch != "" {
+		t.Fatalf("started %+v, want a prompt that holds the push and an empty PushBranch", last)
 	}
 }
 
