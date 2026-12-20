@@ -354,8 +354,10 @@ For example, a setup can let workers open a pull request and let the lead merge 
 ```toml
 [session_rules.worker]
 allow = ["Bash(<tool> pr create *)"]
-excluded_commands = ["<tool> *"]
+excluded_commands = ["<tool> pr create *"]
 ```
+
+The sandbox hides the GitHub CLI login, the `~/.config/gh` folder, by default. A `gh` or git call that needs the login must be in both `excluded_commands` and `allow`, so it runs outside the sandbox. Name the narrow form, such as `<tool> pr create *`. A wide form such as `<tool> *` exposes every subcommand of the tool. A factory with its own `deny_read` list replaces the default list, so it must add `~/.config/gh` itself.
 
 The worker instructions go in `prompts/worker-repo.d/pr.md`. They tell the worker to open the pull request after the push that sfy asks for. The lead instructions go in `prompts/lead.d/pr.md`. They tell it to merge the pull request instead of running `sfy task integrate`. Replace `<tool>` with the command that talks to your hosting service. The lead's settings deny `gh pr merge`, so the tool must be another command, or you merge the pull request yourself.
 

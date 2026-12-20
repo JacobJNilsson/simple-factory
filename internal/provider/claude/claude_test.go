@@ -579,6 +579,30 @@ func TestWorkerAndReviewerMayReadOnlyTheirOwnTaskFile(t *testing.T) {
 	}
 }
 
+func TestWorkerAndReviewerHideTheGitHubLoginByDefault(t *testing.T) {
+	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
+		t.Setenv("HOME", t.TempDir())
+		home := t.TempDir()
+		cfg, err := config.Load(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := claude.New(cfg, home, bin, []string{home})
+		command(t, p, spec)
+
+		s := readSettings(t, home, spec.Name)
+
+		if !slices.ContainsFunc(s.Sandbox.Filesystem.DenyRead, func(d string) bool { return strings.HasSuffix(d, "/.config/gh") }) {
+			t.Errorf("%s DenyRead %v lacks ~/.config/gh", spec.Name, s.Sandbox.Filesystem.DenyRead)
+		}
+		for _, a := range s.Permissions.Allow {
+			if strings.Contains(a, ".config/gh") {
+				t.Errorf("%s allows %s", spec.Name, a)
+			}
+		}
+	}
+}
+
 func TestWorkerAndReviewerKeepSecretsHiddenFromRead(t *testing.T) {
 	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		p, home := setupSandbox(t)
