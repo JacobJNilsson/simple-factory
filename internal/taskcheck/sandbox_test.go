@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/taskcheck"
 )
@@ -135,6 +136,31 @@ func needBwrap(t *testing.T) {
 	})
 	if probe.Err != nil {
 		t.Skipf("bwrap cannot run here: %v %s", probe.Err, probe.Output)
+	}
+}
+
+func TestRunInBwrapHidesTheGitHubLoginByDefault(t *testing.T) {
+	needBwrap(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	login := filepath.Join(home, ".config", "gh")
+	if err := os.MkdirAll(login, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(login, "hosts.yml"), []byte("token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb := taskcheck.Sandbox{DenyRead: cfg.DenyRead}
+	wrap := func(d, tmp string, argv []string) ([]string, error) { return sb.Wrap("linux", d, tmp, argv) }
+
+	res := taskcheck.Run(context.Background(), t.TempDir(), `test ! -e "$HOME/.config/gh/hosts.yml"`, time.Minute, wrap)
+
+	if res.Err != nil {
+		t.Fatalf("err = %v, output = %q", res.Err, res.Output)
 	}
 }
 

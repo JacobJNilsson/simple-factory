@@ -542,7 +542,7 @@ sfy builds a factory's settings from the layers of its definition, lowest first:
 | `models.reviewer` | `sonnet` | The reviewers' model. |
 | `models.<name>` | none | The model of the `claude` agent of that name. |
 | `allow` | git, gofmt, build, test | The lead's allow list. |
-| `deny_read` | `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.claude.json` | Paths that the sandbox hides from workers and reviewers. An empty list means no path. |
+| `deny_read` | `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.config/gh`, `~/.claude.json` | Paths that the sandbox hides from workers and reviewers. An empty list means no path. |
 | `allow_write` | The user cache folder and `~/go/pkg/mod`. On macOS also the per-user temp folder from `getconf DARWIN_USER_TEMP_DIR`, without its trailing slash | Paths outside the workspace that the sandbox lets workers and reviewers write. An empty list means no path. |
 | `pass_env` | none | Names of environment variables that workers and reviewers keep. |
 | `agent_prefix` | none | Words that go in front of each worker's and reviewer's command and each task check, as the sections Commands and Tasks describe. A leading `~/` in the first word means the user's home folder. A later layer replaces the whole list. An empty first word is an error. A per-repo file refuses it. |

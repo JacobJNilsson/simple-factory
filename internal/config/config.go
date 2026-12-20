@@ -189,7 +189,7 @@ func defaults(userTempDir func() (string, error)) Config {
 		Allow:             []string{"git", "make", "go", "gofmt"},
 		DenyRead: []string{
 			"~/.ssh", "~/.aws", "~/.gnupg",
-			"~/.netrc", "~/.docker", "~/.kube", "~/.claude.json",
+			"~/.netrc", "~/.docker", "~/.kube", "~/.config/gh", "~/.claude.json",
 		},
 		AllowWrite: defaultAllowWrite(runtime.GOOS, userTempDir),
 		Wake:       Wake{Worker: true, Reviewer: true, MaxPerHour: 3},

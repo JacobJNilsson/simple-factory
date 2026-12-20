@@ -55,7 +55,7 @@ func TestLoadGivesSpecDefaultsForAnEmptyFolder(t *testing.T) {
 		Allow:             []string{"git", "make", "go", "gofmt"},
 		DenyRead: []string{
 			"~/.ssh", "~/.aws", "~/.gnupg",
-			"~/.netrc", "~/.docker", "~/.kube", "~/.claude.json",
+			"~/.netrc", "~/.docker", "~/.kube", "~/.config/gh", "~/.claude.json",
 		},
 		AllowWrite: []string{wantCache, "~/go/pkg/mod"},
 		Wake:       config.Wake{Lead: false, Worker: true, Reviewer: true, MaxPerHour: 3},

@@ -41,6 +41,7 @@
         "~/.netrc",
         "~/.docker",
         "~/.kube",
+        "~/.config/gh",
         "~/.claude.json"
       ],
       "source": "default"
