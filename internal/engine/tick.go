@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,6 +56,16 @@ func (e *Engine) startQueued() error {
 	errs := []error{e.noteCancelledDeps(tasks)}
 	claim, ok, err := e.claimMachine(len(waiters)+len(ready) > 0 && running < e.cfg.MaxWorkers)
 	if !ok {
+		if err == nil {
+			// Another factory holds the lock, so the machine holds the ready tasks back.
+			now := e.c.Now()
+			for _, t := range ready {
+				if _, ok := e.slotWait[t.ID]; !ok {
+					e.slotWait[t.ID] = now
+				}
+			}
+			err = e.showWait(slices.Concat(waiters, ready))
+		}
 		return errors.Join(append(errs, err)...)
 	}
 	if claim != nil {
@@ -80,6 +91,11 @@ func (e *Engine) startQueued() error {
 		machine = e.machineFull(claim, running)
 	}
 	errs = append(errs, e.noteSlotWaits(tasks, waiters, started, localFull, machine))
+	var held []task.Task
+	if machine != nil {
+		held = slices.Concat(waiters, slices.DeleteFunc(slices.Clone(ready), func(t task.Task) bool { return started[t.ID] }))
+	}
+	errs = append(errs, e.showWait(held))
 	return errors.Join(errs...)
 }
 

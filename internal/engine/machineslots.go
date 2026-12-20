@@ -3,8 +3,10 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/engine/slots"
+	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
 // MachineSlots counts the active tasks of the other factories on this machine, for the cap of max_workers_machine.
@@ -12,13 +14,17 @@ type MachineSlots interface {
 	// Claim takes the machine's start lock and counts the other factories' active tasks.
 	// A nil claim with a nil error means that another factory holds the lock.
 	Claim() (*MachineClaim, error)
+	// ShowWait tells the other factories that this factory waits for a machine slot. A nil wait says that it does not wait.
+	ShowWait(*slots.Wait) error
 }
 
 // MachineClaim holds the machine's start lock until Release.
 // Release comes after the last worker start, so the next factory counts the new tasks.
 type MachineClaim struct {
 	// Others maps each other factory's name to its active tasks. A factory with none may be missing.
-	Others  map[string]int
+	Others map[string]int
+	// Waits maps each other factory's name to its shown wait. A factory with no active task may have one.
+	Waits   map[string]slots.Wait
 	Release func()
 }
 
@@ -54,6 +60,34 @@ func (e *Engine) machineFull(claim *MachineClaim, local int) *slots.Load {
 		return nil
 	}
 	return slots.Full(claim.Others, local, e.cfg.MaxWorkersMachine)
+}
+
+// showWait shows the wait of the held tasks, which only max_workers_machine holds back. An empty list shows no wait.
+// It does nothing without MachineSlots.
+func (e *Engine) showWait(held []task.Task) error {
+	if e.machine == nil {
+		return nil
+	}
+	if len(held) == 0 {
+		return e.machine.ShowWait(nil)
+	}
+	return e.machine.ShowWait(&slots.Wait{MachineCap: e.cfg.MaxWorkersMachine, Since: e.waitedSince(held)})
+}
+
+// waitedSince returns the earliest start of a wait among the tasks.
+// A task counts from its slot wait, or else from the time in memory, or else from now.
+func (e *Engine) waitedSince(held []task.Task) time.Time {
+	since := e.c.Now()
+	for _, t := range held {
+		from := t.SlotWait
+		if from.IsZero() {
+			from = e.slotWait[t.ID]
+		}
+		if !from.IsZero() && from.Before(since) {
+			since = from
+		}
+	}
+	return since
 }
 
 // tellCountFailed tells the lead once that sfy cannot count the machine's active tasks. A count that works allows the next message.
