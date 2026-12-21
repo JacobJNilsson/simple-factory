@@ -76,7 +76,8 @@ func Builtin(name string) (Templates, bool) {
 // The "=" prefix makes tmux match the session name exactly, and the trailing colon selects its pane.
 var tmuxSet = Templates{
 	Start: "tmux new-session -d -s {name} -c {dir} -- {command}",
-	Send:  "tmux send-keys -t ={name}: -l -- {text} && tmux send-keys -t ={name}: Enter",
+	// The paste adds bracketed paste markers only when the pane's program asked for them. -r keeps line feeds, and -d deletes the buffer.
+	Send:  "tmux set-buffer -b sfy-{name} -- {text} && tmux paste-buffer -p -r -d -b sfy-{name} -t ={name}: && tmux send-keys -t ={name}: Enter",
 	Alive: "tmux has-session -t ={name}",
 	Stop:  "tmux kill-session -t ={name}",
 	// The pane id selects the pane that runs the command, and the session name works as {name} in the other templates.

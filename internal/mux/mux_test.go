@@ -192,6 +192,14 @@ func TestTmuxSetPressesOnlyEscape(t *testing.T) {
 	}
 }
 
+func TestTmuxSetSendsTextThroughANamedBuffer(t *testing.T) {
+	set, _ := Builtin("tmux")
+	want := "tmux set-buffer -b sfy-{name} -- {text} && tmux paste-buffer -p -r -d -b sfy-{name} -t ={name}: && tmux send-keys -t ={name}: Enter"
+	if set.Send != want {
+		t.Fatalf("send = %q", set.Send)
+	}
+}
+
 func TestCaptureRunsTheCaptureTemplateWithTheQuotedNameAndReturnsItsOutput(t *testing.T) {
 	set, err := FromMap(map[string]string{"start": "true", "send": "true", "alive": "true", "stop": "true", "capture": "printf 'pane of %s\\n' {name}"})
 	if err != nil {
@@ -511,6 +519,31 @@ func TestTmuxSet(t *testing.T) {
 		out, _ := exec.CommandContext(context.Background(), "tmux", "capture-pane", "-p", "-t", "="+name+":").Output()
 		return string(out)
 	})
+}
+
+func TestTmuxSetPastesTextWithBracketedPasteMarkers(t *testing.T) {
+	privateTmux(t)
+	set, _ := Builtin("tmux")
+	m := Runner(set)
+	name := uniqueName()
+	t.Cleanup(func() { _ = m.Stop(name) })
+	err := m.Start(name, t.TempDir(), []string{"sh", "-c", `printf '\033[?2004h'; echo ready; exec cat -v`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() string {
+		out, _ := exec.CommandContext(context.Background(), "tmux", "capture-pane", "-p", "-t", "="+name+":").Output()
+		return string(out)
+	}
+	waitFor(t, read, "ready")
+
+	err = m.Send(name, "line one\nline two")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	waitFor(t, read, "^[[200~line one")
+	waitFor(t, read, "line two^[[201~")
 }
 
 func TestTmuxSetStartsALongCommandFromAScript(t *testing.T) {

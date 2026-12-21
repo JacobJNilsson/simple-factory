@@ -18,6 +18,7 @@ hc run --bg --name {name} --cwd {dir} --no-parent --no-notify -- {command}
 send = '''
 hc send {name} -- {text}
 '''
+# This send sends no paste markers, so a long text can answer an open prompt.
 # A finished terminal stays listed and hc get exits 0 for it, so alive checks the state.
 # Exit 1 means missing or finished. Any other hc failure exits 2, so alive reports an error and not "gone".
 alive = '''
