@@ -1184,9 +1184,9 @@ func (e *Engine) hookBusy(req protocol.Request) (string, error) {
 	return "", nil
 }
 
-// hookToolDone runs when a tool call of the lead's main conversation finished, so the turn runs.
+// hookToolDone runs when a tool call of the lead's main conversation finished, so the turn runs and no dialog is open.
 func (e *Engine) hookToolDone(req protocol.Request) (string, error) {
-	e.notes.Busy(req.Caller.Agent)
+	e.notes.ToolDone(req.Caller.Agent)
 	return "", nil
 }
 

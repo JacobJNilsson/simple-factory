@@ -32,9 +32,10 @@ func TestLeadTypeTypesTheTextIntoALeadThatWaits(t *testing.T) {
 	}
 }
 
-func TestLeadTypeHoldsTheTextUntilTheTurnOfTheLeadEnds(t *testing.T) {
+func TestLeadTypeHoldsTheTextWhileThePermissionPromptIsOpen(t *testing.T) {
 	v := newEnv(t)
 	mustOK(t, v.run("lead", "", "hook busy", ""))
+	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
 
 	a := v.run("", "", "lead type", "Web: later")
 
@@ -54,18 +55,40 @@ func TestLeadTypeAndLeadCommandKeepTheOrderSentAndTypeOneEntryPerTurnEnd(t *test
 	mustOK(t, v.run("", "", "lead type", "Web: first"))
 	mustOK(t, v.run("", "", "lead command", "", "/model", "opus"))
 	mustOK(t, v.run("", "", "lead type", "Web: third"))
+	if want := []string{"lead: Web: first"}; !slices.Equal(v.l.sent, want) {
+		t.Fatalf("during the turn typed %q, want %q", v.l.sent, want)
+	}
 
 	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
-	if want := []string{"lead: Web: first"}; !slices.Equal(v.l.sent, want) {
+	if want := []string{"lead: Web: first", "lead: /model opus"}; !slices.Equal(v.l.sent, want) {
 		t.Fatalf("after the first turn end typed %q, want %q", v.l.sent, want)
 	}
 	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
-	if want := []string{"lead: Web: first", "lead: /model opus"}; !slices.Equal(v.l.sent, want) {
+	if want := []string{"lead: Web: first", "lead: /model opus", "lead: Web: third"}; !slices.Equal(v.l.sent, want) {
 		t.Fatalf("after the second turn end typed %q, want %q", v.l.sent, want)
 	}
+}
+
+func TestLeadTypeTypesIntoARunningTurn(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("lead", "", "hook busy", ""))
+
+	a := v.run("", "", "lead type", "Web: now")
+
+	mustOK(t, a)
+	if want := "Typed the text into the running turn. The lead reads it after its current tool call or at the end of the turn."; a.Text != want {
+		t.Fatalf("text %q, want %q", a.Text, want)
+	}
+	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
+	mustOK(t, v.run("", "", "lead type", "Web: held"))
+	mustOK(t, v.run("lead", "", "hook tool-done", ""))
+	mustOK(t, v.run("", "", "lead type", "Web: behind"))
+	if want := []string{"lead: Web: now"}; !slices.Equal(v.l.sent, want) {
+		t.Fatalf("typed %q, want %q", v.l.sent, want)
+	}
 	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
-	if want := []string{"lead: Web: first", "lead: /model opus", "lead: Web: third"}; !slices.Equal(v.l.sent, want) {
-		t.Fatalf("after the third turn end typed %q, want %q", v.l.sent, want)
+	if want := []string{"lead: Web: now", "lead: Web: held"}; !slices.Equal(v.l.sent, want) {
+		t.Fatalf("typed %q, want %q", v.l.sent, want)
 	}
 }
 
@@ -140,11 +163,13 @@ func TestLeadTypeLeavesNoPartOfTheTextInTheLog(t *testing.T) {
 	if err := v.e.HandOverTexts(); err != nil {
 		t.Fatal(err)
 	}
+	mustOK(t, v.run("lead", "", "hook busy", ""))
+	mustOK(t, v.run("", "", "lead type", "Web: secret-midturn"))
 
-	if got := log.String(); strings.Contains(got, "secret") || !strings.Contains(got, "text typed to lead") || !strings.Contains(got, "text held for lead") || !strings.Contains(got, "handed 1 held text to lead") {
+	if got := log.String(); strings.Contains(got, "secret") || !strings.Contains(got, "text typed to lead during its turn") || !strings.Contains(got, "text typed to lead\n") || !strings.Contains(got, "text held for lead") || !strings.Contains(got, "handed 1 held text to lead") {
 		t.Fatalf("log: %q", got)
 	}
-	if want := []string{"lead: Web: secret-typed", "lead: Web: secret-held"}; !slices.Equal(v.l.sent, want) {
+	if want := []string{"lead: Web: secret-typed", "lead: Web: secret-held", "lead: Web: secret-midturn"}; !slices.Equal(v.l.sent, want) {
 		t.Fatalf("typed %q, want %q", v.l.sent, want)
 	}
 }
