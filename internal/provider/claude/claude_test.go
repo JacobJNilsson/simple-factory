@@ -265,6 +265,10 @@ func TestLeadSettingsDenyNothingAndGuardMergesWithAHook(t *testing.T) {
 		groups[1].Matcher != "Bash" || len(groups[1].Hooks) != 1 || groups[1].Hooks[0].Command != bin+" hook merge-guard" {
 		t.Errorf("PreToolUse hooks = %+v", groups)
 	}
+	post := s.Hooks["PostToolUse"]
+	if len(post) != 1 || len(post[0].Hooks) != 1 || post[0].Hooks[0].Command != bin+" hook tool-done" || post[0].Hooks[0].Timeout != 2 {
+		t.Errorf("PostToolUse hooks = %+v", post)
+	}
 	if hookOf(t, s, "Stop").Command == "" {
 		t.Error("main has no Stop hook")
 	}
@@ -287,8 +291,12 @@ func TestWorkersGetNoMergeGuardHook(t *testing.T) {
 	p, home := setup(t, bin)
 	command(t, p, worker())
 
-	if _, ok := readSettings(t, home, "worker-t1").Hooks["PreToolUse"]; ok {
+	hooks := readSettings(t, home, "worker-t1").Hooks
+	if _, ok := hooks["PreToolUse"]; ok {
 		t.Error("a worker has the lead's merge guard hook")
+	}
+	if _, ok := hooks["PostToolUse"]; ok {
+		t.Error("a worker has the lead's tool-done hook")
 	}
 }
 

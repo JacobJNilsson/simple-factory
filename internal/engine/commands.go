@@ -1184,6 +1184,12 @@ func (e *Engine) hookBusy(req protocol.Request) (string, error) {
 	return "", nil
 }
 
+// hookToolDone runs when a tool call of the lead's main conversation finished, so the turn runs.
+func (e *Engine) hookToolDone(req protocol.Request) (string, error) {
+	e.notes.Busy(req.Caller.Agent)
+	return "", nil
+}
+
 // restarted runs when a new sfy process tells the lead that sfy restarted. The note waits until the lead waits for input.
 func (e *Engine) restarted(req protocol.Request) (string, error) {
 	if strings.TrimSpace(req.Body) == "" {
