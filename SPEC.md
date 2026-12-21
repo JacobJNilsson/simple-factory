@@ -624,7 +624,7 @@ A template set lives under `[multiplexers.<name>]` in `config.toml`. Each templa
 | Template | Required | What the command does |
 |---|---|---|
 | `start` | yes | Starts `{command}` in a new session called `{name}`, in the folder `{dir}`. For an agent, `{command}` runs its launch script. For the sfy process, it is the command itself. |
-| `send` | yes | Types `{text}` into session `{name}` and presses Enter. |
+| `send` | yes | Types `{text}` into session `{name}` and presses Enter. The tmux set pastes `{text}` with bracketed paste markers when the program in the pane asks for them. A long text then cannot answer a prompt. |
 | `alive` | yes | Reports whether session `{name}` runs, with three results. Exit 0 means the agent's command still runs, not only its terminal. Exit 1 means it is gone. Any other exit code means the check failed, so sfy does not know. sfy never reads a failed check as gone. It logs the first failure of an agent and tells the lead after three ticks in a row ("sfy cannot tell whether worker-t1 runs: <error>"). A failed check also makes the cleanup of a task fail, so the cleanup waits as the task lifecycle describes. |
 | `stop` | yes | Ends session `{name}`. |
 | `notify` | no | Draws the operator's attention to session `{name}`, with `{text}` as the message. |

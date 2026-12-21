@@ -177,6 +177,7 @@ send = '''
 rex="/Users/<you>/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 "$rex" send -s {name} -- {text} && "$rex" send-key -s {name} enter
 '''
+# This send sends no paste markers, so a long text can answer an open prompt.
 alive = '''
 rex="/Users/<you>/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 out=$("$rex" --autostart=false block call -s {name} process 2>&1); rc=$?
