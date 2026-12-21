@@ -1,5 +1,6 @@
 // Package delivery gives notes and new-message notes to agent sessions.
-// It never types into a session that is busy as far as sfy knows.
+// It types the operator's text into a turn that a hook reported, unless a permission prompt or a question menu is open.
+// It types nothing else into a session that is busy as far as sfy knows.
 package delivery
 
 import (
@@ -80,7 +81,9 @@ type session struct {
 	// hookSince is true when a hook event came after the last note.
 	hookSince bool
 	// busy is true after a hook reported that a turn started, until a hook says that the session waits.
-	busy     bool
+	busy bool
+	// dialog is true after a permission prompt or a question menu opened, until a hook reports that it closed.
+	dialog   bool
 	lastNote time.Time
 	// hookedAt is when sfy queued unread messages in the note file for the session's hook. It is zero when no hook is due.
 	hookedAt time.Time
@@ -179,6 +182,9 @@ const (
 	Given Outcome = iota
 	// Held means that sfy holds the note until the session waits.
 	Held
+	// TypedIntoTurn means that sfy typed the text into a running turn.
+	// Claude Code gives it to the agent at the next tool result or at the turn end.
+	TypedIntoTurn
 	// Skipped means that the session is not alive, so the note went nowhere.
 	Skipped
 )
@@ -215,9 +221,18 @@ func (d *Delivery) Command(name, text string) (Outcome, error) {
 	return d.typeOrHold(name, typed{text: text})
 }
 
-// Text is Command for plain text of the operator. The log holds no part of the text.
+// Text types plain text of the operator at once into a session that runs a known turn with no dialog open and nothing held.
+// Otherwise it follows the rules of Command. The log holds no part of the text.
 func (d *Delivery) Text(name, text string) (Outcome, error) {
-	return d.typeOrHold(name, typed{text: text, private: true})
+	t := typed{text: text, private: true}
+	if !d.reachable(name) {
+		return Skipped, nil
+	}
+	s := d.session(name)
+	if s.busy && !s.dialog && len(s.queued) == 0 {
+		return TypedIntoTurn, d.typeCommand(name, s, t)
+	}
+	return d.typeOrHold(name, t)
 }
 
 // typeOrHold types t into a session that waits for input and holds it otherwise.
@@ -263,9 +278,12 @@ func (d *Delivery) TakeTexts(name string) []string {
 // The tick types and resends nothing in that state.
 func (d *Delivery) typeCommand(name string, s *session, t typed) error {
 	s.waiting, s.hookSince = false, true
-	if t.private {
+	switch {
+	case t.private && s.busy:
+		d.logf("text typed to %s during its turn", name)
+	case t.private:
 		d.logf("text typed to %s", name)
-	} else {
+	default:
 		d.logf("command typed to %s: %s", name, t.text)
 	}
 	return d.d.Panes.Send(name, t.text)
@@ -286,7 +304,7 @@ func (d *Delivery) typeHeldCommand(name string, s *session) (bool, error) {
 func (d *Delivery) TurnEnded(name, reminder string) error {
 	s := d.session(name)
 	// The pane waits even when the task does not run. A later message must find that out.
-	s.waiting, s.hookSince, s.busy = true, true, false
+	s.waiting, s.hookSince, s.busy, s.dialog = true, true, false, false
 	if !d.d.Runs(name) {
 		return nil
 	}
@@ -304,7 +322,7 @@ func (d *Delivery) TurnEnded(name, reminder string) error {
 // Idle records that a session waits for input and no turn just ended. A held command goes to the session as TurnEnded gives it.
 func (d *Delivery) Idle(name string) error {
 	s := d.session(name)
-	s.waiting, s.hookSince, s.busy = true, true, false
+	s.waiting, s.hookSince, s.busy, s.dialog = true, true, false, false
 	if !d.d.Runs(name) {
 		return nil
 	}
@@ -334,6 +352,12 @@ func (d *Delivery) Busy(name string) {
 	s.waiting, s.hookSince, s.busy = false, false, true
 }
 
+// ToolDone records that a tool call finished, so the turn runs and no dialog is open.
+func (d *Delivery) ToolDone(name string) {
+	d.Busy(name)
+	d.session(name).dialog = false
+}
+
 // RunsTurn reports whether a hook reported that a turn of the session started, and nothing reported its end since.
 // A typed command leaves it false, because no hook reports a turn for it.
 func (d *Delivery) RunsTurn(name string) bool { return d.session(name).busy }
@@ -341,11 +365,14 @@ func (d *Delivery) RunsTurn(name string) bool { return d.session(name).busy }
 // Interrupted records that sfy stopped the turn of a session. No hook reports such a stop, so the state stays unknown until the next hook.
 func (d *Delivery) Interrupted(name string) {
 	s := d.session(name)
-	s.waiting, s.hookSince, s.busy = false, false, false
+	s.waiting, s.hookSince, s.busy, s.dialog = false, false, false, false
 }
 
-// Prompted records that a session waits at a permission prompt. The session stays busy.
-func (d *Delivery) Prompted(name string) { d.session(name).hookSince = true }
+// Prompted records that a session waits at a permission prompt or a question menu. The session stays busy.
+func (d *Delivery) Prompted(name string) {
+	s := d.session(name)
+	s.hookSince, s.dialog = true, true
+}
 
 // Tick gives the sessions in names their late notes: the typed fallback after the grace, held notes and resends.
 func (d *Delivery) Tick(names []string) error {
