@@ -20,6 +20,18 @@ func TestLeadInterruptPressesEscapeInALeadThatRunsATurn(t *testing.T) {
 	}
 }
 
+func TestLeadInterruptPressesEscapeAfterAToolCallFinishedWhileTheStateWasUnknown(t *testing.T) {
+	v := newEnv(t)
+	mustFail(t, v.run("", "", "lead interrupt", ""), "runs no turn")
+
+	mustOK(t, v.run("lead", "", "hook tool-done", ""))
+
+	mustOK(t, v.run("", "", "lead interrupt", ""))
+	if !slices.Equal(v.l.escaped, []string{"lead"}) {
+		t.Fatalf("escaped %v", v.l.escaped)
+	}
+}
+
 func TestLeadInterruptPressesNothingUnlessTheLeadRunsATurn(t *testing.T) {
 	cases := []struct {
 		name    string

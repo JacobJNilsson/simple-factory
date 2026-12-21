@@ -349,6 +349,7 @@ func TestStartedAgentsRunOnlyTheirOwnHookForms(t *testing.T) {
 	}{
 		{"session event", []string{"idle"}, true},
 		{"note", []string{"note"}, true},
+		{"tool done", []string{"tool-done"}, true},
 		{"user permission", []string{"--user", "permission"}, true},
 		{"user turn-ended", []string{"--user", "turn-ended"}, true},
 		{"user idle", []string{"--user", "idle"}, true},
@@ -488,6 +489,40 @@ func TestWorkingHookReportsATurnOfTheMainConversation(t *testing.T) {
 				t.Fatalf("code %d, stdout %q, stderr %q, commands %q", code, out, errb, *commands)
 			}
 		})
+	}
+}
+
+func TestToolDoneHookReportsAFinishedToolCallOfTheMainConversation(t *testing.T) {
+	cases := []struct {
+		name         string
+		stdin        string
+		wantCommands []string
+	}{
+		{"main conversation", `{"hook_event_name":"PostToolUse","tool_name":"Bash"}`, []string{"hook tool-done"}},
+		{"subagent", `{"hook_event_name":"PostToolUse","agent_id":"a1"}`, nil},
+		{"broken json", `{"agent_id"`, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			env, home := socketEnv(t)
+			commands := fakeSfy(t, home)
+
+			code, out, errb := noteHookRunWith(env, "tool-done", c.stdin)
+
+			if code != 0 || out != "" || errb != "" || !slices.Equal(*commands, c.wantCommands) {
+				t.Fatalf("code %d, stdout %q, stderr %q, commands %q", code, out, errb, *commands)
+			}
+		})
+	}
+}
+
+func TestToolDoneHookExitsQuietlyWithoutASfyProcess(t *testing.T) {
+	env, _ := socketEnv(t)
+
+	code, out, errb := noteHookRunWith(env, "tool-done", `{"tool_name":"Bash"}`)
+
+	if code != 0 || out != "" || errb != "" {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errb)
 	}
 }
 

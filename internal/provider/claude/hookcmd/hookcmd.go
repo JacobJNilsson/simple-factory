@@ -28,7 +28,7 @@ const (
 )
 
 // sessionEvents lists the hook events that the settings of a started session run.
-var sessionEvents = []string{"turn-ended", "permission", "idle", "busy", "working", "note", "note-watch"}
+var sessionEvents = []string{"turn-ended", "permission", "idle", "busy", "working", "tool-done", "note", "note-watch"}
 
 // userEvents lists the events that the hooks in the user settings report.
 var userEvents = []string{"turn-ended", "permission", "idle", "busy"}
@@ -64,6 +64,8 @@ func Run(args []string, env func(string) string, stdin io.Reader, stdout, stderr
 		return noteHook(args[0], env, stdin, stdout, stderr, caller), nil
 	case args[0] == "working":
 		return workingHook(env, stdin, caller), nil
+	case args[0] == "tool-done":
+		return toolDoneHook(env, stdin, caller), nil
 	case args[0] == "merge-guard":
 		return mergeGuardHook(env, stdin, stderr), nil
 	case args[0] == "turn-ended":
@@ -212,16 +214,32 @@ func noteHook(event string, env func(string) string, stdin io.Reader, stdout, st
 // workingHook is the PreToolUse hook that tells sfy a turn runs, so the busy flag recovers at the next tool call.
 // A tool call of a subagent says nothing about the lead, which may be idle then. It always exits with 0 and prints nothing, because exit code 2 blocks the tool call.
 func workingHook(env func(string) string, stdin io.Reader, caller func() protocol.Caller) int {
+	return reportMainConversation("hook busy", env, stdin, caller)
+}
+
+// toolDoneHook is the PostToolUse hook that tells sfy a tool call of the lead finished, so a prompt that the call needed is closed.
+// It has the same limits as workingHook.
+func toolDoneHook(env func(string) string, stdin io.Reader, caller func() protocol.Caller) int {
+	return reportMainConversation("hook tool-done", env, stdin, caller)
+}
+
+// reportMainConversation sends command to the sfy process when the hook input comes from the main conversation, and always returns exitOK.
+func reportMainConversation(command string, env func(string) string, stdin io.Reader, caller func() protocol.Caller) int {
 	raw, _ := io.ReadAll(stdin)
 	if in, err := claude.ParseHookInput(raw); err == nil && in.AgentID == "" {
-		reportBusy(env, caller())
+		report(env, protocol.Request{Caller: caller(), Command: command})
 	}
 	return exitOK
 }
 
-// reportBusy tells the sfy process that the session's turn runs. The agent needs no answer, so a failed report is ignored.
+// reportBusy tells the sfy process that the session's turn runs.
 func reportBusy(env func(string) string, caller protocol.Caller) {
-	_, _ = server.Call(filepath.Join(config.Home(env), "sfy.sock"), protocol.Request{Caller: caller, Command: "hook busy"})
+	report(env, protocol.Request{Caller: caller, Command: "hook busy"})
+}
+
+// report sends req to the sfy process. The agent needs no answer, so a failed report is ignored.
+func report(env func(string) string, req protocol.Request) {
+	_, _ = server.Call(filepath.Join(config.Home(env), "sfy.sock"), req)
 }
 
 // drainNoteText empties the note file at path and returns the text that still waits.

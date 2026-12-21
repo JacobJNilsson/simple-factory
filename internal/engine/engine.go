@@ -322,6 +322,7 @@ var handlers = map[string]handler{
 	"hook permission":         (*Engine).hookPermission,
 	"hook idle":               (*Engine).hookIdle,
 	"hook busy":               (*Engine).hookBusy,
+	"hook tool-done":          (*Engine).hookToolDone,
 	"restarted":               (*Engine).restarted,
 	protocol.RelayCommand:     (*Engine).relay,
 	protocol.RelayTaskCommand: (*Engine).relayTask,

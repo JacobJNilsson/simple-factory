@@ -92,6 +92,7 @@ const usage = `usage:
   sfy hook note        print the delivered notes to stderr and exit 2 (a hook of the session's settings)
   sfy hook note-watch  print the SessionStart output that names the note file (a hook of the session's settings)
   sfy hook working     tell sfy that the lead's turn runs (a PreToolUse hook of the lead's settings)
+  sfy hook tool-done   tell sfy that a tool call of the lead finished (a PostToolUse hook of the lead's settings)
   sfy hook merge-guard block a hand push, merge or rebase in a no-merge repo (a hook of the lead's settings)
   sfy hook --user <event>
 
