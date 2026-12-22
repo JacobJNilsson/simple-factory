@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
@@ -63,9 +64,9 @@ func Run(args []string, env func(string) string, stdin io.Reader, stdout, stderr
 	case args[0] == "note" || args[0] == "note-watch":
 		return noteHook(args[0], env, stdin, stdout, stderr, caller), nil
 	case args[0] == "working":
-		return workingHook(env, stdin, caller), nil
+		return workingHook(env, stdin, stderr, caller), nil
 	case args[0] == "tool-done":
-		return toolDoneHook(env, stdin, caller), nil
+		return toolDoneHook(env, stdin, stderr, caller), nil
 	case args[0] == "merge-guard":
 		return mergeGuardHook(env, stdin, stderr), nil
 	case args[0] == "turn-ended":
@@ -212,22 +213,31 @@ func noteHook(event string, env func(string) string, stdin io.Reader, stdout, st
 }
 
 // workingHook is the PreToolUse hook that tells sfy a turn runs, so the busy flag recovers at the next tool call.
-// A tool call of a subagent says nothing about the lead, which may be idle then. It always exits with 0 and prints nothing, because exit code 2 blocks the tool call.
-func workingHook(env func(string) string, stdin io.Reader, caller func() protocol.Caller) int {
-	return reportMainConversation("hook busy", env, stdin, caller)
+// A tool call of a subagent says nothing about the lead, which may be idle then.
+// It always exits with 0 and prints nothing to stdout, so it never blocks the tool call.
+func workingHook(env func(string) string, stdin io.Reader, stderr io.Writer, caller func() protocol.Caller) int {
+	return reportMainConversation("hook busy", env, stdin, stderr, caller)
 }
 
 // toolDoneHook is the PostToolUse hook that tells sfy a tool call of the lead finished, so a prompt that the call needed is closed.
 // It has the same limits as workingHook.
-func toolDoneHook(env func(string) string, stdin io.Reader, caller func() protocol.Caller) int {
-	return reportMainConversation("hook tool-done", env, stdin, caller)
+func toolDoneHook(env func(string) string, stdin io.Reader, stderr io.Writer, caller func() protocol.Caller) int {
+	return reportMainConversation("hook tool-done", env, stdin, stderr, caller)
 }
 
+// toolCallReportTimeout limits the report of a tool call, because the lead's tool call waits for the hook.
+// It is well below the hook's own timeout, after which Claude Code refuses the call.
+const toolCallReportTimeout = time.Second
+
 // reportMainConversation sends command to the sfy process when the hook input comes from the main conversation, and always returns exitOK.
-func reportMainConversation(command string, env func(string) string, stdin io.Reader, caller func() protocol.Caller) int {
+// A report that fails or takes too long is dropped with one line on stderr.
+func reportMainConversation(command string, env func(string) string, stdin io.Reader, stderr io.Writer, caller func() protocol.Caller) int {
 	raw, _ := io.ReadAll(stdin)
 	if in, err := claude.ParseHookInput(raw); err == nil && in.AgentID == "" {
-		report(env, protocol.Request{Caller: caller(), Command: command})
+		req := protocol.Request{Caller: caller(), Command: command}
+		if _, err := server.CallWithin(socketPath(env), req, toolCallReportTimeout); err != nil {
+			_, _ = fmt.Fprintf(stderr, "sfy: dropped the report %q: %v\n", command, err)
+		}
 	}
 	return exitOK
 }
@@ -239,7 +249,12 @@ func reportBusy(env func(string) string, caller protocol.Caller) {
 
 // report sends req to the sfy process. The agent needs no answer, so a failed report is ignored.
 func report(env func(string) string, req protocol.Request) {
-	_, _ = server.Call(filepath.Join(config.Home(env), "sfy.sock"), req)
+	_, _ = server.Call(socketPath(env), req)
+}
+
+// socketPath returns the socket of the sfy process of the session's factory.
+func socketPath(env func(string) string) string {
+	return filepath.Join(config.Home(env), "sfy.sock")
 }
 
 // drainNoteText empties the note file at path and returns the text that still waits.

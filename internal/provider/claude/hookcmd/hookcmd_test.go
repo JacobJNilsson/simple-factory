@@ -516,23 +516,44 @@ func TestToolDoneHookReportsAFinishedToolCallOfTheMainConversation(t *testing.T)
 	}
 }
 
-func TestToolDoneHookExitsQuietlyWithoutASfyProcess(t *testing.T) {
-	env, _ := socketEnv(t)
-
-	code, out, errb := noteHookRunWith(env, "tool-done", `{"tool_name":"Bash"}`)
-
-	if code != 0 || out != "" || errb != "" {
-		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errb)
+// A lead's tool call waits for these two hooks, so a report that fails must not refuse the call.
+// They exit with 0 and print no decision, which Claude Code reads from stdout.
+func TestToolCallHooksDropAReportThatFails(t *testing.T) {
+	cases := []struct {
+		name    string
+		event   string
+		listens bool
+	}{
+		{"working without a sfy process", "working", false},
+		{"tool done without a sfy process", "tool-done", false},
+		{"working with a sfy process that never answers", "working", true},
+		{"tool done with a sfy process that never answers", "tool-done", true},
 	}
-}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			env, home := socketEnv(t)
+			if c.listens {
+				// Nothing accepts, so the report connects and writes but gets no answer.
+				var lc net.ListenConfig
+				l, err := lc.Listen(context.Background(), "unix", filepath.Join(home, "sfy.sock"))
+				if err != nil {
+					t.Fatalf("Listen: %s", err)
+				}
+				t.Cleanup(func() { _ = l.Close() })
+			}
+			start := time.Now()
 
-func TestWorkingHookExitsQuietlyWithoutASfyProcess(t *testing.T) {
-	env, _ := socketEnv(t)
+			code, out, errb := noteHookRunWith(env, c.event, `{"tool_name":"Bash"}`)
 
-	code, out, errb := noteHookRunWith(env, "working", `{"tool_name":"Bash"}`)
-
-	if code != 0 || out != "" || errb != "" {
-		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errb)
+			took := time.Since(start)
+			lines := strings.Count(errb, "\n")
+			if code != 0 || out != "" || lines != 1 {
+				t.Fatalf("code %d, stdout %q, stderr %q", code, out, errb)
+			}
+			if took > 1500*time.Millisecond {
+				t.Fatalf("the hook took %s", took)
+			}
+		})
 	}
 }
 
