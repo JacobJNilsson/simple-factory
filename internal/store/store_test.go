@@ -616,6 +616,28 @@ func TestSendFailsWhenToHoldsANewline(t *testing.T) {
 	}
 }
 
+func TestMarkUnreadBringsAReadMessageBack(t *testing.T) {
+	s := store.Files(t.TempDir())
+	err := s.Send(store.Message{ID: "m1", From: "lead", To: "w", Body: "one", Created: time.Unix(1, 0)})
+	if err != nil {
+		t.Fatalf("Send: %s", err)
+	}
+	err = s.MarkRead("w", []string{"m1"})
+	if err != nil {
+		t.Fatalf("MarkRead: %s", err)
+	}
+
+	err = s.MarkUnread("w", []string{"m1", "m9"})
+
+	if err != nil {
+		t.Fatalf("MarkUnread: %s", err)
+	}
+	got, err := s.Unread("w")
+	if err != nil || len(got) != 1 || got[0].ID != "m1" {
+		t.Fatalf("unread %+v, err %v", got, err)
+	}
+}
+
 func TestMarkReadIgnoresAnUnknownMessageID(t *testing.T) {
 	s := store.Files(t.TempDir())
 

@@ -294,10 +294,11 @@ func TestTextThatTheHookTookFromAnIdleSessionIsTypedOnceWhenNoTurnStarts(t *test
 	}
 }
 
-func TestEveryTextThatTheHookTookIsTypedTogether(t *testing.T) {
+// A control character could end the bracketed paste, and the rest of the text would then act as key presses.
+func TestEachTextThatTheHookTookIsTypedAloneWithoutControlCharacters(t *testing.T) {
 	r := newRig(t)
 	r.turnEnded(worker)
-	r.d.Took(worker, "one")
+	r.d.Took(worker, "a\x1b[201~b\r\nc\td")
 	r.advance(3 * time.Second)
 	r.d.Took(worker, "two")
 
@@ -305,39 +306,97 @@ func TestEveryTextThatTheHookTookIsTypedTogether(t *testing.T) {
 	r.advance(time.Second)
 	r.tick(worker)
 
-	r.wantTyped(worker + ": one\n\ntwo")
+	r.wantTyped(worker+": a[201~b\nc\td", worker+": two")
 }
 
-// A control character could end the bracketed paste, and the rest of the text would then act as key presses.
-func TestTextTypedAfterTheHookTookItHoldsNoControlCharacters(t *testing.T) {
-	r := newRig(t)
-	r.turnEnded(worker)
-	r.d.Took(worker, "a\x1b[201~b\r\nc\td")
-
-	r.advance(time.Minute)
-	r.tick(worker)
-
-	r.wantTyped(worker + ": a[201~b\nc\td")
-}
-
-func TestNothingIsTypedWhenAHookReportsAfterTheHookTookText(t *testing.T) {
-	signs := []struct {
+func TestATakenTextOverTheSendLimitGoesBackToUnread(t *testing.T) {
+	cases := []struct {
 		name   string
-		report func(r *rig)
+		bytes  int
+		typed  string
+		unread int
 	}{
-		{"busy", func(r *rig) { r.d.Busy(worker) }},
-		{"tool done", func(r *rig) { r.d.ToolDone(worker) }},
-		{"prompted", func(r *rig) { r.d.Prompted(worker) }},
-		{"turn ended", func(r *rig) { r.turnEnded(worker) }},
-		{"idle", func(r *rig) { r.idle(worker) }},
-		{"interrupted", func(r *rig) { r.d.Interrupted(worker) }},
+		{name: "at the limit", bytes: 12 * 1024, typed: strings.Repeat("a", 12*1024), unread: 0},
+		{name: "over the limit", bytes: 12*1024 + 1, typed: "You have new messages. Run: sfy inbox", unread: 1},
 	}
-	for _, s := range signs {
-		t.Run(s.name, func(t *testing.T) {
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t)
 			r.turnEnded(worker)
-			r.d.Took(worker, "Please rebase.")
-			s.report(r)
+			r.store(worker, "big")
+			err := r.st.MarkRead(worker, []string{"000001"})
+			if err != nil {
+				t.Fatalf("MarkRead: %s", err)
+			}
+			r.d.Took(worker, strings.Repeat("a", c.bytes), "000001")
+
+			r.advance(4 * time.Second)
+			r.tick(worker)
+
+			r.wantTyped(worker + ": " + c.typed)
+			if got := r.unread(worker); len(got) != c.unread {
+				t.Fatalf("unread %+v", got)
+			}
+		})
+	}
+}
+
+func TestARestartTextOverTheSendLimitIsCutBetweenCharacters(t *testing.T) {
+	r := newRig(t)
+	const end = "\nThe text is cut here. Report blocked and ask the lead for the rest."
+
+	err := r.d.Restarted(worker, strings.Repeat("é", 12*1024))
+
+	if err != nil {
+		t.Fatalf("Restarted: %s", err)
+	}
+	r.wantTyped(worker + ": " + strings.Repeat("é", (12*1024-len(end))/2) + end)
+}
+
+func TestTakenTextThatAPaneSendFailsOnIsTypedAtTheNextTick(t *testing.T) {
+	r := newRig(t)
+	r.turnEnded(worker)
+	r.d.Took(worker, "Please rebase.")
+	r.panes.sendErr = errors.New("command too long")
+	r.advance(4 * time.Second)
+	err := r.d.Tick([]string{worker})
+	if err == nil {
+		t.Fatal("Tick hides the failed send")
+	}
+	r.panes.sendErr = nil
+
+	r.tick(worker)
+
+	r.wantTyped(worker + ": Please rebase.")
+}
+
+func TestTextThatTheHookTookIsNotTyped(t *testing.T) {
+	take := func(r *rig) { r.d.Took(worker, "Please rebase.") }
+	cases := []struct {
+		name string
+		// before and after run around the take of a session whose turn ended.
+		before, after func(r *rig)
+	}{
+		{name: "from a busy session", before: func(r *rig) { r.d.Busy(worker) }},
+		{name: "into an open dialog", before: func(r *rig) { r.d.Prompted(worker) }},
+		{name: "before a busy report", after: func(r *rig) { r.d.Busy(worker) }},
+		{name: "before a finished tool call", after: func(r *rig) { r.d.ToolDone(worker) }},
+		{name: "before a prompt", after: func(r *rig) { r.d.Prompted(worker) }},
+		{name: "before a turn end", after: func(r *rig) { r.turnEnded(worker) }},
+		{name: "before an idle report", after: func(r *rig) { r.idle(worker) }},
+		{name: "before an interrupt", after: func(r *rig) { r.d.Interrupted(worker) }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			r.turnEnded(worker)
+			if c.before != nil {
+				c.before(r)
+			}
+			take(r)
+			if c.after != nil {
+				c.after(r)
+			}
 
 			r.advance(time.Hour)
 			r.tick(worker)
@@ -345,29 +404,6 @@ func TestNothingIsTypedWhenAHookReportsAfterTheHookTookText(t *testing.T) {
 			r.wantNothingTyped()
 		})
 	}
-}
-
-func TestTextThatTheHookTookFromABusySessionIsNeverTyped(t *testing.T) {
-	r := newRig(t)
-	r.d.Busy(worker)
-	r.d.Took(worker, "Please rebase.")
-
-	r.advance(time.Hour)
-	r.tick(worker)
-
-	r.wantNothingTyped()
-}
-
-func TestNothingIsTypedIntoAnOpenDialog(t *testing.T) {
-	r := newRig(t)
-	r.turnEnded(worker)
-	r.d.Prompted(worker)
-	r.d.Took(worker, "Please rebase.")
-
-	r.advance(time.Hour)
-	r.tick(worker)
-
-	r.wantNothingTyped()
 }
 
 // sfy inbox empties the unread list, and no hook reports a turn for it here.
