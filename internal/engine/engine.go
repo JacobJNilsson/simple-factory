@@ -94,6 +94,9 @@ type Engine struct {
 	sess *sessions
 	// notes gives notes to sessions and tracks when they may take one.
 	notes *delivery.Delivery
+	// started is when New built the engine, and restartChecked is true after the restart lines went out.
+	started        time.Time
+	restartChecked bool
 	// startFails counts the failed starts in a row of each task.
 	startFails map[string]int
 	// cleanupRetries holds, for each task whose cleanup retry failed, the backoff state of the retries.
@@ -245,7 +248,7 @@ func (e *Engine) logf(format string, args ...any) {
 // New returns an Engine that works through the given store and interfaces.
 // ch gives notes to sessions without typing. A nil ch means that every note is typed.
 func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg config.Config, c Clock) *Engine {
-	e := &Engine{st: st, l: l, w: w, cfg: cfg, c: c, startFails: map[string]int{}, cleanupRetries: map[string]*cleanupRetry{}, depNoted: map[string]bool{}, slotWait: map[string]time.Time{}, slotNoted: map[string]bool{}, checking: map[string]checkRun{}, proc: process.Default(),
+	e := &Engine{st: st, l: l, w: w, cfg: cfg, c: c, startFails: map[string]int{}, cleanupRetries: map[string]*cleanupRetry{}, depNoted: map[string]bool{}, slotWait: map[string]time.Time{}, slotNoted: map[string]bool{}, checking: map[string]checkRun{}, proc: process.Default(), started: c.Now(),
 		wakeCap:    wakecap.New(cfg.Wake.MaxPerHour),
 		background: func(f func()) { go f() }}
 	e.sess = &sessions{
