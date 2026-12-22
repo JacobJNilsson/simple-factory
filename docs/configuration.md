@@ -384,7 +384,7 @@ An unsandboxed command runs with your full user rights, and it can run code that
 
 ## Note delivery
 
-sfy delivers notes to a Claude Code session through a hook on the session's note file. Claude Code runs that hook between tool calls or at the end of a turn, so a long tool call delays a note. sfy types the note into the pane only when the session waits for input and the hook left the text unread. It never types into a busy pane.
+sfy delivers notes to a Claude Code session through a hook on the session's note file. Claude Code runs that hook between tool calls or at the end of a turn, so a long tool call delays a note. sfy types the note into the pane when the session waits for input and the hook left the text unread. sfy also types the text that the hook took, when no hook report follows within `note_fallback_after`. That text can reach a running turn, after long thinking with no tool call or after a failed send.
 
 `note_fallback_after` in `~/.sfy/config.toml` sets how long sfy waits for the hook before it types. The value is a Go duration, such as `90s` or `10m`. The default is `5m`. It covers a long tool call and a slow hook, so a note does not land in text that you are typing. A turn end starts the wait again. Lower the value only when your sessions have no working note hook and a late note costs you more than a typed one.
 

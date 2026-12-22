@@ -1,7 +1,8 @@
 // Package delivery gives notes and new-message notes to agent sessions.
 // It types the operator's text into a turn that a hook reported, unless a permission prompt or a question menu is open.
+// It types the text that a note hook took, when no other hook reports within the grace.
+// If that send fails, a later tick sends the text even when the session then runs a turn.
 // It types nothing else into a session that runs a turn as far as sfy knows.
-// It types the text that a note hook took, when no other hook reports after the take.
 package delivery
 
 import (
