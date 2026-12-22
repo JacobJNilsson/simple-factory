@@ -261,12 +261,12 @@ func TestLeadSettingsDenyNothingAndGuardMergesWithAHook(t *testing.T) {
 		t.Errorf("main deny rules = %v, want none", s.Permissions.Deny)
 	}
 	groups := s.Hooks["PreToolUse"]
-	if len(groups) != 2 || groups[0].Matcher != "" || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].Command != bin+" hook working" || groups[0].Hooks[0].Timeout != 2 ||
+	if len(groups) != 2 || groups[0].Matcher != "" || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].Command != bin+" hook working" || groups[0].Hooks[0].Timeout != 10 ||
 		groups[1].Matcher != "Bash" || len(groups[1].Hooks) != 1 || groups[1].Hooks[0].Command != bin+" hook merge-guard" {
 		t.Errorf("PreToolUse hooks = %+v", groups)
 	}
 	post := s.Hooks["PostToolUse"]
-	if len(post) != 1 || len(post[0].Hooks) != 1 || post[0].Hooks[0].Command != bin+" hook tool-done" || post[0].Hooks[0].Timeout != 2 {
+	if len(post) != 1 || len(post[0].Hooks) != 1 || post[0].Hooks[0].Command != bin+" hook tool-done" || post[0].Hooks[0].Timeout != 10 {
 		t.Errorf("PostToolUse hooks = %+v", post)
 	}
 	if hookOf(t, s, "Stop").Command == "" {

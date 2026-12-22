@@ -341,7 +341,7 @@ func featuresAnswer(release string) protocol.Answer {
 // AskBuild asks the process on socket for its release and features.
 // A process that is too old to know the request, or that gives no answer within timeout, gives an empty Build and no error.
 func AskBuild(socket string, timeout time.Duration) (protocol.Build, error) {
-	ans, err := call(socket, protocol.Request{Command: protocol.FeaturesCommand, JSON: true}, timeout)
+	ans, err := CallWithin(socket, protocol.Request{Command: protocol.FeaturesCommand, JSON: true}, timeout)
 	if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 		return protocol.Build{}, nil
 	}
@@ -367,12 +367,12 @@ func readLine(r io.Reader, maxLine int) ([]byte, error) {
 
 // Call sends one request to the server on socket and returns its answer.
 func Call(socket string, req protocol.Request) (protocol.Answer, error) {
-	return call(socket, req, callTimeout)
+	return CallWithin(socket, req, callTimeout)
 }
 
 // Ping sends a status request and fails when no answer comes within timeout.
 func Ping(socket string, timeout time.Duration) error {
-	ans, err := call(socket, protocol.Request{Command: "status"}, timeout)
+	ans, err := CallWithin(socket, protocol.Request{Command: "status"}, timeout)
 	if err != nil {
 		return err
 	}
@@ -396,7 +396,8 @@ func Listens(socket string) bool {
 	return !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED)
 }
 
-func call(socket string, req protocol.Request, timeout time.Duration) (protocol.Answer, error) {
+// CallWithin is Call with timeout as the limit of the whole exchange, from the dial to the answer.
+func CallWithin(socket string, req protocol.Request, timeout time.Duration) (protocol.Answer, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var d net.Dialer
@@ -408,7 +409,9 @@ func call(socket string, req protocol.Request, timeout time.Duration) (protocol.
 		return protocol.Answer{}, err
 	}
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(timeout))
+	// The dial and the exchange share one limit.
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return protocol.Answer{}, err
 	}
