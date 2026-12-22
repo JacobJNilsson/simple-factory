@@ -35,6 +35,10 @@ type failingListener struct {
 
 func (f failingListener) Accept() (net.Conn, error) { return nil, f.err }
 
+type zeroClock struct{}
+
+func (zeroClock) Now() time.Time { return time.Time{} }
+
 func TestFatalAcceptErrorEndsServe(t *testing.T) {
 	dir, err := os.MkdirTemp("", "fs")
 	if err != nil {
@@ -43,7 +47,7 @@ func TestFatalAcceptErrorEndsServe(t *testing.T) {
 	defer func() { _ = os.RemoveAll(dir) }()
 	socket := filepath.Join(dir, "f.sock")
 	boom := errors.New("boom")
-	eng := engine.New(nil, nil, nil, nil, config.Config{}, nil)
+	eng := engine.New(nil, nil, nil, nil, config.Config{}, zeroClock{})
 	wrap := func(ln net.Listener) net.Listener { return failingListener{ln, boom} }
 
 	held, err := Lock(dir)
