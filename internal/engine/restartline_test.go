@@ -38,7 +38,8 @@ func TestARestartedEngineTypesTheStoredTextOnceToASilentAgentThatItsTaskWaitsFor
 			v := newEnv(t)
 			v.seed(t, c.state, 1)
 			for _, record := range c.record {
-				if err := record(v.st); err != nil {
+				err := record(v.st)
+				if err != nil {
 					t.Fatalf("record: %s", err)
 				}
 			}
