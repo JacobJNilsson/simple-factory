@@ -19,6 +19,11 @@ import (
 const (
 	newMessageNote = "New message. Run: sfy inbox"
 	stuckNote      = "You have undelivered notes. Run: sfy inbox"
+	unreadNote     = "You have new messages. Run: sfy inbox"
+	// cutNote ends a restart text that is longer than maxSend.
+	cutNote = "\nThe text is cut here. Report blocked and ask the lead for the rest."
+	// maxSend is the most bytes of a long text in one send, because a multiplexer refuses a command of about 16 KiB.
+	maxSend = 12 * 1024
 
 	// lead is the one receiver that gets messages from other agents as blocks of data.
 	lead = "lead"
@@ -49,6 +54,7 @@ type Channel interface {
 type Mailbox interface {
 	Unread(agent string) ([]store.Message, error)
 	MarkRead(agent string, ids []string) error
+	MarkUnread(agent string, ids []string) error
 }
 
 // Deps holds what a Delivery needs. The callbacks run while the caller holds its lock, so they must take no lock.
@@ -91,8 +97,8 @@ type session struct {
 	lastNote time.Time
 	// hookedAt is when sfy queued unread messages in the note file for the session's hook. It is zero when no hook is due.
 	hookedAt time.Time
-	// taken lists the texts that the hook took while the session was not busy, until a hook reports a turn or its end.
-	taken []string
+	// taken lists the takes of the hook while the session was not busy, until sfy types them or a hook reports a turn or its end.
+	taken []take
 	// takenAt is when the hook took the oldest text in taken.
 	takenAt time.Time
 	// inboxRead is true when sfy inbox read messages while hookedAt was set, until the tick logs that the unread list emptied.
@@ -113,6 +119,12 @@ type session struct {
 type typed struct {
 	text    string
 	private bool
+}
+
+// take is one text that the hook took from the note file, with the ids of the messages that the text carries.
+type take struct {
+	text string
+	ids  []string
 }
 
 // restartGrace gives the hook a fresh grace period when the session starts to wait with queued messages.
@@ -175,7 +187,12 @@ func (d *Delivery) Restarted(name, text string) error {
 		return nil
 	}
 	d.logf("restart line typed to %s: no hook reported since sfy started", name)
-	return d.ignoreGone(name, d.d.Panes.Send(name, strings.Map(typable, text)))
+	text = strings.Map(typable, text)
+	if len(text) > maxSend {
+		// ToValidUTF8 drops the part of a character that the cut leaves.
+		text = strings.ToValidUTF8(text[:maxSend-len(cutNote)], "") + cutNote
+	}
+	return d.ignoreGone(name, d.d.Panes.Send(name, text))
 }
 
 // hookSession returns the state of a session whose hook reports now.
@@ -386,24 +403,42 @@ func (d *Delivery) ToolDone(name string) {
 // Took records the text that the session's hook took from its note file, and marks the session busy.
 // The text may start no turn, so this report is no sign that one runs.
 // For a session that was not busy, Tick types the text when no other hook reports within Grace.
-func (d *Delivery) Took(name, text string) {
+func (d *Delivery) Took(name, text string, ids ...string) {
 	s := d.hookSession(name)
 	// A session with text already taken is busy only because of the earlier take.
 	if !s.busy || len(s.taken) > 0 {
 		if len(s.taken) == 0 {
 			s.takenAt = d.d.Now()
 		}
-		s.taken = append(s.taken, text)
+		s.taken = append(s.taken, take{text: text, ids: ids})
 	}
 	s.waiting, s.hookSince, s.busy = false, false, true
 }
 
-// typeTaken types the text that the session's hook took and that started no turn. It types each take once.
+// typeTaken types the texts that the session's hook took and that started no turn, each in its own send.
+// A text stays taken until its send succeeds, so the next tick tries again.
 func (d *Delivery) typeTaken(name string, s *session) error {
-	text := strings.Map(typable, strings.Join(s.taken, "\n\n"))
-	s.taken, s.busy, s.lastNote = nil, false, d.d.Now()
+	for len(s.taken) > 0 {
+		if err := d.typeTake(name, s.taken[0]); err != nil {
+			return d.ignoreGone(name, err)
+		}
+		s.taken = s.taken[1:]
+	}
+	s.busy, s.lastNote = false, d.d.Now()
 	d.logf("messages typed to %s: the hook took them and no turn started", name)
-	return d.ignoreGone(name, d.d.Panes.Send(name, text))
+	return nil
+}
+
+// typeTake types one taken text. A text over maxSend is not typed: its messages become unread again, and sfy points to them.
+func (d *Delivery) typeTake(name string, t take) error {
+	text := strings.Map(typable, t.text)
+	if len(text) > maxSend {
+		if err := d.d.Mailbox.MarkUnread(name, t.ids); err != nil {
+			return err
+		}
+		text = unreadNote
+	}
+	return d.d.Panes.Send(name, text)
 }
 
 // typable drops each control character other than line feed and tab, because it could act as a key press in the pane.

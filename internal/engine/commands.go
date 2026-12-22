@@ -1194,9 +1194,10 @@ func (e *Engine) hookBusy(req protocol.Request) (string, error) {
 	return "", nil
 }
 
-// hookTook runs when a session's hook took text from its note file. The body holds the text.
+// hookTook runs when a session's hook took text from its note file.
+// The body holds the text, and the arguments hold the ids of its messages.
 func (e *Engine) hookTook(req protocol.Request) (string, error) {
-	e.notes.Took(req.Caller.Agent, req.Body)
+	e.notes.Took(req.Caller.Agent, req.Body, req.Args...)
 	return "", nil
 }
 

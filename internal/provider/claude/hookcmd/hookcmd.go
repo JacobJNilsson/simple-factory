@@ -196,9 +196,9 @@ func noteHook(event string, env func(string) string, stdin io.Reader, stdout, st
 		_, _ = fmt.Fprintln(stdout, out)
 		return exitOK
 	}
-	text, err := drainNoteText(env, path)
+	text, ids, err := drainNoteText(env, path)
 	if text != "" {
-		reportTook(env, caller(), text)
+		reportTook(env, caller(), text, ids)
 		_, _ = fmt.Fprintln(stderr, text)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "sfy: %v\n", err)
@@ -243,8 +243,8 @@ func reportMainConversation(command string, env func(string) string, stdin io.Re
 }
 
 // reportTook tells the sfy process which text the hook took from the note file. The report is no proof that a turn runs.
-func reportTook(env func(string) string, caller protocol.Caller, text string) {
-	report(env, protocol.Request{Caller: caller, Command: "hook took", Body: text})
+func reportTook(env func(string) string, caller protocol.Caller, text string, ids []string) {
+	report(env, protocol.Request{Caller: caller, Command: "hook took", Args: ids, Body: text})
 }
 
 // report sends req to the sfy process. The agent needs no answer, so a failed report is ignored.
@@ -257,12 +257,12 @@ func socketPath(env func(string) string) string {
 	return filepath.Join(config.Home(env), "sfy.sock")
 }
 
-// drainNoteText empties the note file at path and returns the text that still waits.
+// drainNoteText empties the note file at path and returns the text that still waits, with the ids of its messages.
 // It marks the delivered messages read, even when it returns an error together with text.
-func drainNoteText(env func(string) string, path string) (string, error) {
+func drainNoteText(env func(string) string, path string) (string, []string, error) {
 	entries, err := claude.DrainNote(path)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	return takeDelivered(store.Files(config.Home(env)), agentName(env), entries)
 }
@@ -277,13 +277,13 @@ func turnEndedHook(env func(string) string, stdin io.Reader, stderr io.Writer, c
 		return exitFailed, nil
 	}
 	if path, ok := claude.NotePath(config.Home(env), agentName(env)); ok {
-		text, err := drainNoteText(env, path)
+		text, ids, err := drainNoteText(env, path)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "sfy: %v\n", err)
 		}
 		if text != "" {
 			// The turn goes on, so sfy must not count the session as waiting. A failed report must not hide the text.
-			reportTook(env, req.Caller, text)
+			reportTook(env, req.Caller, text, ids)
 			_, _ = fmt.Fprintln(stderr, text)
 			return exitWake, nil
 		}
@@ -291,14 +291,14 @@ func turnEndedHook(env func(string) string, stdin io.Reader, stderr io.Writer, c
 	return send(config.Home(env), req, replyFor("turn-ended")), nil
 }
 
-// takeDelivered returns the text of the entries that still wait and marks their messages read.
+// takeDelivered returns the text of the entries that still wait, with the ids of their messages, and marks those read.
 // An entry for a message that sfy inbox already showed, or that an earlier entry already carried, adds nothing.
-func takeDelivered(st store.Store, agent string, entries []claude.Entry) (string, error) {
+func takeDelivered(st store.Store, agent string, entries []claude.Entry) (string, []string, error) {
 	unread := map[string]bool{}
 	if slices.ContainsFunc(entries, func(e claude.Entry) bool { return e.ID != "" }) {
 		msgs, err := st.Unread(agent)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		for _, m := range msgs {
 			unread[m.ID] = true
@@ -315,5 +315,5 @@ func takeDelivered(st store.Store, agent string, entries []claude.Entry) (string
 		}
 		texts = append(texts, e.Text)
 	}
-	return strings.Join(texts, "\n\n"), st.MarkRead(agent, ids)
+	return strings.Join(texts, "\n\n"), ids, st.MarkRead(agent, ids)
 }

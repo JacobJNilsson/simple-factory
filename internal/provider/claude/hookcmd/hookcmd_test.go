@@ -274,7 +274,7 @@ func fakeSfyAnswering(t *testing.T, home, text string) (*[]string, *[]string) {
 			var req protocol.Request
 			if json.NewDecoder(bufio.NewReader(conn)).Decode(&req) == nil {
 				mu.Lock()
-				commands = append(commands, req.Command)
+				commands = append(commands, strings.Join(append([]string{req.Command}, req.Args...), " "))
 				bodies = append(bodies, req.Body)
 				mu.Unlock()
 			}
@@ -445,25 +445,31 @@ func TestNoteHookReportsTheTextThatItTook(t *testing.T) {
 		note         string
 		wantCode     int
 		wantCommands []string
+		wantBodies   []string
 	}{
-		{"waiting note", "From main:\nPlease rebase.", 2, []string{"hook took"}},
-		{"empty file", "", 0, nil},
+		{"waiting note", "From main:\nPlease rebase.", 2, []string{"hook took m1"}, []string{"From main:\nPlease rebase."}},
+		{"empty file", "", 0, nil, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			env, home := socketEnv(t)
 			path, _ := claude.NotePath(home, "worker-t1")
-			commands := fakeSfy(t, home)
+			commands, bodies := fakeSfyAnswering(t, home, "")
 			if c.note != "" {
-				if err := claude.AppendNote(path, "", c.note); err != nil {
-					t.Fatal(err)
+				err := store.Files(home).Send(store.Message{ID: "m1", From: "main", To: "worker-t1", Body: "Please rebase."})
+				if err != nil {
+					t.Fatalf("Send: %s", err)
+				}
+				err = claude.AppendNote(path, "m1", c.note)
+				if err != nil {
+					t.Fatalf("AppendNote: %s", err)
 				}
 			}
 
 			code, _, _ := noteHookRun(env, "note")
 
-			if code != c.wantCode || !slices.Equal(*commands, c.wantCommands) {
-				t.Fatalf("code %d, commands %q", code, *commands)
+			if code != c.wantCode || !slices.Equal(*commands, c.wantCommands) || !slices.Equal(*bodies, c.wantBodies) {
+				t.Fatalf("code %d, commands %q, bodies %q", code, *commands, *bodies)
 			}
 		})
 	}

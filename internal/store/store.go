@@ -55,6 +55,8 @@ type Store interface {
 	Send(Message) error
 	Unread(agent string) ([]Message, error)
 	MarkRead(agent string, ids []string) error
+	// MarkUnread puts read messages back among the unread ones. It skips an id that is not read.
+	MarkUnread(agent string, ids []string) error
 	// Verdicts returns the task's verdicts and feedback ordered by round. Feedback follows the verdict of its round.
 	Verdicts(id string) ([]Verdict, error)
 	// AddResult records the result text of an agent of the task and returns the path of the file that holds it.
@@ -578,6 +580,15 @@ func parseMessage(s string) (Message, error) {
 }
 
 func (f files) MarkRead(agent string, ids []string) error {
+	return f.moveMessages(agent, ".", "read", ids)
+}
+
+func (f files) MarkUnread(agent string, ids []string) error {
+	return f.moveMessages(agent, "read", ".", ids)
+}
+
+// moveMessages moves the messages from one folder of the agent's inbox to another.
+func (f files) moveMessages(agent, from, to string, ids []string) error {
 	d, err := f.inbox(agent)
 	if err != nil {
 		return err
@@ -589,8 +600,8 @@ func (f files) MarkRead(agent string, ids []string) error {
 		if !safeName.MatchString(id) {
 			return fmt.Errorf("store: invalid message id %q", id)
 		}
-		err := os.Rename(filepath.Join(d, id+".md"), filepath.Join(d, "read", id+".md"))
-		// A message that is already read stays read, so a retry is harmless.
+		err := os.Rename(filepath.Join(d, from, id+".md"), filepath.Join(d, to, id+".md"))
+		// A message that already moved stays there, so a retry is harmless.
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
