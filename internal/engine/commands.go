@@ -388,6 +388,20 @@ func (e *Engine) taskIntegrate(req protocol.Request) (string, error) {
 	return e.passFrom(t, t.Position(), handoff{from: protocol.Lead})
 }
 
+// feedbackNote is the message that gives a worker the feedback body on its task.
+func feedbackNote(t task.Task, body string) string {
+	note := fmt.Sprintf("Feedback on task %s. Address it, then run sfy report done.", t.ID)
+	if t.Repo != "" {
+		note += " " + holdPush
+	}
+	return note + "\n\n" + body
+}
+
+// failedReviewNote is the message that gives a worker the verdict body of a failed review round.
+func failedReviewNote(id string, round int, body string) string {
+	return fmt.Sprintf("Review round %d of task %s failed. Fix the result, then run sfy report done.\n\n%s", round, id, body)
+}
+
 // taskFeedback sends feedback on a task to its worker and records it. The round stays as it is.
 // A task in a state with no worker keeps the feedback for its next worker. A finished task goes back to queued.
 func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
@@ -406,11 +420,7 @@ func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
 	if from == "" {
 		from = "operator"
 	}
-	note := fmt.Sprintf("Feedback on task %s. Address it, then run sfy report done.", t.ID)
-	if t.Repo != "" {
-		note += " " + holdPush
-	}
-	note += "\n\n" + body
+	note := feedbackNote(t, body)
 	reviewer := e.reviewerOf(t)
 	mode, back := e.feedbackMode(t)
 	if mode == task.ModeMessage {
@@ -1074,7 +1084,7 @@ func (e *Engine) verdictFail(req protocol.Request) (string, error) {
 	at := t.Position()
 	e.record(t.ID, at.Agent, req.Body)
 	note := func(t task.Task) string {
-		return fmt.Sprintf("Review round %d of task %s failed. Fix the result, then run sfy report done.\n\n%s", t.Round, t.ID, req.Body)
+		return failedReviewNote(t.ID, t.Round, req.Body)
 	}
 	why := func(t task.Task) string { return fmt.Sprintf("Task %s failed review round %d.", t.ID, t.Round) }
 	return "", e.failAt(t, at, failure{from: req.Caller.Agent, note: note, why: why, end: func() error { return e.sess.end(reviewer) }})

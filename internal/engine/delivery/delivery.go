@@ -80,6 +80,8 @@ type Deps struct {
 type session struct {
 	// waiting is true after a turn ended and until sfy types into the pane.
 	waiting bool
+	// heard is true after a hook reported from the session, or after Forget, which comes before sfy starts it anew.
+	heard bool
 	// hookSince is true when a hook event came after the last note.
 	hookSince bool
 	// busy is true after a hook reported that a turn started, until a hook says that the session waits.
@@ -164,7 +166,24 @@ func (d *Delivery) session(name string) *session {
 }
 
 // Forget drops the state of a session that ended or starts again, and with it any held note.
-func (d *Delivery) Forget(name string) { delete(d.sessions, name) }
+func (d *Delivery) Forget(name string) { d.sessions[name] = &session{heard: true} }
+
+// Restarted types text into a session that may still wait since before sfy started, because no hook reported from it.
+// A session that sfy holds or that is gone gets nothing.
+func (d *Delivery) Restarted(name, text string) error {
+	if d.session(name).heard || d.d.Holds(name) || !d.reachable(name) {
+		return nil
+	}
+	d.logf("restart line typed to %s: no hook reported since sfy started", name)
+	return d.ignoreGone(name, d.d.Panes.Send(name, strings.Map(typable, text)))
+}
+
+// hookSession returns the state of a session whose hook reports now.
+func (d *Delivery) hookSession(name string) *session {
+	s := d.session(name)
+	s.heard = true
+	return s
+}
 
 // Message tells a session about a message that the caller stored for it. why goes to the log.
 // A session that is gone or held gets nothing and no error, because the message waits in its inbox.
@@ -308,7 +327,7 @@ func (d *Delivery) typeHeldCommand(name string, s *session) (bool, error) {
 // TurnEnded records the end of a turn and gives the session one held command, or else a non-empty reminder, before anything else.
 // Only a session that Runs hears anything, because a stale session of a finished task may still send hooks.
 func (d *Delivery) TurnEnded(name, reminder string) error {
-	s := d.session(name)
+	s := d.hookSession(name)
 	// The pane waits even when the task does not run. A later message must find that out.
 	s.waiting, s.hookSince, s.busy, s.dialog, s.taken = true, true, false, false, nil
 	if !d.d.Runs(name) {
@@ -327,7 +346,7 @@ func (d *Delivery) TurnEnded(name, reminder string) error {
 
 // Idle records that a session waits for input and no turn just ended. A held command goes to the session as TurnEnded gives it.
 func (d *Delivery) Idle(name string) error {
-	s := d.session(name)
+	s := d.hookSession(name)
 	s.waiting, s.hookSince, s.busy, s.dialog, s.taken = true, true, false, false, nil
 	if !d.d.Runs(name) {
 		return nil
@@ -354,7 +373,7 @@ func (d *Delivery) noteUnreadAfterWait(name string, s *session, why string) erro
 
 // Busy records that a turn of a session started. The pane takes no typed note until the turn ends.
 func (d *Delivery) Busy(name string) {
-	s := d.session(name)
+	s := d.hookSession(name)
 	s.waiting, s.hookSince, s.busy, s.taken = false, false, true, nil
 }
 
@@ -368,7 +387,7 @@ func (d *Delivery) ToolDone(name string) {
 // The text may start no turn, so this report is no sign that one runs.
 // For a session that was not busy, Tick types the text when no other hook reports within Grace.
 func (d *Delivery) Took(name, text string) {
-	s := d.session(name)
+	s := d.hookSession(name)
 	// A session with text already taken is busy only because of the earlier take.
 	if !s.busy || len(s.taken) > 0 {
 		if len(s.taken) == 0 {
@@ -407,7 +426,7 @@ func (d *Delivery) Interrupted(name string) {
 
 // Prompted records that a session waits at a permission prompt or a question menu. The session stays busy.
 func (d *Delivery) Prompted(name string) {
-	s := d.session(name)
+	s := d.hookSession(name)
 	s.hookSince, s.dialog, s.taken = true, true, nil
 }
 

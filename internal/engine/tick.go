@@ -307,7 +307,48 @@ func (e *Engine) resendNotes() error {
 			names = append(names, e.reviewerOf(t))
 		}
 	}
-	return e.notes.Tick(names)
+	return errors.Join(e.notes.Tick(names), e.typeRestartLines(tasks))
+}
+
+// restartWaits opens the text that sfy types after a restart to an agent that its task waits for. It takes the task id.
+const restartWaits = "sfy restarted. Your task %s waits for you."
+
+// typeRestartLines types the restart text, once, after resend_minutes, to the agent of each task in feedback or review.
+// Delivery skips each agent that reported a hook or that sfy started anew.
+func (e *Engine) typeRestartLines(tasks []task.Task) error {
+	if e.restartChecked || e.c.Now().Sub(e.started) < time.Duration(e.cfg.ResendMinutes)*time.Minute {
+		return nil
+	}
+	e.restartChecked = true
+	var errs []error
+	for _, t := range tasks {
+		switch {
+		case t.State == task.Feedback:
+			text, err := e.workerRestartText(t)
+			errs = append(errs, err, e.notes.Restarted(e.workerOf(t), text))
+		case t.State == task.Review && e.waitsForVerdict(t):
+			text := fmt.Sprintf(restartWaits+" Go on with the review.", t.ID)
+			errs = append(errs, e.notes.Restarted(e.reviewerOf(t), text))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// workerRestartText returns the restart sentence, followed by the latest feedback or failed verdict of the task, as the worker first got it.
+// The agent may have lost that text with the restart. A failed read leaves the sentence alone.
+func (e *Engine) workerRestartText(t task.Task) (string, error) {
+	text := fmt.Sprintf(restartWaits, t.ID)
+	verdicts, err := e.st.Verdicts(t.ID)
+	if err != nil || len(verdicts) == 0 {
+		return text, err
+	}
+	switch latest := verdicts[len(verdicts)-1]; {
+	case latest.Feedback:
+		text += "\n\n" + feedbackNote(t, latest.Body)
+	case !latest.Pass:
+		text += "\n\n" + failedReviewNote(t.ID, latest.Round, latest.Body)
+	}
+	return text, nil
 }
 
 // retryCleanup repeats the cleanup of done and cancelled tasks that still have a workspace.
