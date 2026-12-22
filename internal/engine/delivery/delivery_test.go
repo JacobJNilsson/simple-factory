@@ -22,14 +22,16 @@ const (
 
 // fakePanes records the text that sfy types.
 type fakePanes struct {
-	sent     []string
-	dead     map[string]bool
-	sendErr  error
+	sent    []string
+	dead    map[string]bool
+	sendErr error
+	// failOn limits sendErr to the send of this text. Empty means every send.
+	failOn   string
 	aliveErr error
 }
 
 func (f *fakePanes) Send(name, text string) error {
-	if f.sendErr != nil {
+	if f.sendErr != nil && (f.failOn == "" || f.failOn == text) {
 		return f.sendErr
 	}
 	f.sent = append(f.sent, name+": "+text)
@@ -289,8 +291,9 @@ func TestTextThatTheHookTookFromAnIdleSessionIsTypedOnceWhenNoTurnStarts(t *test
 
 	r.wantTyped(worker + ": From lead:\nPlease rebase.")
 	want := "messages typed to worker-t1: the hook took them and no turn started"
-	if !strings.Contains(r.log.String(), want) {
-		t.Fatalf("log %q", r.log.String())
+	got := r.log.String()
+	if !strings.Contains(got, want) {
+		t.Fatalf("log %q", got)
 	}
 }
 
@@ -353,18 +356,34 @@ func TestARestartTextOverTheSendLimitIsCutBetweenCharacters(t *testing.T) {
 	r.wantTyped(worker + ": " + strings.Repeat("é", (12*1024-len(end))/2) + end)
 }
 
-func TestTakenTextThatAPaneSendFailsOnIsTypedAtTheNextTick(t *testing.T) {
+// The first text starts a turn, so its busy report arrives while the second text still waits for a send.
+func TestATextThatAPaneSendFailedOnIsTypedDespiteALaterReport(t *testing.T) {
 	r := newRig(t)
 	r.turnEnded(worker)
-	r.d.Took(worker, "Please rebase.")
-	r.panes.sendErr = errors.New("command too long")
+	r.d.Took(worker, "one")
+	r.d.Took(worker, "two")
+	r.panes.sendErr, r.panes.failOn = errors.New("command too long"), "two"
 	r.advance(4 * time.Second)
 	err := r.d.Tick([]string{worker})
 	if err == nil {
 		t.Fatal("Tick hides the failed send")
 	}
 	r.panes.sendErr = nil
+	r.d.Busy(worker)
 
+	r.tick(worker)
+
+	r.wantTyped(worker+": one", worker+": two")
+}
+
+// sfy lead interrupt stops no turn of a session that the hook left idle.
+func TestAnInterruptKeepsTheTextThatTheHookTook(t *testing.T) {
+	r := newRig(t)
+	r.turnEnded(worker)
+	r.d.Took(worker, "Please rebase.")
+	r.d.Interrupted(worker)
+
+	r.advance(4 * time.Second)
 	r.tick(worker)
 
 	r.wantTyped(worker + ": Please rebase.")
@@ -384,7 +403,6 @@ func TestTextThatTheHookTookIsNotTyped(t *testing.T) {
 		{name: "before a prompt", after: func(r *rig) { r.d.Prompted(worker) }},
 		{name: "before a turn end", after: func(r *rig) { r.turnEnded(worker) }},
 		{name: "before an idle report", after: func(r *rig) { r.idle(worker) }},
-		{name: "before an interrupt", after: func(r *rig) { r.d.Interrupted(worker) }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
