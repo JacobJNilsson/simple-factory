@@ -285,18 +285,19 @@ func fakeSfyAnswering(t *testing.T, home, text string) (*[]string, *[]string) {
 	return &commands, &bodies
 }
 
-func TestTurnEndedHookTellsSfyThatTheTurnGoesOn(t *testing.T) {
+func TestTurnEndedHookTellsSfyWhichTextItTook(t *testing.T) {
 	env, home := socketEnv(t)
 	path, _ := claude.NotePath(home, "worker-t1")
-	commands := fakeSfy(t, home)
+	commands, bodies := fakeSfyAnswering(t, home, "")
 	if err := claude.AppendNote(path, "", "From main:\nPlease rebase."); err != nil {
 		t.Fatal(err)
 	}
 
 	code, _, _ := noteHookRun(env, "turn-ended")
 
-	if code != 2 || !slices.Equal(*commands, []string{"hook busy"}) {
-		t.Fatalf("code %d, commands %q", code, *commands)
+	want := []string{"From main:\nPlease rebase."}
+	if code != 2 || !slices.Equal(*commands, []string{"hook took"}) || !slices.Equal(*bodies, want) {
+		t.Fatalf("code %d, commands %q, bodies %q", code, *commands, *bodies)
 	}
 }
 
@@ -438,14 +439,14 @@ func TestUserHookActsForTheFactoryThatRegisteredTheSessionAmongTwoOfOneFolder(t 
 	}
 }
 
-func TestNoteHookReportsTheTurnThatItsTextStarts(t *testing.T) {
+func TestNoteHookReportsTheTextThatItTook(t *testing.T) {
 	cases := []struct {
 		name         string
 		note         string
 		wantCode     int
 		wantCommands []string
 	}{
-		{"waiting note", "From main:\nPlease rebase.", 2, []string{"hook busy"}},
+		{"waiting note", "From main:\nPlease rebase.", 2, []string{"hook took"}},
 		{"empty file", "", 0, nil},
 	}
 	for _, c := range cases {

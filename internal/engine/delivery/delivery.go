@@ -1,6 +1,7 @@
 // Package delivery gives notes and new-message notes to agent sessions.
 // It types the operator's text into a turn that a hook reported, unless a permission prompt or a question menu is open.
-// It types nothing else into a session that is busy as far as sfy knows.
+// It types nothing else into a session that runs a turn as far as sfy knows.
+// It types the text that a note hook took, when no other hook reports after the take.
 package delivery
 
 import (
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/JacobJNilsson/simple-factory/internal/drop"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
@@ -87,6 +89,10 @@ type session struct {
 	lastNote time.Time
 	// hookedAt is when sfy queued unread messages in the note file for the session's hook. It is zero when no hook is due.
 	hookedAt time.Time
+	// taken lists the texts that the hook took while the session was not busy, until a hook reports a turn or its end.
+	taken []string
+	// takenAt is when the hook took the oldest text in taken.
+	takenAt time.Time
 	// inboxRead is true when sfy inbox read messages while hookedAt was set, until the tick logs that the unread list emptied.
 	inboxRead bool
 	// notedID is the id of the newest unread message that the last note covered.
@@ -304,7 +310,7 @@ func (d *Delivery) typeHeldCommand(name string, s *session) (bool, error) {
 func (d *Delivery) TurnEnded(name, reminder string) error {
 	s := d.session(name)
 	// The pane waits even when the task does not run. A later message must find that out.
-	s.waiting, s.hookSince, s.busy, s.dialog = true, true, false, false
+	s.waiting, s.hookSince, s.busy, s.dialog, s.taken = true, true, false, false, nil
 	if !d.d.Runs(name) {
 		return nil
 	}
@@ -322,7 +328,7 @@ func (d *Delivery) TurnEnded(name, reminder string) error {
 // Idle records that a session waits for input and no turn just ended. A held command goes to the session as TurnEnded gives it.
 func (d *Delivery) Idle(name string) error {
 	s := d.session(name)
-	s.waiting, s.hookSince, s.busy, s.dialog = true, true, false, false
+	s.waiting, s.hookSince, s.busy, s.dialog, s.taken = true, true, false, false, nil
 	if !d.d.Runs(name) {
 		return nil
 	}
@@ -349,13 +355,44 @@ func (d *Delivery) noteUnreadAfterWait(name string, s *session, why string) erro
 // Busy records that a turn of a session started. The pane takes no typed note until the turn ends.
 func (d *Delivery) Busy(name string) {
 	s := d.session(name)
-	s.waiting, s.hookSince, s.busy = false, false, true
+	s.waiting, s.hookSince, s.busy, s.taken = false, false, true, nil
 }
 
 // ToolDone records that a tool call finished, so the turn runs and no dialog is open.
 func (d *Delivery) ToolDone(name string) {
 	d.Busy(name)
 	d.session(name).dialog = false
+}
+
+// Took records the text that the session's hook took from its note file, and marks the session busy.
+// The text may start no turn, so this report is no sign that one runs.
+// For a session that was not busy, Tick types the text when no other hook reports within Grace.
+func (d *Delivery) Took(name, text string) {
+	s := d.session(name)
+	// A session with text already taken is busy only because of the earlier take.
+	if !s.busy || len(s.taken) > 0 {
+		if len(s.taken) == 0 {
+			s.takenAt = d.d.Now()
+		}
+		s.taken = append(s.taken, text)
+	}
+	s.waiting, s.hookSince, s.busy = false, false, true
+}
+
+// typeTaken types the text that the session's hook took and that started no turn. It types each take once.
+func (d *Delivery) typeTaken(name string, s *session) error {
+	text := strings.Map(typable, strings.Join(s.taken, "\n\n"))
+	s.taken, s.busy, s.lastNote = nil, false, d.d.Now()
+	d.logf("messages typed to %s: the hook took them and no turn started", name)
+	return d.ignoreGone(name, d.d.Panes.Send(name, text))
+}
+
+// typable drops each control character other than line feed and tab, because it could act as a key press in the pane.
+func typable(r rune) rune {
+	if unicode.IsControl(r) && r != '\n' && r != '\t' {
+		return -1
+	}
+	return r
 }
 
 // RunsTurn reports whether a hook reported that a turn of the session started, and nothing reported its end since.
@@ -365,13 +402,13 @@ func (d *Delivery) RunsTurn(name string) bool { return d.session(name).busy }
 // Interrupted records that sfy stopped the turn of a session. No hook reports such a stop, so the state stays unknown until the next hook.
 func (d *Delivery) Interrupted(name string) {
 	s := d.session(name)
-	s.waiting, s.hookSince, s.busy, s.dialog = false, false, false, false
+	s.waiting, s.hookSince, s.busy, s.dialog, s.taken = false, false, false, false, nil
 }
 
 // Prompted records that a session waits at a permission prompt or a question menu. The session stays busy.
 func (d *Delivery) Prompted(name string) {
 	s := d.session(name)
-	s.hookSince, s.dialog = true, true
+	s.hookSince, s.dialog, s.taken = true, true, nil
 }
 
 // Tick gives the sessions in names their late notes: the typed fallback after the grace, held notes and resends.
@@ -402,6 +439,9 @@ func (d *Delivery) tickOne(name string) error {
 	if d.d.Holds(name) {
 		return errors.Join(errs...)
 	}
+	if len(s.taken) > 0 && !s.dialog && d.d.Now().Sub(s.takenAt) >= d.d.Grace && d.reachable(name) {
+		errs = append(errs, d.typeTaken(name, s))
+	}
 	unread, err := d.d.Mailbox.Unread(name)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
@@ -409,8 +449,8 @@ func (d *Delivery) tickOne(name string) error {
 	if len(unread) == 0 {
 		if !s.hookedAt.IsZero() {
 			d.logEmptied(name, s)
-			// The agent took its messages, so a turn runs now.
-			s.hookedAt, s.waiting, s.hookSince, s.inboxRead = time.Time{}, false, false, false
+			// Empty unread mail is no proof of a turn, so only a hook report ends the wait.
+			s.hookedAt, s.inboxRead = time.Time{}, false
 		}
 		return errors.Join(errs...)
 	}

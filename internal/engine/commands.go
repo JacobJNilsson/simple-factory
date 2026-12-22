@@ -1184,6 +1184,12 @@ func (e *Engine) hookBusy(req protocol.Request) (string, error) {
 	return "", nil
 }
 
+// hookTook runs when a session's hook took text from its note file. The body holds the text.
+func (e *Engine) hookTook(req protocol.Request) (string, error) {
+	e.notes.Took(req.Caller.Agent, req.Body)
+	return "", nil
+}
+
 // hookToolDone runs when a tool call of the lead's main conversation finished, so the turn runs and no dialog is open.
 func (e *Engine) hookToolDone(req protocol.Request) (string, error) {
 	e.notes.ToolDone(req.Caller.Agent)
