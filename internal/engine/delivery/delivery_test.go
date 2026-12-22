@@ -361,14 +361,33 @@ func TestTextThatTheHookTookFromABusySessionIsNeverTyped(t *testing.T) {
 func TestNothingIsTypedIntoAnOpenDialog(t *testing.T) {
 	r := newRig(t)
 	r.turnEnded(worker)
-	r.d.Took(worker, "Please rebase.")
 	r.d.Prompted(worker)
-	r.d.Took(worker, "And test it.")
+	r.d.Took(worker, "Please rebase.")
 
 	r.advance(time.Hour)
 	r.tick(worker)
 
 	r.wantNothingTyped()
+}
+
+// sfy inbox empties the unread list, and no hook reports a turn for it here.
+func TestASessionWhoseUnreadListEmptiedWithNoHookReportStillWaits(t *testing.T) {
+	r := newRig(t)
+	r.ch.canDeliver = true
+	r.turnEnded(worker)
+	r.message(worker, "Please rebase.")
+	_, err := r.d.Inbox(worker)
+	if err != nil {
+		t.Fatalf("Inbox: %s", err)
+	}
+	r.tick(worker)
+
+	outcome, err := r.d.Command(worker, "/compact")
+
+	if err != nil || outcome != delivery.Given {
+		t.Fatalf("outcome %v, err %v", outcome, err)
+	}
+	r.wantTyped(worker + ": /compact")
 }
 
 func TestTheLogSaysWhatEmptiedTheUnreadList(t *testing.T) {
