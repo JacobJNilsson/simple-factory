@@ -180,7 +180,7 @@ func hookEventName(stdin io.Reader) string {
 func agentName(env func(string) string) string { return protocol.AgentName(env("SFY_AGENT")) }
 
 // noteHook runs the two hooks that deliver notes through the session's note file. It needs no sfy process.
-// note-watch prints the SessionStart or CwdChanged output that names the file. note prints the file's text to stderr, reports the turn that the text starts and exits with exitWake.
+// note-watch prints the SessionStart or CwdChanged output that names the file. note prints the file's text to stderr, reports the taken text and exits with exitWake.
 // A caller with no session name, such as a registered lead, gets no output and exit code 0.
 func noteHook(event string, env func(string) string, stdin io.Reader, stdout, stderr io.Writer, caller func() protocol.Caller) int {
 	path, ok := claude.NotePath(config.Home(env), agentName(env))
@@ -198,7 +198,7 @@ func noteHook(event string, env func(string) string, stdin io.Reader, stdout, st
 	}
 	text, err := drainNoteText(env, path)
 	if text != "" {
-		reportBusy(env, caller())
+		reportTook(env, caller(), text)
 		_, _ = fmt.Fprintln(stderr, text)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "sfy: %v\n", err)
@@ -213,7 +213,7 @@ func noteHook(event string, env func(string) string, stdin io.Reader, stdout, st
 }
 
 // workingHook is the PreToolUse hook that tells sfy a turn runs, so the busy flag recovers at the next tool call.
-// A tool call of a subagent says nothing about the lead, which may be idle then.
+// A tool call of a subagent says nothing about the session, which may be idle then.
 // It always exits with 0 and prints nothing to stdout, so it never blocks the tool call.
 func workingHook(env func(string) string, stdin io.Reader, stderr io.Writer, caller func() protocol.Caller) int {
 	return reportMainConversation("hook busy", env, stdin, stderr, caller)
@@ -225,7 +225,7 @@ func toolDoneHook(env func(string) string, stdin io.Reader, stderr io.Writer, ca
 	return reportMainConversation("hook tool-done", env, stdin, stderr, caller)
 }
 
-// toolCallReportTimeout limits the report of a tool call, because the lead's tool call waits for the hook.
+// toolCallReportTimeout limits the report of a tool call, because the tool call waits for the hook.
 // It is well below the hook's own timeout, after which Claude Code refuses the call.
 const toolCallReportTimeout = time.Second
 
@@ -242,9 +242,9 @@ func reportMainConversation(command string, env func(string) string, stdin io.Re
 	return exitOK
 }
 
-// reportBusy tells the sfy process that the session's turn runs.
-func reportBusy(env func(string) string, caller protocol.Caller) {
-	report(env, protocol.Request{Caller: caller, Command: "hook busy"})
+// reportTook tells the sfy process which text the hook took from the note file. The report is no proof that a turn runs.
+func reportTook(env func(string) string, caller protocol.Caller, text string) {
+	report(env, protocol.Request{Caller: caller, Command: "hook took", Body: text})
 }
 
 // report sends req to the sfy process. The agent needs no answer, so a failed report is ignored.
@@ -268,7 +268,7 @@ func drainNoteText(env func(string) string, path string) (string, error) {
 }
 
 // turnEndedHook is the Stop hook of a started session. It drains the note file first, so a message that came during the turn reaches the agent at the turn end at the latest.
-// When text waits, it reports "busy" to sfy, prints the text to stderr and exits with exitWake, which keeps the turn going.
+// When text waits, it reports the taken text to sfy, prints the text to stderr and exits with exitWake, which keeps the turn going.
 // Otherwise it reports the turn end. A failed drain never blocks the turn end.
 func turnEndedHook(env func(string) string, stdin io.Reader, stderr io.Writer, caller func() protocol.Caller, send Sender) (int, error) {
 	req, err := request("turn-ended", stdin, caller())
@@ -283,7 +283,7 @@ func turnEndedHook(env func(string) string, stdin io.Reader, stderr io.Writer, c
 		}
 		if text != "" {
 			// The turn goes on, so sfy must not count the session as waiting. A failed report must not hide the text.
-			reportBusy(env, req.Caller)
+			reportTook(env, req.Caller, text)
 			_, _ = fmt.Fprintln(stderr, text)
 			return exitWake, nil
 		}

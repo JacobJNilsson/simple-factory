@@ -176,11 +176,12 @@ func (a adapter) writeSettings(spec session.Spec, dir string) (string, error) {
 		},
 	}
 	s.Permissions.DenyInsteadOfPrompting = spec.Kind != "lead"
+	// The working hook runs before every tool call. It makes sfy see a running turn again.
+	s.Hooks["PreToolUse"] = []hookGroup{{Hooks: []hook{a.hook("working")}}}
 	switch {
 	case spec.Kind == "lead":
-		// The working hook runs before every tool call. It makes sfy see a running turn again.
 		// The merge guard blocks a hand push, merge or rebase in a no-merge repo. sfy task integrate refuses there too.
-		s.Hooks["PreToolUse"] = []hookGroup{{Hooks: []hook{a.hook("working")}}, {Matcher: "Bash", Hooks: []hook{a.hook("merge-guard")}}}
+		s.Hooks["PreToolUse"] = append(s.Hooks["PreToolUse"], hookGroup{Matcher: "Bash", Hooks: []hook{a.hook("merge-guard")}})
 		// The tool-done hook runs after every tool call. It tells sfy that a prompt of the call closed.
 		s.Hooks["PostToolUse"] = []hookGroup{{Hooks: []hook{a.hook("tool-done")}}}
 	case spec.Unsandboxed:

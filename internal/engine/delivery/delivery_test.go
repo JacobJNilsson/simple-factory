@@ -270,19 +270,105 @@ func TestNoNoteIsTypedWhileTheHookStillHasTime(t *testing.T) {
 	r.wantNothingTyped()
 }
 
-func TestAMessageThatTheHookTookIsLoggedAndNeverTyped(t *testing.T) {
+func TestTextThatTheHookTookFromAnIdleSessionIsTypedOnceWhenNoTurnStarts(t *testing.T) {
 	r := newRig(t)
 	r.ch.canDeliver = true
 	r.turnEnded(worker)
 	r.message(worker, "Please rebase.")
 	r.ch.take(t, worker)
-	r.advance(time.Minute)
+	r.d.Took(worker, "From lead:\nPlease rebase.")
 
+	r.advance(3 * time.Second)
+	r.tick(worker)
+	r.wantNothingTyped()
+
+	r.advance(time.Second)
+	r.tick(worker)
+	r.advance(time.Hour)
 	r.tick(worker)
 
-	if len(r.panes.sent) != 0 || !strings.Contains(r.log.String(), "messages taken by the hook of worker-t1") {
-		t.Fatalf("typed %q, log %q", r.panes.sent, r.log.String())
+	r.wantTyped(worker + ": From lead:\nPlease rebase.")
+	want := "messages typed to worker-t1: the hook took them and no turn started"
+	if !strings.Contains(r.log.String(), want) {
+		t.Fatalf("log %q", r.log.String())
 	}
+}
+
+func TestEveryTextThatTheHookTookIsTypedTogether(t *testing.T) {
+	r := newRig(t)
+	r.turnEnded(worker)
+	r.d.Took(worker, "one")
+	r.advance(3 * time.Second)
+	r.d.Took(worker, "two")
+
+	// The grace runs from the first text, so later texts cannot postpone it.
+	r.advance(time.Second)
+	r.tick(worker)
+
+	r.wantTyped(worker + ": one\n\ntwo")
+}
+
+// A control character could end the bracketed paste, and the rest of the text would then act as key presses.
+func TestTextTypedAfterTheHookTookItHoldsNoControlCharacters(t *testing.T) {
+	r := newRig(t)
+	r.turnEnded(worker)
+	r.d.Took(worker, "a\x1b[201~b\r\nc\td")
+
+	r.advance(time.Minute)
+	r.tick(worker)
+
+	r.wantTyped(worker + ": a[201~b\nc\td")
+}
+
+func TestNothingIsTypedWhenAHookReportsAfterTheHookTookText(t *testing.T) {
+	signs := []struct {
+		name   string
+		report func(r *rig)
+	}{
+		{"busy", func(r *rig) { r.d.Busy(worker) }},
+		{"tool done", func(r *rig) { r.d.ToolDone(worker) }},
+		{"prompted", func(r *rig) { r.d.Prompted(worker) }},
+		{"turn ended", func(r *rig) { r.turnEnded(worker) }},
+		{"idle", func(r *rig) { r.idle(worker) }},
+		{"interrupted", func(r *rig) { r.d.Interrupted(worker) }},
+	}
+	for _, s := range signs {
+		t.Run(s.name, func(t *testing.T) {
+			r := newRig(t)
+			r.turnEnded(worker)
+			r.d.Took(worker, "Please rebase.")
+			s.report(r)
+
+			r.advance(time.Hour)
+			r.tick(worker)
+
+			r.wantNothingTyped()
+		})
+	}
+}
+
+func TestTextThatTheHookTookFromABusySessionIsNeverTyped(t *testing.T) {
+	r := newRig(t)
+	r.d.Busy(worker)
+	r.d.Took(worker, "Please rebase.")
+
+	r.advance(time.Hour)
+	r.tick(worker)
+
+	r.wantNothingTyped()
+}
+
+func TestNothingIsTypedIntoAnOpenDialog(t *testing.T) {
+	r := newRig(t)
+	r.turnEnded(worker)
+	r.d.Took(worker, "Please rebase.")
+	r.d.Prompted(worker)
+	r.d.Took(worker, "And test it.")
+
+	r.advance(time.Hour)
+	r.tick(worker)
+
+	r.wantNothingTyped()
 }
 
 func TestTheLogSaysWhatEmptiedTheUnreadList(t *testing.T) {
@@ -327,9 +413,9 @@ func TestAQueuedMessageThatTheTurnEndDrainTookIsNeverTyped(t *testing.T) {
 	r.turnEnded(worker)
 	r.d.Busy(worker)
 	r.message(worker, "Please rebase.")
-	// The Stop hook drains the note, marks the message read and reports busy, because the turn goes on.
+	// The Stop hook drains the note, marks the message read and reports the take.
 	r.ch.take(t, worker)
-	r.d.Busy(worker)
+	r.d.Took(worker, "From lead:\nPlease rebase.")
 
 	r.advance(10 * time.Minute)
 	r.tick(worker)

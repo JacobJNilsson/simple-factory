@@ -287,16 +287,33 @@ func TestLeadSessionRulesAllowAddsMergeRules(t *testing.T) {
 	}
 }
 
-func TestWorkersGetNoMergeGuardHook(t *testing.T) {
-	p, home := setup(t, bin)
-	command(t, p, worker())
-
-	hooks := readSettings(t, home, "worker-t1").Hooks
-	if _, ok := hooks["PreToolUse"]; ok {
-		t.Error("a worker has the lead's merge guard hook")
+func TestWorkersAndReviewersGetOnlyTheWorkingHookAtToolCalls(t *testing.T) {
+	cases := []struct {
+		name        string
+		kind        string
+		unsandboxed bool
+	}{
+		{name: "worker-t1", kind: "worker"},
+		{name: "worker-t2", kind: "worker", unsandboxed: true},
+		{name: "review-t1-1", kind: "reviewer"},
 	}
-	if _, ok := hooks["PostToolUse"]; ok {
-		t.Error("a worker has the lead's tool-done hook")
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p, home := setup(t, bin)
+			spec := worker()
+			spec.Name, spec.Kind, spec.Unsandboxed = c.name, c.kind, c.unsandboxed
+			command(t, p, spec)
+
+			hooks := readSettings(t, home, c.name).Hooks
+
+			groups := hooks["PreToolUse"]
+			if len(groups) != 1 || groups[0].Matcher != "" || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].Command != bin+" hook working" {
+				t.Errorf("PreToolUse hooks = %+v", groups)
+			}
+			if _, ok := hooks["PostToolUse"]; ok {
+				t.Error("the session has the lead's tool-done hook")
+			}
+		})
 	}
 }
 
