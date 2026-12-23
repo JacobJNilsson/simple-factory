@@ -19,7 +19,7 @@ func TestTheTextThatAHookTookIsTypedWhenNoTurnStarts(t *testing.T) {
 			v.seed(t, task.Working, 0)
 			mustOK(t, v.run(c.agent, c.taskID, "hook took", "From operator:\nPlease rebase."))
 
-			v.clock.now = v.clock.now.Add(4 * time.Second)
+			v.clock.now = v.clock.now.Add(time.Minute)
 			v.tick(t)
 
 			if want := []string{c.agent + ": From operator:\nPlease rebase."}; !slices.Equal(v.l.sent, want) {

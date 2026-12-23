@@ -280,7 +280,7 @@ func TestTextThatTheHookTookFromAnIdleSessionIsTypedOnceWhenNoTurnStarts(t *test
 	r.ch.take(t, worker)
 	r.d.Took(worker, "From lead:\nPlease rebase.")
 
-	r.advance(3 * time.Second)
+	r.advance(59 * time.Second)
 	r.tick(worker)
 	r.wantNothingTyped()
 
@@ -302,11 +302,9 @@ func TestEachTextThatTheHookTookIsTypedAloneWithoutControlCharacters(t *testing.
 	r := newRig(t)
 	r.turnEnded(worker)
 	r.d.Took(worker, "a\x1b[201~b\r\nc\td")
-	r.advance(3 * time.Second)
 	r.d.Took(worker, "two")
 
-	// The grace runs from the first text, so later texts cannot postpone it.
-	r.advance(time.Second)
+	r.advance(time.Minute)
 	r.tick(worker)
 
 	r.wantTyped(worker+": a[201~b\nc\td", worker+": two")
@@ -333,7 +331,7 @@ func TestATakenTextOverTheSendLimitGoesBackToUnread(t *testing.T) {
 			}
 			r.d.Took(worker, strings.Repeat("a", c.bytes), "000001")
 
-			r.advance(4 * time.Second)
+			r.advance(time.Minute)
 			r.tick(worker)
 
 			r.wantTyped(worker + ": " + c.typed)
@@ -363,7 +361,7 @@ func TestATextThatAPaneSendFailedOnIsTypedDespiteALaterReport(t *testing.T) {
 	r.d.Took(worker, "one")
 	r.d.Took(worker, "two")
 	r.panes.sendErr, r.panes.failOn = errors.New("command too long"), "two"
-	r.advance(4 * time.Second)
+	r.advance(time.Minute)
 	err := r.d.Tick([]string{worker})
 	if err == nil {
 		t.Fatal("Tick hides the failed send")
@@ -383,7 +381,7 @@ func TestAnInterruptKeepsTheTextThatTheHookTook(t *testing.T) {
 	r.d.Took(worker, "Please rebase.")
 	r.d.Interrupted(worker)
 
-	r.advance(4 * time.Second)
+	r.advance(time.Minute)
 	r.tick(worker)
 
 	r.wantTyped(worker + ": Please rebase.")
@@ -402,7 +400,6 @@ func TestTextThatTheHookTookIsNotTyped(t *testing.T) {
 		{name: "before a finished tool call", after: func(r *rig) { r.d.ToolDone(worker) }},
 		{name: "before a prompt", after: func(r *rig) { r.d.Prompted(worker) }},
 		{name: "before a turn end", after: func(r *rig) { r.turnEnded(worker) }},
-		{name: "before an idle report", after: func(r *rig) { r.idle(worker) }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -412,6 +409,7 @@ func TestTextThatTheHookTookIsNotTyped(t *testing.T) {
 				c.before(r)
 			}
 			take(r)
+			r.advance(59 * time.Second)
 			if c.after != nil {
 				c.after(r)
 			}
@@ -422,6 +420,62 @@ func TestTextThatTheHookTookIsNotTyped(t *testing.T) {
 			r.wantNothingTyped()
 		})
 	}
+}
+
+// A report a minute after the take says nothing about the text, and no tick ran in between here.
+func TestATextThatWaitedAMinuteForASignIsTypedDespiteALaterReport(t *testing.T) {
+	cases := []struct {
+		name   string
+		report func(r *rig)
+	}{
+		{name: "busy", report: func(r *rig) { r.d.Busy(worker) }},
+		{name: "finished tool call", report: func(r *rig) { r.d.ToolDone(worker) }},
+		{name: "prompt that a tool call closed", report: func(r *rig) {
+			r.d.Prompted(worker)
+			r.d.ToolDone(worker)
+		}},
+		{name: "turn end", report: func(r *rig) { r.turnEnded(worker) }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			r.turnEnded(worker)
+			r.d.Took(worker, "Please rebase.")
+			r.advance(time.Minute)
+			c.report(r)
+
+			r.tick(worker)
+
+			r.wantTyped(worker + ": Please rebase.")
+		})
+	}
+}
+
+// The turn that the second text starts must not hide that the first text started none.
+func TestALaterTakeKeepsItsOwnWaitForASign(t *testing.T) {
+	r := newRig(t)
+	r.turnEnded(worker)
+	r.d.Took(worker, "one")
+	r.advance(3 * time.Minute)
+	r.d.Took(worker, "two")
+	r.d.Busy(worker)
+	r.turnEnded(worker)
+
+	r.tick(worker)
+
+	r.wantTyped(worker + ": one")
+}
+
+// An idle report says that the session waits for input, so the text started no turn.
+func TestATakenTextIsTypedAtTheNextTickAfterAnIdleReport(t *testing.T) {
+	r := newRig(t)
+	r.turnEnded(worker)
+	r.d.Took(worker, "Please rebase.")
+	r.idle(worker)
+
+	r.tick(worker)
+
+	r.wantTyped(worker + ": Please rebase.")
 }
 
 // sfy inbox empties the unread list, and no hook reports a turn for it here.
