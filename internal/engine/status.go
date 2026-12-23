@@ -32,8 +32,8 @@ func (e *Engine) waitOf(t task.Task, all []task.Task) store.StatusWait {
 	if !t.SlotWait.IsZero() {
 		return store.StatusWait{Kind: "slot"}
 	}
-	if t.Blocked != (task.Block{}) && e.live(t.Blocked.Agent) == nil {
-		return store.StatusWait{Kind: "blocked", Text: t.Blocked.Text}
+	if b, ok := e.openBlock(t); ok {
+		return store.StatusWait{Kind: "blocked", Text: b.Text}
 	}
 	switch t.State {
 	case task.Held:
@@ -44,6 +44,15 @@ func (e *Engine) waitOf(t task.Task, all []task.Task) store.StatusWait {
 		return e.reviewWait(t)
 	}
 	return store.StatusWait{}
+}
+
+// openBlock returns the blocked report of t whose agent still runs.
+// A block of an agent that no longer runs, as a reviewer of an earlier round, counts as none.
+func (e *Engine) openBlock(t task.Task) (task.Block, bool) {
+	if t.Blocked == (task.Block{}) || e.live(t.Blocked.Agent) != nil {
+		return task.Block{}, false
+	}
+	return t.Blocked, true
 }
 
 // queuedWait returns the wait of a queued task: the tasks that it waits on, else a full slot under max_workers.

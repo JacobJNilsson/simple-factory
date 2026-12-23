@@ -144,6 +144,9 @@ func (e *Engine) taskShow(req protocol.Request) (string, error) {
 		b.WriteString("Archived: yes\n")
 	}
 	fmt.Fprintf(&b, "Round: %d\nProgress: %s\n", t.Round, t.Progress)
+	if block, ok := e.openBlock(t); ok {
+		fmt.Fprintf(&b, "Blocked: %s asked %s ago\nQuestion: %s\n", block.Agent, minutes(e.c.Now().Sub(block.Since)), block.Text)
+	}
 	if s := t.StatedSource(); s != "" {
 		fmt.Fprintf(&b, "Source: %s, a name that the sender stated and nothing checked\n", s)
 	}
