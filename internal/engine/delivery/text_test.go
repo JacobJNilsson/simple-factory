@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
 )
@@ -109,20 +110,90 @@ func TestTextsHeldAtADialogAreAllTypedInOrderWhenItCloses(t *testing.T) {
 	}
 }
 
-func TestAHeldTextThatFailsToSendAtAHookIsLoggedWithoutItsText(t *testing.T) {
+func TestAHeldTextThatFailsToSendIsSentAgainAtTheNextTickAndNeverLogged(t *testing.T) {
 	r := newRig(t)
 	r.d.Prompted("lead")
-	if _, err := r.d.Text("lead", "Web: secret"); err != nil {
-		t.Fatal(err)
+	for _, text := range []string{"Web: secret one", "Web: secret two"} {
+		if _, err := r.d.Text("lead", text); err != nil {
+			t.Fatal(err)
+		}
 	}
-	r.panes.sendErr = errors.New("no pane")
-
+	r.panes.sendErr, r.panes.failOn = errors.New("no pane"), "Web: secret one"
 	r.d.Busy("lead")
+	r.wantNothingTyped()
+	r.panes.sendErr = nil
 
+	r.tick("lead")
+
+	r.wantTyped("lead: Web: secret one", "lead: Web: secret two")
 	got := r.log.String()
 	if !strings.Contains(got, "typing a held text to lead failed: no pane\n") || strings.Contains(got, "secret") {
 		t.Fatalf("log %q", got)
 	}
+}
+
+func TestATextThatAlwaysFailsToSendStopsNoTypedNote(t *testing.T) {
+	note := func(r *rig) {
+		if _, err := r.d.Note("lead", "sfy restarted."); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name          string
+		before, after func(r *rig)
+		typed         []string
+	}{
+		{"a message during the turn", func(r *rig) { r.message("lead", "hi") }, func(*rig) {}, []string{"lead: New message. Run: sfy inbox"}},
+		// The note is typed when the message arrives, and again after the resend wait.
+		{"a message after the turn", func(*rig) {}, func(r *rig) { r.message("lead", "hi") }, []string{"lead: New message. Run: sfy inbox", "lead: New message. Run: sfy inbox"}},
+		{"a held note", note, func(*rig) {}, []string{"lead: sfy restarted."}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.panes.sendErr, r.panes.failOn = errors.New("command too long"), "Web: stuck"
+			r.d.Prompted("lead")
+			if _, err := r.d.Text("lead", "Web: stuck"); err != nil {
+				t.Fatal(err)
+			}
+			tc.before(r)
+			if err := r.d.TurnEnded("lead", ""); err == nil {
+				t.Fatal("TurnEnded hides the failed send")
+			}
+			tc.after(r)
+			r.advance(5 * time.Minute)
+
+			err := r.d.Tick([]string{"lead"})
+
+			if err == nil {
+				t.Fatal("Tick hides the failed send")
+			}
+			r.wantTyped(tc.typed...)
+		})
+	}
+}
+
+func TestHandOverTextsKeepsATextThatItCannotHandOver(t *testing.T) {
+	r := newRig(t)
+	r.d.Prompted("lead")
+	for _, text := range []string{"Web: one", "Web: two"} {
+		if _, err := r.d.Text("lead", text); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := r.d.HandOverTexts("lead", func(text string) error {
+		if text == "Web: one" {
+			return errors.New("disk full")
+		}
+		return nil
+	})
+
+	if err == nil {
+		t.Fatal("HandOverTexts hides the failure")
+	}
+	r.d.Busy("lead")
+	r.wantTyped("lead: Web: one")
 }
 
 func TestTheFirstHookOfAStartedSessionTypesTheHeldTexts(t *testing.T) {

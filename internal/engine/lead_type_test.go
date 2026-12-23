@@ -168,17 +168,17 @@ func TestLeadTypeWithoutALeadFails(t *testing.T) {
 	}
 }
 
-func TestLeadCommandCancelDropsAHeldTextAndCountsIt(t *testing.T) {
+func TestLeadCommandCancelDropsAHeldCommandAndKeepsAHeldText(t *testing.T) {
 	v := newEnv(t)
 	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
-	mustOK(t, v.run("", "", "lead type", "Web: dropped"))
+	mustOK(t, v.run("", "", "lead type", "Web: kept"))
 	mustOK(t, v.run("", "", "lead command", "", "/model", "opus"))
 
 	a := v.run("", "", "lead command", "", "--cancel")
 	mustOK(t, v.run("lead", "", "hook idle", ""))
 
 	mustOK(t, a)
-	if len(v.l.sent) != 0 || a.Text != "Dropped 2 held commands." {
+	if want := []string{"lead: Web: kept"}; !slices.Equal(v.l.sent, want) || a.Text != "Dropped 1 held commands." {
 		t.Fatalf("typed %q, text %q", v.l.sent, a.Text)
 	}
 }

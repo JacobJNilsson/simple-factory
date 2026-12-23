@@ -61,20 +61,31 @@ func (e *Engine) leadType(req protocol.Request) (string, error) {
 func (e *Engine) HandOverTexts() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	texts := e.notes.TakeTexts(protocol.Lead)
-	if len(texts) == 0 {
+	return e.handOverTexts("it stopped or restarted")
+}
+
+// handOverTexts is HandOverTexts for a caller that holds the lock. when ends the sentence "sfy held the texts when".
+func (e *Engine) handOverTexts(when string) error {
+	count := e.notes.TextCount(protocol.Lead)
+	if count == 0 {
 		return nil
 	}
 	noun, handed := "texts", "They follow as messages"
-	if len(texts) == 1 {
+	if count == 1 {
 		noun, handed = "text", "It follows as a message"
 	}
-	errs := []error{e.message(protocol.Lead, "sfy", fmt.Sprintf("sfy held %d %s of the operator when it stopped or restarted. %s from the operator.", len(texts), noun, handed))}
-	for _, body := range texts {
-		errs = append(errs, e.message(protocol.Lead, "operator", body))
-	}
-	e.logf("handed %d held %s to lead", len(texts), noun)
-	return errors.Join(errs...)
+	noteErr := e.message(protocol.Lead, "sfy", fmt.Sprintf("sfy held %d %s of the operator when %s. %s from the operator.", count, noun, when, handed))
+	var tellErrs []error
+	storeErr := e.notes.HandOverTexts(protocol.Lead, func(body string) error {
+		if err := e.storeMessage(protocol.Lead, "operator", body); err != nil {
+			return err
+		}
+		// The message is stored, so a failed note must not keep the text held.
+		tellErrs = append(tellErrs, e.notes.Message(protocol.Lead, "new message"))
+		return nil
+	})
+	e.logf("handed %d held %s to lead", count-e.notes.TextCount(protocol.Lead), noun)
+	return errors.Join(noteErr, storeErr, errors.Join(tellErrs...))
 }
 
 // checkLeadText fails for text that the lead's prompt would not take as plain input.

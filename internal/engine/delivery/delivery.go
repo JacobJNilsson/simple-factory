@@ -217,8 +217,12 @@ func (d *Delivery) session(name string) *session {
 	return d.sessions[name]
 }
 
-// Forget drops the state of a session that ended or starts again, and with it any held note.
-func (d *Delivery) Forget(name string) { d.sessions[name] = &session{heard: true} }
+// Forget drops the state of a session that ended or starts again, and with it any held note and command.
+// It keeps the held texts of the operator, because nobody else holds a copy of them.
+func (d *Delivery) Forget(name string) {
+	s := d.session(name)
+	*s = session{heard: true, queued: slices.DeleteFunc(s.queued, isCommand)}
+}
 
 // Starting records that sfy starts the session anew, so no dialog is open and the operator's text waits for the first hook.
 func (d *Delivery) Starting(name string) {
@@ -341,38 +345,63 @@ func (d *Delivery) Text(name, text string) (Outcome, error) {
 // HoldReason says why sfy holds the operator's text for the session. It is empty when sfy types a text at once.
 func (d *Delivery) HoldReason(name string) string { return d.session(name).holdReason() }
 
-// typeTexts types every held text, oldest first, unless the session must not get one now. It reports whether it typed any.
+// typeTexts types every held text, oldest first, unless the session must not get one now. It reports whether it tried to type any.
+// A text stays held until its send succeeds. A failed send ends the run, so no later text overtakes it.
 func (d *Delivery) typeTexts(name string, s *session) (bool, error) {
 	if s.holdReason() != "" {
 		return false, nil
 	}
-	texts := d.TakeTexts(name)
-	var errs []error
-	for _, text := range texts {
-		errs = append(errs, d.typeCommand(name, s, typed{text: text, private: true}))
+	tried := false
+	for i := slices.IndexFunc(s.queued, isText); i >= 0; i = slices.IndexFunc(s.queued, isText) {
+		tried = true
+		waiting, hookSince := s.waiting, s.hookSince
+		if err := d.typeCommand(name, s, s.queued[i]); err != nil {
+			// A text that always fails must not stop the typed notes, so a failed send leaves the wait as it was.
+			s.waiting, s.hookSince = waiting, hookSince
+			return tried, err
+		}
+		s.queued = slices.Delete(s.queued, i, i+1)
 	}
-	return len(texts) > 0, errors.Join(errs...)
+	return tried, nil
 }
 
-// CancelCommands drops the held commands and texts of a session and returns how many it dropped.
+func isText(t typed) bool { return t.private }
+
+func isCommand(t typed) bool { return !t.private }
+
+// CancelCommands drops the held commands of a session and returns how many it dropped.
 func (d *Delivery) CancelCommands(name string) int {
 	s := d.session(name)
 	n := len(s.queued)
-	s.queued = nil
+	s.queued = slices.DeleteFunc(s.queued, isCommand)
+	return n - len(s.queued)
+}
+
+// TextCount returns how many texts of the operator sfy holds for the session.
+func (d *Delivery) TextCount(name string) int {
+	n := 0
+	for _, t := range d.session(name).queued {
+		if isText(t) {
+			n++
+		}
+	}
 	return n
 }
 
-// TakeTexts removes the held texts of a session from its queue and returns them, oldest first. Held commands stay queued.
-func (d *Delivery) TakeTexts(name string) []string {
+// HandOverTexts gives each held text of a session to take, oldest first.
+// A text stays held when take fails for it.
+func (d *Delivery) HandOverTexts(name string, take func(text string) error) error {
 	s := d.session(name)
-	var texts []string
+	var errs []error
 	s.queued = slices.DeleteFunc(s.queued, func(t typed) bool {
-		if t.private {
-			texts = append(texts, t.text)
+		if !isText(t) {
+			return false
 		}
-		return t.private
+		err := take(t.text)
+		errs = append(errs, err)
+		return err == nil
 	})
-	return texts
+	return errors.Join(errs...)
 }
 
 // typeCommand types one command or text, and the session then counts as busy until its next hook, because nobody has checked which hooks a built-in command fires.

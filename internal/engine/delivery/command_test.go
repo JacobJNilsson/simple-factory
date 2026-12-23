@@ -127,12 +127,16 @@ func TestTickNeverTypesAHeldCommand(t *testing.T) {
 	r.wantNothingTyped()
 }
 
-func TestCancelCommandsDropsTheHeldCommands(t *testing.T) {
+func TestCancelCommandsDropsTheHeldCommandsAndKeepsTheHeldText(t *testing.T) {
 	r := newRig(t)
+	r.d.Prompted("lead")
 	for _, text := range []string{"/model opus", "/effort high"} {
 		if _, err := r.d.Command("lead", text); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := r.d.Text("lead", "Web: kept"); err != nil {
+		t.Fatal(err)
 	}
 
 	dropped := r.d.CancelCommands("lead")
@@ -141,7 +145,7 @@ func TestCancelCommandsDropsTheHeldCommands(t *testing.T) {
 	if dropped != 2 {
 		t.Errorf("dropped %d, want 2", dropped)
 	}
-	r.wantNothingTyped()
+	r.wantTyped("lead: Web: kept")
 }
 
 func TestACommandToADeadSessionIsSkipped(t *testing.T) {
