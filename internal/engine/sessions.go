@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
+	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -64,11 +66,13 @@ const (
 // sessions starts, stops and checks agent sessions, and only it and the engine's lead wake call the launcher for that.
 // It keeps what sfy knows of each session in memory without a lock, because the engine serializes every call except the lead wake's start.
 type sessions struct {
-	l        Launcher
-	cfg      config.Config
-	proc     process.Process
-	taskFile func(id string) (string, error)
-	branchOf func(task.Task) string
+	l           Launcher
+	cfg         config.Config
+	proc        process.Process
+	taskFile    func(id string) (string, error)
+	sharedDir   func(id string) (string, error)
+	sharedFiles func(id string) ([]store.SharedFile, error)
+	branchOf    func(task.Task) string
 	// repoFolder returns the folder of a task's repo, which sfy trusts for the task's sessions.
 	repoFolder func(repo string) string
 	logf       func(format string, args ...any)
@@ -280,13 +284,33 @@ func (s *sessions) resetLead(name string) error {
 	return nil
 }
 
-// launch starts a session from its spec and the task's task file, and resets what sfy knows of the session.
+// sharedFilesText returns the paragraph of a prompt that names the files that the lead shared.
+func sharedFilesText(files []store.SharedFile) string {
+	var b strings.Builder
+	b.WriteString("The lead shared these files for this task. Read them with the Read tool:")
+	for _, f := range files {
+		fmt.Fprintf(&b, "\n- %s (%d bytes)", f.Path, f.Size)
+	}
+	return b.String()
+}
+
+// launch starts a session from its spec, the task's task file and its shared files, and resets what sfy knows of the session.
 func (s *sessions) launch(t task.Task, spec session.Spec) error {
 	file, err := s.taskFile(t.ID)
 	if err != nil {
 		return err
 	}
 	spec.TaskFile = file
+	if spec.SharedDir, err = s.sharedDir(t.ID); err != nil {
+		return err
+	}
+	files, err := s.sharedFiles(t.ID)
+	if err != nil {
+		return err
+	}
+	if len(files) > 0 {
+		spec.Prompt += "\n\n" + sharedFilesText(files)
+	}
 	// A start that fails may still leave a session, so the clear comes first.
 	delete(s.ended, t.ID)
 	delete(s.gone, spec.Name)

@@ -102,7 +102,7 @@ func worker() session.Spec {
 	return session.Spec{
 		Name: "worker-t1", Kind: "worker", Task: "t1", Dir: "/work/t1", Model: "sonnet",
 		Prompt: "Do this task.", Protected: []string{"SPEC.md", "/abs/dir"}, Branch: "sfy/t1",
-		TaskFile: "/state/tasks/t1/task.md",
+		TaskFile: "/state/tasks/t1/task.md", SharedDir: "/state/tasks/t1/shared",
 	}
 }
 
@@ -577,7 +577,7 @@ func TestReviewerKeepsAcceptEditsFlag(t *testing.T) {
 	}
 }
 
-func TestWorkerAndReviewerMayReadOnlyTheirOwnTaskFile(t *testing.T) {
+func TestWorkerAndReviewerMayReadOnlyTheirOwnTaskFileAndSharedFolder(t *testing.T) {
 	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		p, home := setup(t, bin)
 		command(t, p, spec)
@@ -593,13 +593,30 @@ func TestWorkerAndReviewerMayReadOnlyTheirOwnTaskFile(t *testing.T) {
 				t.Errorf("%s allows %s", spec.Name, a)
 			}
 		}
-		if want := []string{"Read(//state/tasks/t1/task.md)"}; !slices.Equal(reads, want) {
+		want := []string{"Read(//state/tasks/t1/task.md)", "Read(//state/tasks/t1/shared/**)"}
+		if !slices.Equal(reads, want) {
 			t.Errorf("%s read rules = %v, want %v", spec.Name, reads, want)
 		}
 		for _, r := range reads {
-			if strings.Contains(r, "*") || strings.Contains(r, "tasks/t2/") || strings.Contains(r, "sessions") {
+			wide := strings.Contains(r, "*") && !strings.HasSuffix(r, "tasks/t1/shared/**)")
+			if wide || strings.Contains(r, "tasks/t2/") || strings.Contains(r, "sessions") {
 				t.Errorf("%s read rule %s is too wide", spec.Name, r)
 			}
+		}
+	}
+}
+
+func TestAWorkerWithoutASharedFolderGetsNoSharedReadRule(t *testing.T) {
+	spec := worker()
+	spec.SharedDir = ""
+	p, home := setup(t, bin)
+	command(t, p, spec)
+
+	allow := readSettings(t, home, spec.Name).Permissions.Allow
+
+	for _, r := range allow {
+		if r == "Read(/**)" || strings.Contains(r, "shared") {
+			t.Errorf("allow rule %s for a spec with no shared folder", r)
 		}
 	}
 }

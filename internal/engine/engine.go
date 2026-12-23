@@ -256,6 +256,8 @@ func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg conf
 	e.sess = &sessions{
 		l: l, cfg: cfg, proc: e.proc, logf: e.logf,
 		taskFile:      func(id string) (string, error) { return e.st.TaskFile(id) },
+		sharedDir:     func(id string) (string, error) { return e.st.SharedDir(id) },
+		sharedFiles:   func(id string) ([]store.SharedFile, error) { return e.st.SharedFiles(id) },
 		branchOf:      func(t task.Task) string { return e.w.BranchOf(t) },
 		repoFolder:    func(repo string) string { return e.w.RepoFolder(repo) },
 		startingNotes: func(name string) { e.notes.Starting(name) },

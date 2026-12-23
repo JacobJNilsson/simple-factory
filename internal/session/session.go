@@ -26,6 +26,9 @@ type Spec struct {
 	Fresh bool
 	// TaskFile is the absolute path of the task's task.md. It is set for workers and reviewers and empty for the lead.
 	TaskFile string
+	// SharedDir is the absolute path of the folder for the files that the lead shared with the task, which may not exist.
+	// It is set for workers and reviewers and empty for the lead.
+	SharedDir string
 	// Agent names the process agent that owns the session. Its session_rules and session_settings apply. An empty name means the Kind.
 	Agent string
 	// Role and RepoRole name the prompt of the session and the prompt part for a task with a repo. An empty Role means the prompt of the Kind.
