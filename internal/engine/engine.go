@@ -105,8 +105,10 @@ type Engine struct {
 	depNoted map[string]bool
 	// slotWait holds when sfy first saw each ready queued task without a free slot, in memory only.
 	slotWait map[string]time.Time
-	// slotNoted holds the queued tasks for which sfy told the lead that they wait for a slot.
-	slotNoted map[string]bool
+	// queueNote is the slot note of the current queue, in memory only.
+	queueNote queueNote
+	// queueChecked is true after the first tick that looked at the queue.
+	queueChecked bool
 	// blockNoted holds the reminders that sfy sent the lead for each task's open blocked report, in memory only.
 	blockNoted map[string]blockNoted
 	// machine counts the active tasks of the other factories. Without it, max_workers_machine does not apply.
@@ -260,7 +262,7 @@ func (e *Engine) logf(format string, args ...any) {
 // New returns an Engine that works through the given store and interfaces.
 // ch gives notes to sessions without typing. A nil ch means that every note is typed.
 func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg config.Config, c Clock) *Engine {
-	e := &Engine{st: st, l: l, w: w, cfg: cfg, c: c, startFails: map[string]int{}, cleanupRetries: map[string]*cleanupRetry{}, depNoted: map[string]bool{}, slotWait: map[string]time.Time{}, slotNoted: map[string]bool{}, checking: map[string]checkRun{}, proc: process.Default(), started: c.Now(),
+	e := &Engine{st: st, l: l, w: w, cfg: cfg, c: c, startFails: map[string]int{}, cleanupRetries: map[string]*cleanupRetry{}, depNoted: map[string]bool{}, slotWait: map[string]time.Time{}, checking: map[string]checkRun{}, proc: process.Default(), started: c.Now(),
 		wakeCap:    wakecap.New(cfg.Wake.MaxPerHour),
 		background: func(f func()) { go f() }}
 	e.sess = &sessions{

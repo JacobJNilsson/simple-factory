@@ -412,9 +412,17 @@ Set `worker` or `reviewer` to `false` to turn waking off for that kind. Then a `
 
 ## Notes about queued tasks
 
-A task in `working`, `review` or `feedback` holds its worker slot. It frees the slot while its worker waits for an answer or for a push, and while the session that it waits for is gone. When a queued task has waited `queue_wait_note` for a slot, sfy tells the lead once. The note names each task that waits for a slot to go on, with how long it has waited. sfy sends no note while every slot holds running work.
+A task in `working`, `review` or `feedback` holds its worker slot. It frees the slot while its worker waits for an answer or for a push, and while the session that it waits for is gone. The queue is the queued tasks that wait for nothing but a slot. When its first task has waited `queue_wait_note`, sfy sends the lead one note for the whole queue. The note names that task, its wait and each task that waits for a slot to go on. It also names each task whose blocked agent holds a slot. sfy sends no note while every slot holds running work.
 
-When `max_workers_machine` holds the task back and `max_workers` does not, the note also counts the active tasks on the machine. sfy then sends the note even when no task in this factory waits. The lead still gets one note per wait.
+```text
+3 tasks wait for a worker slot. Task t4 is first and has waited 10 minutes. A blocked agent holds a slot in task t1.
+```
+
+With one task in the queue, the note starts as in "Task t2 has waited 10 minutes for a worker slot."
+
+A new queued task gives no new note. sfy sends the note again when a blocked agent holds a slot in one more task. After no task in the factory waits for a slot, the next wait gets its own note. After a restart, sfy sends no note for a queue that was due before the restart, until a blocked agent holds a slot in one more task.
+
+When `max_workers_machine` holds the queue back and `max_workers` does not, the note also counts the active tasks on the machine. sfy then sends the note even when no task in this factory holds a slot.
 
 ```text
 Task t2 has waited 10 minutes for a worker slot. This machine has 6 active tasks and max_workers_machine is 6. This factory has 2, and web has 4.
@@ -426,7 +434,7 @@ When a free slot goes to another factory first, the machine part ends with one m
 Task t3 has waited 10 minutes for a worker slot. This machine has 5 active tasks and max_workers_machine is 6. This factory has 3, and web has 2. The free slot goes to web first.
 ```
 
-The note names the other factories in name order and leaves out a factory with no active task. The sentences about waiting tasks in this factory follow.
+The note names the other factories in name order and leaves out a factory with no active task. The sentences about waiting and blocked tasks in this factory follow.
 
 `queue_wait_note` in `~/.sfy/config.toml` sets the wait. The value is a Go duration. The default is `10m`, and `0` turns the note off. A per-repo `.sfy.toml` file refuses the key.
 

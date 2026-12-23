@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -100,61 +101,122 @@ func (e *Engine) startQueued() error {
 	return errors.Join(errs...)
 }
 
-// noteSlotWaits tells the lead once when a ready queued task has waited queue_wait_note for a slot.
-// It needs a slot waiter, unless machine is set, which means that only max_workers_machine holds the task back.
-// That is a full machine, or a free slot that another factory gets first, and both keep the wait time.
-// A task that starts, or a free slot, ends the wait, so a later wait gets its own note.
+// queueNote records the slot note that sfy sent for the queue. The zero value means that sfy sent none.
+type queueNote struct {
+	sent bool
+	// blocked holds the tasks whose blocked agent held a slot when sfy last looked.
+	blocked []string
+}
+
+// noteSlotWaits sends the lead one note for the ready queued tasks without a slot, and again when another blocked agent holds a slot.
+// While every slot holds running work and no task waits to go on, only a max_workers_machine hold gets a note.
 func (e *Engine) noteSlotWaits(tasks, waiters []task.Task, started map[string]bool, localFull bool, machine *slots.Load) error {
+	now := e.c.Now()
+	e.trackQueue(tasks, started, localFull || machine != nil, now)
+	firstLook := !e.queueChecked
+	e.queueChecked = true
+	if len(e.slotWait) == 0 {
+		if len(waiters) == 0 {
+			e.queueNote = queueNote{}
+		}
+		return nil
+	}
+	if e.cfg.QueueWaitNote == 0 {
+		return nil
+	}
+	blocked := e.blockedInSlots(tasks)
+	// The sfy process before this one sent the note of a queue that was already due when this one started.
+	if firstLook && e.queueWasDue(tasks) {
+		e.queueNote = queueNote{sent: true, blocked: blocked}
+		return nil
+	}
+	first := e.firstInQueue(tasks)
+	waited := now.Sub(e.slotWait[first])
+	gained := slices.ContainsFunc(blocked, func(id string) bool { return !slices.Contains(e.queueNote.blocked, id) })
+	switch {
+	case e.queueNote.sent && !gained:
+		// A task that left the list counts as new when it comes back.
+		e.queueNote.blocked = blocked
+		return nil
+	case !e.queueNote.sent && waited < e.cfg.QueueWaitNote:
+		return nil
+	case len(waiters) == 0 && len(blocked) == 0 && machine == nil:
+		return nil
+	}
+	if err := e.message("lead", "sfy", e.slotWaitNote(first, waited, machine, waiters, blocked, now)); err != nil {
+		return err
+	}
+	e.queueNote = queueNote{sent: true, blocked: blocked}
+	return nil
+}
+
+// trackQueue keeps in slotWait when each task of the queue began to wait. full is true when no queued task can take a slot.
+func (e *Engine) trackQueue(tasks []task.Task, started map[string]bool, full bool, now time.Time) {
 	ready := map[string]bool{}
-	if localFull || machine != nil {
-		for _, t := range tasks {
-			if t.State == task.Queued && len(t.WaitingOn(tasks)) == 0 && !started[t.ID] {
-				ready[t.ID] = true
-			}
+	for _, t := range tasks {
+		if full && t.State == task.Queued && len(t.WaitingOn(tasks)) == 0 && !started[t.ID] {
+			ready[t.ID] = true
 		}
 	}
-	now := e.c.Now()
 	for id := range ready {
 		if _, ok := e.slotWait[id]; !ok {
 			e.slotWait[id] = now
 		}
 	}
-	for id := range e.slotWait {
-		if !ready[id] {
-			delete(e.slotWait, id)
-			delete(e.slotNoted, id)
-		}
-	}
-	if e.cfg.QueueWaitNote == 0 {
-		return nil
-	}
-	var errs []error
-	for _, t := range tasks {
-		since, ok := e.slotWait[t.ID]
-		if !ok || e.slotNoted[t.ID] || now.Sub(since) < e.cfg.QueueWaitNote {
-			continue
-		}
-		if len(waiters) == 0 && machine == nil {
-			continue
-		}
-		if err := e.message("lead", "sfy", e.slotWaitNote(t.ID, now.Sub(since), machine, waiters, now)); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		e.slotNoted[t.ID] = true
-	}
-	return errors.Join(errs...)
+	maps.DeleteFunc(e.slotWait, func(id string, _ time.Time) bool { return !ready[id] })
 }
 
-// slotWaitNote builds the note that tells the lead why a queued task waits for a slot.
+// blockedInSlots returns the ids of the tasks whose running blocked agent holds a slot.
+func (e *Engine) blockedInSlots(tasks []task.Task) []string {
+	var ids []string
+	for _, t := range tasks {
+		if _, open := e.openBlock(t); open && t.HoldsSlot() {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids
+}
+
+// queueWasDue reports whether a task of the queue was unchanged for queue_wait_note when sfy started.
+func (e *Engine) queueWasDue(tasks []task.Task) bool {
+	return slices.ContainsFunc(tasks, func(t task.Task) bool {
+		_, queued := e.slotWait[t.ID]
+		return queued && e.started.Sub(t.Updated) >= e.cfg.QueueWaitNote
+	})
+}
+
+// firstInQueue returns the id of the queued task that has waited longest, and of two that waited as long the lower number.
+func (e *Engine) firstInQueue(tasks []task.Task) string {
+	first := ""
+	for _, t := range tasks {
+		since, queued := e.slotWait[t.ID]
+		if queued && (first == "" || since.Before(e.slotWait[first])) {
+			first = t.ID
+		}
+	}
+	return first
+}
+
+// slotWaitNote builds the note that tells the lead why the queue waits for a slot. first is the queued task that has waited longest.
 // It counts the machine's active tasks when machine is set, and names the slot waiters that go on first.
-func (e *Engine) slotWaitNote(queued string, waited time.Duration, machine *slots.Load, waiters []task.Task, now time.Time) string {
-	parts := []string{fmt.Sprintf("Task %s has waited %s for a worker slot.", queued, minutes(waited))}
+// blocked holds the tasks whose blocked agent holds a slot.
+func (e *Engine) slotWaitNote(first string, waited time.Duration, machine *slots.Load, waiters []task.Task, blocked []string, now time.Time) string {
+	head := fmt.Sprintf("Task %s has waited %s for a worker slot.", first, minutes(waited))
+	if n := len(e.slotWait); n > 1 {
+		head = fmt.Sprintf("%d tasks wait for a worker slot. Task %s is first and has waited %s.", n, first, minutes(waited))
+	}
+	parts := []string{head}
 	if machine != nil {
 		parts = append(parts, machine.Sentences(e.cfg.MaxWorkersMachine))
 	}
 	for _, w := range waiters {
 		parts = append(parts, fmt.Sprintf("Task %s has waited %s for a slot to go on.", w.ID, minutes(now.Sub(w.SlotWait))))
+	}
+	switch {
+	case len(blocked) == 1:
+		parts = append(parts, fmt.Sprintf("A blocked agent holds a slot in task %s.", blocked[0]))
+	case len(blocked) > 1:
+		parts = append(parts, fmt.Sprintf("Blocked agents hold slots in tasks %s.", strings.Join(blocked, ", ")))
 	}
 	return strings.Join(parts, " ")
 }

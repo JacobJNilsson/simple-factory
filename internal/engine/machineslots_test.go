@@ -83,7 +83,7 @@ func (v *env) withMachineWait(wait time.Duration, maxWorkers, machineCap int, m 
 func (v env) create(t *testing.T, first, n int, state task.State) {
 	t.Helper()
 	for i := first; i < first+n; i++ {
-		tk := task.Task{ID: fmt.Sprintf("t%d", i), Title: "Title", Description: "Do it.", Goal: "Done.", State: state, Source: "lead"}
+		tk := task.Task{ID: fmt.Sprintf("t%d", i), Title: "Title", Description: "Do it.", Goal: "Done.", State: state, Source: "lead", Updated: v.clock.now}
 		if state.Active() {
 			tk.Dir = "/work/" + tk.ID
 		}
