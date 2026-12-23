@@ -434,6 +434,8 @@ The note names the other factories in name order and leaves out a factory with n
 queue_wait_note = "30m"
 ```
 
+sfy also reminds the lead of a blocked report that has no answer. The first reminder comes after 15 minutes, and one more every 30 minutes. No config key changes these times or turns the reminder off.
+
 ## Archive done tasks
 
 sfy archives a task that has been `done` or `cancelled` for `archive_after`. The task then leaves `status.md` and `sfy task list`, and `sfy task list --archived` lists it. Add `--json` to either command to get the tasks as a JSON document. `sfy task show <id> --json` prints one task with its task file and its verdicts and feedback.

@@ -20,7 +20,7 @@ func (e *Engine) Tick() error {
 		return nil
 	}
 	var errs []error
-	for _, step := range []func() error{e.pickUpDrops, e.wakeSessions, e.startQueued, e.resendNotes, e.retryCleanup, e.checkWorkers, e.archiveDone} {
+	for _, step := range []func() error{e.pickUpDrops, e.wakeSessions, e.startQueued, e.noteBlocks, e.resendNotes, e.retryCleanup, e.checkWorkers, e.archiveDone} {
 		errs = append(errs, step())
 	}
 	return errors.Join(errs...)

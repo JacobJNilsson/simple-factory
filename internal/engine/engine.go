@@ -107,6 +107,8 @@ type Engine struct {
 	slotWait map[string]time.Time
 	// slotNoted holds the queued tasks for which sfy told the lead that they wait for a slot.
 	slotNoted map[string]bool
+	// blockNoted holds the reminders that sfy sent the lead for each task's open blocked report, in memory only.
+	blockNoted map[string]blockNoted
 	// machine counts the active tasks of the other factories. Without it, max_workers_machine does not apply.
 	machine MachineSlots
 	// countTold is true after sfy told the lead that it cannot count the machine's active tasks, until a count works again.
