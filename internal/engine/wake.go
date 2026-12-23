@@ -164,6 +164,10 @@ func (e *Engine) wakeOne(name string) (bool, error) {
 func (e *Engine) wakeLead() {
 	spec, err := e.lead.WakeSpec()
 	if err == nil {
+		// A failure does not stop the wake, because a text that stays held goes to the new lead at its first hook.
+		if herr := e.handOverTexts("it started the lead again"); herr != nil {
+			e.logf("could not hand the held texts to lead: %v", herr)
+		}
 		err = e.sess.resetLead(spec.Name)
 	}
 	if err != nil {

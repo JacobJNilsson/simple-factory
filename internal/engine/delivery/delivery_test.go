@@ -1205,6 +1205,19 @@ func TestForgetDropsAHeldNote(t *testing.T) {
 	r.wantNothingTyped()
 }
 
+func TestForgetKeepsAHeldText(t *testing.T) {
+	r := newRig(t)
+	r.d.Prompted("lead")
+	if _, err := r.d.Text("lead", "Web: kept"); err != nil {
+		t.Fatal(err)
+	}
+
+	r.d.Forget("lead")
+	r.idle("lead")
+
+	r.wantTyped("lead: Web: kept")
+}
+
 func TestForgetMakesASessionBusyAgain(t *testing.T) {
 	r := newRig(t)
 	r.turnEnded(worker)

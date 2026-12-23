@@ -46,6 +46,30 @@ func goneLead(t *testing.T, on, spec bool) leadEnv {
 	return v
 }
 
+func TestTheLeadWakeHandsOverTheHeldTexts(t *testing.T) {
+	v := goneLead(t, true, true)
+	v.l.dead = nil
+	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
+	mustOK(t, v.run("", "", "lead type", "Web: held"))
+	v.l.dead = map[string]bool{"lead": true}
+	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
+
+	v.tick(t)
+
+	var got []string
+	for _, m := range v.inbox(t, "lead") {
+		got = append(got, m.From+": "+m.Body)
+	}
+	want := []string{
+		"operator: hello",
+		"sfy: sfy held 1 text of the operator when it started the lead again. It follows as a message from the operator.",
+		"operator: Web: held",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("lead inbox %q, want %q", got, want)
+	}
+}
+
 func TestAMessageWakesTheGoneLead(t *testing.T) {
 	v := goneLead(t, true, true)
 
