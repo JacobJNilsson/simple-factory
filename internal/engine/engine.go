@@ -253,10 +253,11 @@ func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg conf
 		background: func(f func()) { go f() }}
 	e.sess = &sessions{
 		l: l, cfg: cfg, proc: e.proc, logf: e.logf,
-		taskFile:    func(id string) (string, error) { return e.st.TaskFile(id) },
-		branchOf:    func(t task.Task) string { return e.w.BranchOf(t) },
-		repoFolder:  func(repo string) string { return e.w.RepoFolder(repo) },
-		forgetNotes: func(name string) { e.notes.Forget(name) }, dropEnvToken: e.dropEnvToken, agents: map[string]*agentState{}, ended: map[string]bool{}, gone: map[string]bool{},
+		taskFile:      func(id string) (string, error) { return e.st.TaskFile(id) },
+		branchOf:      func(t task.Task) string { return e.w.BranchOf(t) },
+		repoFolder:    func(repo string) string { return e.w.RepoFolder(repo) },
+		startingNotes: func(name string) { e.notes.Starting(name) },
+		forgetNotes:   func(name string) { e.notes.Forget(name) }, dropEnvToken: e.dropEnvToken, agents: map[string]*agentState{}, ended: map[string]bool{}, gone: map[string]bool{},
 	}
 	grace := cfg.NoteFallbackAfter
 	// A config without the setting, as tests build it, gets the default.
@@ -327,7 +328,9 @@ var handlers = map[string]handler{
 	"hook busy":               (*Engine).hookBusy,
 	"hook took":               (*Engine).hookTook,
 	"hook tool-done":          (*Engine).hookToolDone,
+	"hook working":            (*Engine).hookWorking,
 	"restarted":               (*Engine).restarted,
+	"starting":                (*Engine).starting,
 	protocol.RelayCommand:     (*Engine).relay,
 	protocol.RelayTaskCommand: (*Engine).relayTask,
 }
@@ -461,8 +464,8 @@ func oldTarget(req protocol.Request) (protocol.Request, string) {
 func allowedBy(k kind) string {
 	var names []string
 	for _, c := range protocol.Commands {
-		// The hook commands and restarted are internal, so no error names them.
-		if slices.Contains(c.Kinds, protocol.Kind(k)) && !strings.HasPrefix(c.Name, "hook ") && c.Name != "restarted" {
+		// The hook commands, restarted and starting are internal, so no error names them.
+		if slices.Contains(c.Kinds, protocol.Kind(k)) && !strings.HasPrefix(c.Name, "hook ") && c.Name != "restarted" && c.Name != "starting" {
 			names = append(names, c.Name)
 		}
 	}

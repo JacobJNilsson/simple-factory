@@ -1,5 +1,6 @@
 // Package delivery gives notes and new-message notes to agent sessions.
-// It types the operator's text into a turn that a hook reported, unless a permission prompt or a question menu is open.
+// It types the operator's text at once, also into a running turn.
+// It holds the text only while a permission prompt or a question menu is open, or a session that sfy started has sent no hook.
 // It types the text that a note hook took, when no other hook reports within signWait or the session reports that it is idle.
 // A later tick can send that text even when the session then runs a turn.
 // It types nothing else into a session that runs a turn as far as sfy knows.
@@ -34,6 +35,10 @@ const (
 	// operator and sfy are the senders whose messages the lead takes as instructions.
 	operator = "operator"
 	sfy      = "sfy"
+
+	// dialogReason and startingReason say why sfy holds the operator's text. The answer of sfy lead type and the log carry them.
+	dialogReason   = "a permission prompt or a question is open"
+	startingReason = "the lead is starting"
 )
 
 // Panes types into and checks sessions. The engine's launcher satisfies it.
@@ -97,7 +102,9 @@ type session struct {
 	// busy is true after a hook reported that a turn started, until a hook says that the session waits.
 	busy bool
 	// dialog is true after a permission prompt or a question menu opened, until a hook reports that it closed.
-	dialog   bool
+	dialog bool
+	// starting is true after sfy started the session, until a hook reports from it. Typed input could land in a startup screen.
+	starting bool
 	lastNote time.Time
 	// hookedAt is when sfy queued unread messages in the note file for the session's hook. It is zero when no hook is due.
 	hookedAt time.Time
@@ -115,7 +122,7 @@ type session struct {
 	held []string
 	// heldAt is when the oldest held note arrived. It is zero when nothing is held.
 	heldAt time.Time
-	// queued lists the commands and texts that wait until the session waits for input, oldest first.
+	// queued lists held commands and texts, oldest first. A command waits until the session waits for input, and a text waits as holdReason says.
 	queued []typed
 }
 
@@ -123,6 +130,17 @@ type session struct {
 type typed struct {
 	text    string
 	private bool
+}
+
+// holdReason says why sfy holds the operator's text for the session. It is empty when sfy types the text at once.
+func (s *session) holdReason() string {
+	switch {
+	case s.dialog:
+		return dialogReason
+	case s.starting:
+		return startingReason
+	}
+	return ""
 }
 
 // take is one text that the hook took from the note file, with the ids of the messages that the text carries.
@@ -202,6 +220,12 @@ func (d *Delivery) session(name string) *session {
 // Forget drops the state of a session that ended or starts again, and with it any held note.
 func (d *Delivery) Forget(name string) { d.sessions[name] = &session{heard: true} }
 
+// Starting records that sfy starts the session anew, so no dialog is open and the operator's text waits for the first hook.
+func (d *Delivery) Starting(name string) {
+	s := d.session(name)
+	s.starting, s.dialog = true, false
+}
+
 // Restarted types text into a session that may still wait since before sfy started, because no hook reported from it.
 // A session that sfy holds or that is gone gets nothing.
 func (d *Delivery) Restarted(name, text string) error {
@@ -220,7 +244,7 @@ func (d *Delivery) Restarted(name, text string) error {
 // hookSession returns the state of a session whose hook reports now.
 func (d *Delivery) hookSession(name string) *session {
 	s := d.session(name)
-	s.heard = true
+	s.heard, s.starting = true, false
 	return s
 }
 
@@ -244,7 +268,7 @@ type Outcome int
 const (
 	// Given means that the channel delivered the note or sfy typed it.
 	Given Outcome = iota
-	// Held means that sfy holds the note until the session waits.
+	// Held means that sfy holds the input and types it later.
 	Held
 	// TypedIntoTurn means that sfy typed the text into a running turn.
 	// Claude Code gives it to the agent at the next tool result or at the turn end.
@@ -282,39 +306,52 @@ func (d *Delivery) Note(name, text string) (Outcome, error) {
 // Command types a slash command into a session that waits for input, and holds it until the next turn end or idle report otherwise.
 // It never uses the channel, because only typed text runs as a command.
 func (d *Delivery) Command(name, text string) (Outcome, error) {
-	return d.typeOrHold(name, typed{text: text})
-}
-
-// Text types plain text of the operator at once into a session that runs a known turn with no dialog open and nothing held.
-// Otherwise it follows the rules of Command. The log holds no part of the text.
-func (d *Delivery) Text(name, text string) (Outcome, error) {
-	t := typed{text: text, private: true}
-	if !d.reachable(name) {
-		return Skipped, nil
-	}
-	s := d.session(name)
-	if s.busy && !s.dialog && len(s.queued) == 0 {
-		return TypedIntoTurn, d.typeCommand(name, s, t)
-	}
-	return d.typeOrHold(name, t)
-}
-
-// typeOrHold types t into a session that waits for input and holds it otherwise.
-func (d *Delivery) typeOrHold(name string, t typed) (Outcome, error) {
 	if !d.reachable(name) {
 		return Skipped, nil
 	}
 	s := d.session(name)
 	if s.waiting && s.hookedAt.IsZero() && len(s.held) == 0 {
-		return Given, d.typeCommand(name, s, t)
+		return Given, d.typeCommand(name, s, typed{text: text})
 	}
-	s.queued = append(s.queued, t)
-	if t.private {
-		d.logf("text held for %s until it waits", name)
-	} else {
-		d.logf("command held for %s until it waits", name)
-	}
+	s.queued = append(s.queued, typed{text: text})
+	d.logf("command held for %s until it waits", name)
 	return Held, nil
+}
+
+// Text types plain text of the operator at once, behind any held text, unless HoldReason names why it must wait.
+// A held command does not delay it. The log holds no part of the text.
+func (d *Delivery) Text(name, text string) (Outcome, error) {
+	if !d.reachable(name) {
+		return Skipped, nil
+	}
+	s := d.session(name)
+	s.queued = append(s.queued, typed{text: text, private: true})
+	if reason := s.holdReason(); reason != "" {
+		d.logf("text held for %s: %s", name, reason)
+		return Held, nil
+	}
+	outcome := Given
+	if s.busy {
+		outcome = TypedIntoTurn
+	}
+	_, err := d.typeTexts(name, s)
+	return outcome, err
+}
+
+// HoldReason says why sfy holds the operator's text for the session. It is empty when sfy types a text at once.
+func (d *Delivery) HoldReason(name string) string { return d.session(name).holdReason() }
+
+// typeTexts types every held text, oldest first, unless the session must not get one now. It reports whether it typed any.
+func (d *Delivery) typeTexts(name string, s *session) (bool, error) {
+	if s.holdReason() != "" {
+		return false, nil
+	}
+	texts := d.TakeTexts(name)
+	var errs []error
+	for _, text := range texts {
+		errs = append(errs, d.typeCommand(name, s, typed{text: text, private: true}))
+	}
+	return len(texts) > 0, errors.Join(errs...)
 }
 
 // CancelCommands drops the held commands and texts of a session and returns how many it dropped.
@@ -353,8 +390,11 @@ func (d *Delivery) typeCommand(name string, s *session, t typed) error {
 	return d.d.Panes.Send(name, t.text)
 }
 
-// typeHeldCommand types the oldest held command or text and reports whether one waited.
-func (d *Delivery) typeHeldCommand(name string, s *session) (bool, error) {
+// typeQueued types every held text, or with none the oldest held command, and reports whether it typed one.
+func (d *Delivery) typeQueued(name string, s *session) (bool, error) {
+	if typed, err := d.typeTexts(name, s); typed {
+		return true, err
+	}
 	if len(s.queued) == 0 {
 		return false, nil
 	}
@@ -363,7 +403,7 @@ func (d *Delivery) typeHeldCommand(name string, s *session) (bool, error) {
 	return true, d.typeCommand(name, s, t)
 }
 
-// TurnEnded records the end of a turn and gives the session one held command, or else a non-empty reminder, before anything else.
+// TurnEnded records the end of a turn and types the held texts. With none, it types one held command, or else a non-empty reminder.
 // Only a session that Runs hears anything, because a stale session of a finished task may still send hooks.
 func (d *Delivery) TurnEnded(name, reminder string) error {
 	s := d.hookSession(name)
@@ -373,7 +413,7 @@ func (d *Delivery) TurnEnded(name, reminder string) error {
 	if !d.d.Runs(name) {
 		return nil
 	}
-	if typed, err := d.typeHeldCommand(name, s); typed {
+	if typed, err := d.typeQueued(name, s); typed {
 		return err
 	}
 	errs := []error{d.typeHeld(name)}
@@ -384,7 +424,7 @@ func (d *Delivery) TurnEnded(name, reminder string) error {
 	return errors.Join(append(errs, d.noteUnreadAfterWait(name, s, "turn ended"))...)
 }
 
-// Idle records that a session waits for input and no turn just ended. A held command goes to the session as TurnEnded gives it.
+// Idle records that a session waits for input and no turn just ended. Held texts and commands go to the session as TurnEnded gives them.
 func (d *Delivery) Idle(name string) error {
 	s := d.hookSession(name)
 	s.waiting, s.hookSince, s.busy, s.dialog = true, true, false, false
@@ -393,7 +433,7 @@ func (d *Delivery) Idle(name string) error {
 	if !d.d.Runs(name) {
 		return nil
 	}
-	if typed, err := d.typeHeldCommand(name, s); typed {
+	if typed, err := d.typeQueued(name, s); typed {
 		return err
 	}
 	return errors.Join(d.typeHeld(name), d.noteUnreadAfterWait(name, s, "idle"))
@@ -413,17 +453,29 @@ func (d *Delivery) noteUnreadAfterWait(name string, s *session, why string) erro
 	return d.noteMessages(name, why)
 }
 
-// Busy records that a turn of a session started. The pane takes no typed note until the turn ends.
+// Busy records that a prompt reached the session, so a turn starts and no dialog is open.
 func (d *Delivery) Busy(name string) {
+	d.session(name).dialog = false
+	d.Working(name)
+}
+
+// Working records that a turn of the session runs. A dialog stays open, because another tool call may start beside it.
+// The pane takes no typed note until the turn ends.
+func (d *Delivery) Working(name string) {
 	s := d.hookSession(name)
 	s.waiting, s.hookSince, s.busy = false, false, true
 	s.turnReported(d.d.Now())
+	d.releaseTexts(name, s)
 }
 
 // ToolDone records that a tool call finished, so the turn runs and no dialog is open.
-func (d *Delivery) ToolDone(name string) {
-	d.Busy(name)
-	d.session(name).dialog = false
+func (d *Delivery) ToolDone(name string) { d.Busy(name) }
+
+// releaseTexts types the held texts at a hook that answers nobody, so only the log can show a failed send.
+func (d *Delivery) releaseTexts(name string, s *session) {
+	if _, err := d.typeTexts(name, s); err != nil {
+		d.logf("typing a held text to %s failed: %v", name, err)
+	}
 }
 
 // Took records the text that the session's hook took from its note file, and marks the session busy.
@@ -436,6 +488,7 @@ func (d *Delivery) Took(name, text string, ids ...string) {
 		s.taken = append(s.taken, take{text: text, ids: ids, at: d.d.Now()})
 	}
 	s.waiting, s.hookSince, s.busy = false, false, true
+	d.releaseTexts(name, s)
 }
 
 // typeDue types the due takes, each in its own send.
@@ -518,6 +571,11 @@ func (d *Delivery) tickOne(name string) error {
 		}
 	}
 	var errs []error
+	// No hook reports that sfy's own interrupt closed a dialog, so a tick types the texts that waited for it.
+	if len(s.queued) > 0 && d.reachable(name) {
+		_, err := d.typeTexts(name, s)
+		errs = append(errs, err)
+	}
 	// A pane that no hook reported busy may take a held note after the resend wait, as it may take a new-message note.
 	if len(s.held) > 0 && !down && d.d.Now().Sub(s.heldAt) >= d.d.Resend && (s.waiting || (!s.hookSince && !s.busy)) {
 		errs = append(errs, d.typeHeld(name))

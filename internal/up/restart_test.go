@@ -213,8 +213,8 @@ func TestRestartWithNothingRunningActsLikeUp(t *testing.T) {
 	if len(r.m.starts) != 1 || len(r.l.specs) != 1 {
 		t.Errorf("starts: %v %v", r.m.starts, r.l.specs)
 	}
-	if len(r.m.sends) != 0 || len(r.calls) != 0 {
-		t.Errorf("sends = %q, requests %+v, want none for a new lead", r.m.sends, r.calls)
+	if want := []protocol.Request{{Command: "starting"}}; len(r.m.sends) != 0 || !reflect.DeepEqual(r.calls, want) {
+		t.Errorf("sends = %q, requests %+v, want no note for a new lead", r.m.sends, r.calls)
 	}
 	if r.out.String() != "Started the sfy process and the lead (new conversation).\n" {
 		t.Errorf("output %q", r.out.String())
@@ -230,7 +230,7 @@ func TestRestartWithDeadLeadStartsLead(t *testing.T) {
 	if !reflect.DeepEqual(r.m.stops, []string{"sfy"}) {
 		t.Errorf("stops = %v", r.m.stops)
 	}
-	if len(r.l.specs) != 1 || len(r.m.sends) != 0 || len(r.calls) != 0 {
+	if want := []protocol.Request{{Command: "starting"}}; len(r.l.specs) != 1 || len(r.m.sends) != 0 || !reflect.DeepEqual(r.calls, want) {
 		t.Errorf("starts %v, sends %q, requests %+v", r.l.specs, r.m.sends, r.calls)
 	}
 	if !strings.HasPrefix(r.out.String(), "Stopped the sfy process.\nStarted ") {

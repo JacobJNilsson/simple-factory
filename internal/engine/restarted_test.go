@@ -78,6 +78,13 @@ func TestAWorkerCannotSendTheRestartNote(t *testing.T) {
 	mustFail(t, v.run("worker-t1", "t1", "restarted", restartNote), "not for a worker")
 }
 
+func TestAWorkerCannotSayThatTheLeadStarts(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 0)
+
+	mustFail(t, v.run("worker-t1", "t1", "starting", ""), "not for a worker")
+}
+
 func TestTheRestartNeedsANote(t *testing.T) {
 	v := newEnv(t)
 

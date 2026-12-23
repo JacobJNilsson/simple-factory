@@ -1188,9 +1188,15 @@ func (e *Engine) hookIdle(req protocol.Request) (string, error) {
 	return "", e.notes.Idle(req.Caller.Agent)
 }
 
-// hookBusy runs when a prompt reaches the session, so a turn starts. The pane takes no typed note until the turn ends.
+// hookBusy runs when a prompt reaches the session, so a turn starts and no dialog is open.
 func (e *Engine) hookBusy(req protocol.Request) (string, error) {
 	e.notes.Busy(req.Caller.Agent)
+	return "", nil
+}
+
+// hookWorking runs when a tool call of the session's main conversation starts, so the turn runs.
+func (e *Engine) hookWorking(req protocol.Request) (string, error) {
+	e.notes.Working(req.Caller.Agent)
 	return "", nil
 }
 
@@ -1204,6 +1210,12 @@ func (e *Engine) hookTook(req protocol.Request) (string, error) {
 // hookToolDone runs when a tool call of the lead's main conversation finished, so the turn runs and no dialog is open.
 func (e *Engine) hookToolDone(req protocol.Request) (string, error) {
 	e.notes.ToolDone(req.Caller.Agent)
+	return "", nil
+}
+
+// starting runs before sfy up starts the lead, which the sfy process does not see otherwise.
+func (e *Engine) starting(protocol.Request) (string, error) {
+	e.notes.Starting(protocol.Lead)
 	return "", nil
 }
 

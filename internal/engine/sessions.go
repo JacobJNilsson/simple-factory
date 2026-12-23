@@ -74,6 +74,8 @@ type sessions struct {
 	logf       func(format string, args ...any)
 	// forgetNotes drops the delivery state of a session.
 	forgetNotes func(name string)
+	// startingNotes records that a session starts anew.
+	startingNotes func(name string)
 	// dropEnvToken removes the env token of a session that ended, so old tokens do not stay on disk.
 	dropEnvToken func(name string)
 	agents       map[string]*agentState
@@ -274,6 +276,7 @@ func (s *sessions) resetLead(name string) error {
 	}
 	delete(s.gone, name)
 	s.forget(name)
+	s.startingNotes(name)
 	return nil
 }
 
@@ -291,6 +294,7 @@ func (s *sessions) launch(t task.Task, spec session.Spec) error {
 		return err
 	}
 	s.forget(spec.Name)
+	s.startingNotes(spec.Name)
 	return nil
 }
 

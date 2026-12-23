@@ -81,7 +81,9 @@ var Commands = []Command{
 	{"hook busy", nil, agents},
 	{"hook took", nil, agents},
 	{"hook tool-done", nil, agents},
+	{"hook working", nil, agents},
 	{"restarted", nil, []Kind{KindOperator, KindLead}},
+	{"starting", nil, []Kind{KindOperator, KindLead}},
 	{RelayCommand, nil, nil},
 	{RelayTaskCommand, nil, nil},
 }

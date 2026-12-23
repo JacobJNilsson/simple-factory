@@ -77,8 +77,9 @@ const usage = `usage:
                        or hold it until then (operator only). --cancel drops the held commands.
                        sfy refuses /clear, /reset, /new, /exit, /quit and /logout.
   sfy lead type <text...>
-                       type the text into the lead as a user turn when it waits for input, or hold it
-                       until then (operator only). The text may span lines and may not start with /.
+                       type the text into the lead as a user turn at once, or hold it while a dialog
+                       is open or the lead is starting (operator only). The text may span lines
+                       and may not start with /.
   sfy lead interrupt   press Escape once in the lead while it runs a turn (operator only)
   sfy lead status [--ready]
                        print running or not running (operator and lead). --ready prints ready when the lead
