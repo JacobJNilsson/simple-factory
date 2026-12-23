@@ -240,6 +240,7 @@ func TestSecondUpStartsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.out.Reset()
+	r.calls = nil
 	if err := run(r.o); err != nil {
 		t.Fatal(err)
 	}
@@ -304,11 +305,23 @@ func TestUpWithServeStartedAndLeadGoneStartsTheLeadWithoutANote(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(r.l.specs) != 1 || len(r.calls) != 0 {
+	if want := []protocol.Request{{Command: "starting"}}; len(r.l.specs) != 1 || !reflect.DeepEqual(r.calls, want) {
 		t.Errorf("lead starts %v, requests %+v, want one start and no note", r.l.specs, r.calls)
 	}
 	if want := "Started the sfy process and the lead (resumed conversation).\n"; r.out.String() != want {
 		t.Errorf("output %q, want %q", r.out.String(), want)
+	}
+}
+
+func TestUpStartsTheLeadWhenTheSfyProcessDoesNotHearOfIt(t *testing.T) {
+	r := newRig(t)
+	r.callErr = errors.New("unknown command")
+
+	err := run(r.o)
+
+	want := "sfy: warning: the sfy process did not hear that the lead starts: unknown command\n"
+	if err != nil || len(r.l.specs) != 1 || r.err.String() != want {
+		t.Errorf("err %v, lead starts %v, stderr %q", err, r.l.specs, r.err.String())
 	}
 }
 

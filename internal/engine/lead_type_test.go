@@ -1,13 +1,64 @@
 package engine_test
 
-// These tests check sfy lead type: the operator types plain text into the lead as a user turn when it waits,
-// and sfy holds the text while the lead does not wait. Neither the answer nor sfy.log holds the text.
+// These tests check sfy lead type, which types the operator's plain text into the lead at once.
+// sfy holds the text while a dialog is open or a lead that it started has sent no hook. Neither the answer nor sfy.log holds the text.
 
 import (
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestLeadTypeTypesTwoTextsInARowIntoALeadThatWaits(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("lead", "", "hook idle", ""))
+
+	mustOK(t, v.run("", "", "lead type", "Web: one"))
+	mustOK(t, v.run("", "", "lead type", "Web: two"))
+
+	if want := []string{"lead: Web: one", "lead: Web: two"}; !slices.Equal(v.l.sent, want) {
+		t.Fatalf("typed %q, want %q", v.l.sent, want)
+	}
+}
+
+func TestLeadTypeNamesWhyItHoldsTheTextForAStartingLead(t *testing.T) {
+	tests := []struct {
+		name  string
+		start func(t *testing.T) env
+	}{
+		{"sfy up started the lead", func(t *testing.T) env {
+			v := newEnv(t)
+			mustOK(t, v.run("", "", "starting", ""))
+			return v
+		}},
+		{"sfy woke the lead", func(t *testing.T) env {
+			v := goneLead(t, true, true)
+			mustOK(t, v.run("", "", "send", "", "lead", "hello"))
+			v.tick(t)
+			v.l.dead = nil
+			v.startLead()
+			return v.env
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v := tc.start(t)
+			before := len(v.l.sent)
+
+			a := v.run("", "", "lead type", "Web: early")
+
+			mustOK(t, a)
+			const want = "The lead does not wait for input now. sfy types the text when it waits. Reason: the lead is starting."
+			if len(v.l.sent) != before || a.Text != want {
+				t.Fatalf("typed %q, text %q", v.l.sent[before:], a.Text)
+			}
+			mustOK(t, v.run("lead", "", "hook busy", ""))
+			if got := v.l.sent[before:]; !slices.Equal(got, []string{"lead: Web: early"}) {
+				t.Fatalf("typed %q", got)
+			}
+		})
+	}
+}
 
 func TestLeadTypeTypesTheTextIntoALeadThatWaits(t *testing.T) {
 	tests := []struct {
@@ -40,32 +91,13 @@ func TestLeadTypeHoldsTheTextWhileThePermissionPromptIsOpen(t *testing.T) {
 	a := v.run("", "", "lead type", "Web: later")
 
 	mustOK(t, a)
-	if len(v.l.sent) != 0 || a.Text != "The lead does not wait for input now. sfy types the text when it waits." {
+	const want = "The lead does not wait for input now. sfy types the text when it waits. Reason: a permission prompt or a question is open."
+	if len(v.l.sent) != 0 || a.Text != want {
 		t.Fatalf("typed %q, text %q", v.l.sent, a.Text)
 	}
 	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
 	if want := []string{"lead: Web: later"}; !slices.Equal(v.l.sent, want) {
 		t.Fatalf("typed %q, want %q", v.l.sent, want)
-	}
-}
-
-func TestLeadTypeAndLeadCommandKeepTheOrderSentAndTypeOneEntryPerTurnEnd(t *testing.T) {
-	v := newEnv(t)
-	mustOK(t, v.run("lead", "", "hook busy", ""))
-	mustOK(t, v.run("", "", "lead type", "Web: first"))
-	mustOK(t, v.run("", "", "lead command", "", "/model", "opus"))
-	mustOK(t, v.run("", "", "lead type", "Web: third"))
-	if want := []string{"lead: Web: first"}; !slices.Equal(v.l.sent, want) {
-		t.Fatalf("during the turn typed %q, want %q", v.l.sent, want)
-	}
-
-	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
-	if want := []string{"lead: Web: first", "lead: /model opus"}; !slices.Equal(v.l.sent, want) {
-		t.Fatalf("after the first turn end typed %q, want %q", v.l.sent, want)
-	}
-	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
-	if want := []string{"lead: Web: first", "lead: /model opus", "lead: Web: third"}; !slices.Equal(v.l.sent, want) {
-		t.Fatalf("after the second turn end typed %q, want %q", v.l.sent, want)
 	}
 }
 
@@ -81,12 +113,11 @@ func TestLeadTypeTypesIntoARunningTurn(t *testing.T) {
 	}
 	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
 	mustOK(t, v.run("", "", "lead type", "Web: held"))
-	mustOK(t, v.run("lead", "", "hook tool-done", ""))
-	mustOK(t, v.run("", "", "lead type", "Web: behind"))
+	mustOK(t, v.run("lead", "", "hook working", ""))
 	if want := []string{"lead: Web: now"}; !slices.Equal(v.l.sent, want) {
-		t.Fatalf("typed %q, want %q", v.l.sent, want)
+		t.Fatalf("typed %q while the dialog is open, want %q", v.l.sent, want)
 	}
-	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
+	mustOK(t, v.run("lead", "", "hook tool-done", ""))
 	if want := []string{"lead: Web: now", "lead: Web: held"}; !slices.Equal(v.l.sent, want) {
 		t.Fatalf("typed %q, want %q", v.l.sent, want)
 	}
@@ -139,6 +170,7 @@ func TestLeadTypeWithoutALeadFails(t *testing.T) {
 
 func TestLeadCommandCancelDropsAHeldTextAndCountsIt(t *testing.T) {
 	v := newEnv(t)
+	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
 	mustOK(t, v.run("", "", "lead type", "Web: dropped"))
 	mustOK(t, v.run("", "", "lead command", "", "/model", "opus"))
 
@@ -157,8 +189,10 @@ func TestLeadTypeLeavesNoPartOfTheTextInTheLog(t *testing.T) {
 	v.e.SetLog(&log)
 	mustOK(t, v.run("lead", "", "hook idle", ""))
 	mustOK(t, v.run("", "", "lead type", "Web: secret-typed"))
+	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
 	mustOK(t, v.run("", "", "lead type", "Web: secret-held"))
 	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
+	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
 	mustOK(t, v.run("", "", "lead type", "Web: secret-handed"))
 	if err := v.e.HandOverTexts(); err != nil {
 		t.Fatal(err)
@@ -188,6 +222,7 @@ func TestHandOverTextsSendsTheHeldTextsAsMessagesAndDropsTheCommands(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			v := newEnv(t)
 			v.ch.canDeliver = tc.canDeliver
+			mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
 			mustOK(t, v.run("", "", "lead type", "Web: first"))
 			mustOK(t, v.run("", "", "lead command", "", "/model", "opus"))
 			mustOK(t, v.run("", "", "lead type", "Web: second"))
@@ -224,6 +259,7 @@ func TestHandOverTextsSaysOneTextInTheSingularAndSendsNothingWhenNoneWaits(t *te
 	if err != nil || len(v.inbox(t, "lead")) != 0 {
 		t.Fatalf("error %v, inbox %+v", err, v.inbox(t, "lead"))
 	}
+	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
 	mustOK(t, v.run("", "", "lead type", "Web: only"))
 	if err := v.e.HandOverTexts(); err != nil {
 		t.Fatal(err)

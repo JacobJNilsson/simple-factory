@@ -222,7 +222,12 @@ func TestServeHandsAHeldTextToTheLeadWhenItStops(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- Serve(ctx, env, io.Discard, "") }()
 	waitAnswering(t, socket(home))
-	ans, err := server.Call(socket(home), protocol.Request{Command: "lead type", Body: "Web: later"})
+	// A starting lead has sent no hook, so sfy holds the text.
+	ans, err := server.Call(socket(home), protocol.Request{Command: "starting"})
+	if err != nil || !ans.OK {
+		t.Fatalf("answer %+v, %v", ans, err)
+	}
+	ans, err = server.Call(socket(home), protocol.Request{Command: "lead type", Body: "Web: later"})
 	if err != nil || !ans.OK {
 		t.Fatalf("answer %+v, %v", ans, err)
 	}

@@ -217,6 +217,10 @@ func (o options) ensure(inPlace bool) (started []string, leadAlive bool, err err
 		if _, err := lead.RecordPrompt(o.home, o.layers); err != nil {
 			return nil, false, err
 		}
+		// The sfy process holds the operator's text until the lead sends a hook. A failed request must not stop the start.
+		if _, err := o.call(protocol.Request{Command: "starting"}); err != nil {
+			_, _ = fmt.Fprintln(o.warn, "sfy: warning: the sfy process did not hear that the lead starts: "+err.Error())
+		}
 		if inPlace {
 			placed, err := o.startInPlace(started)
 			if err != nil {

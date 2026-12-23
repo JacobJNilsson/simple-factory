@@ -481,7 +481,7 @@ func TestWorkingHookReportsATurnOfTheMainConversation(t *testing.T) {
 		stdin        string
 		wantCommands []string
 	}{
-		{"main conversation", `{"hook_event_name":"PreToolUse","tool_name":"Bash"}`, []string{"hook busy"}},
+		{"main conversation", `{"hook_event_name":"PreToolUse","tool_name":"Bash"}`, []string{"hook working"}},
 		{"subagent", `{"hook_event_name":"PreToolUse","agent_id":"a1"}`, nil},
 		{"broken json", `{"agent_id"`, nil},
 	}
