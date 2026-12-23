@@ -58,7 +58,7 @@ func (v env) pushingFirst(t *testing.T) {
 	t.Helper()
 	v.firstReview(t)
 	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Looks right."))
-	if err := v.st.Create(task.Task{ID: "t2", Title: "Title", Description: "Do it.", Goal: "Done.", State: task.Queued, Source: "lead"}); err != nil {
+	if err := v.st.Create(task.Task{ID: "t2", Title: "Title", Description: "Do it.", Goal: "Done.", State: task.Queued, Source: "lead", Updated: v.clock.now}); err != nil {
 		t.Fatal(err)
 	}
 	v.tick(t)
