@@ -1,7 +1,7 @@
 // Package delivery gives notes and new-message notes to agent sessions.
 // It types the operator's text into a turn that a hook reported, unless a permission prompt or a question menu is open.
-// It types the text that a note hook took, when no other hook reports within the grace.
-// If that send fails, a later tick sends the text even when the session then runs a turn.
+// It types the text that a note hook took, when no other hook reports within signWait or the session reports that it is idle.
+// A later tick can send that text even when the session then runs a turn.
 // It types nothing else into a session that runs a turn as far as sfy knows.
 package delivery
 
@@ -25,6 +25,9 @@ const (
 	cutNote = "\nThe text is cut here. Report blocked and ask the lead for the rest."
 	// maxSend is the most bytes of a long text in one send, because a multiplexer refuses a command of about 16 KiB.
 	maxSend = 12 * 1024
+	// signWait is how long a text that the hook took waits for a hook report.
+	// It is short because a turn that starts reports busy at once, and a longer wait lets an unrelated turn hide the loss.
+	signWait = time.Minute
 
 	// lead is the one receiver that gets messages from other agents as blocks of data.
 	lead = "lead"
@@ -98,11 +101,9 @@ type session struct {
 	lastNote time.Time
 	// hookedAt is when sfy queued unread messages in the note file for the session's hook. It is zero when no hook is due.
 	hookedAt time.Time
-	// taken lists the takes of the hook while the session was not busy. They wait for a hook report of a turn or its end.
+	// taken lists the takes of the hook while the session was not busy, oldest first. They wait for a hook report of a turn or its end.
 	taken []take
-	// takenAt is when the hook took the oldest text in taken.
-	takenAt time.Time
-	// due lists the takes that got no report within Grace. Only a send that succeeds removes one.
+	// due lists the takes that started no turn, as far as sfy can tell. Only a send that succeeds removes one.
 	due []take
 	// inboxRead is true when sfy inbox read messages while hookedAt was set, until the tick logs that the unread list emptied.
 	inboxRead bool
@@ -128,6 +129,24 @@ type typed struct {
 type take struct {
 	text string
 	ids  []string
+	at   time.Time
+}
+
+// expireTakes moves each take that waited signWait or longer to due, and reports whether one did.
+func (s *session) expireTakes(now time.Time) bool {
+	n := 0
+	for n < len(s.taken) && now.Sub(s.taken[n].at) >= signWait {
+		n++
+	}
+	s.due, s.taken = append(s.due, s.taken[:n]...), s.taken[n:]
+	return n > 0
+}
+
+// turnReported clears the takes that still wait for a sign, because a report of a turn is their sign.
+// An older take becomes due, also when no tick ran since its wait ended.
+func (s *session) turnReported(now time.Time) {
+	s.expireTakes(now)
+	s.taken = nil
 }
 
 // restartGrace gives the hook a fresh grace period when the session starts to wait with queued messages.
@@ -349,7 +368,8 @@ func (d *Delivery) typeHeldCommand(name string, s *session) (bool, error) {
 func (d *Delivery) TurnEnded(name, reminder string) error {
 	s := d.hookSession(name)
 	// The pane waits even when the task does not run. A later message must find that out.
-	s.waiting, s.hookSince, s.busy, s.dialog, s.taken = true, true, false, false, nil
+	s.waiting, s.hookSince, s.busy, s.dialog = true, true, false, false
+	s.turnReported(d.d.Now())
 	if !d.d.Runs(name) {
 		return nil
 	}
@@ -367,7 +387,9 @@ func (d *Delivery) TurnEnded(name, reminder string) error {
 // Idle records that a session waits for input and no turn just ended. A held command goes to the session as TurnEnded gives it.
 func (d *Delivery) Idle(name string) error {
 	s := d.hookSession(name)
-	s.waiting, s.hookSince, s.busy, s.dialog, s.taken = true, true, false, false, nil
+	s.waiting, s.hookSince, s.busy, s.dialog = true, true, false, false
+	// The session waits for input, so no taken text started a turn.
+	s.due, s.taken = append(s.due, s.taken...), nil
 	if !d.d.Runs(name) {
 		return nil
 	}
@@ -394,7 +416,8 @@ func (d *Delivery) noteUnreadAfterWait(name string, s *session, why string) erro
 // Busy records that a turn of a session started. The pane takes no typed note until the turn ends.
 func (d *Delivery) Busy(name string) {
 	s := d.hookSession(name)
-	s.waiting, s.hookSince, s.busy, s.taken = false, false, true, nil
+	s.waiting, s.hookSince, s.busy = false, false, true
+	s.turnReported(d.d.Now())
 }
 
 // ToolDone records that a tool call finished, so the turn runs and no dialog is open.
@@ -405,25 +428,22 @@ func (d *Delivery) ToolDone(name string) {
 
 // Took records the text that the session's hook took from its note file, and marks the session busy.
 // The text may start no turn, so this report is no sign that one runs.
-// For a session that was not busy, Tick types the text when no other hook reports within Grace.
+// For a session that was not busy, Tick types the text when no other hook reports within signWait.
 func (d *Delivery) Took(name, text string, ids ...string) {
 	s := d.hookSession(name)
 	// A session with text already taken is busy only because of the earlier take.
 	if !s.busy || len(s.taken) > 0 {
-		if len(s.taken) == 0 {
-			s.takenAt = d.d.Now()
-		}
-		s.taken = append(s.taken, take{text: text, ids: ids})
+		s.taken = append(s.taken, take{text: text, ids: ids, at: d.d.Now()})
 	}
 	s.waiting, s.hookSince, s.busy = false, false, true
 }
 
-// typeDue types the takes that got no report within Grace, each in its own send.
+// typeDue types the due takes, each in its own send.
 // A take stays due until its send succeeds, so the next tick tries again.
 func (d *Delivery) typeDue(name string, s *session) error {
-	if len(s.taken) > 0 && d.d.Now().Sub(s.takenAt) >= d.d.Grace {
+	if s.expireTakes(d.d.Now()) {
 		// No turn started, so a later take of this session waits for a report too.
-		s.due, s.taken, s.busy = append(s.due, s.taken...), nil, false
+		s.busy = false
 	}
 	if len(s.due) == 0 {
 		return nil
@@ -473,10 +493,11 @@ func (d *Delivery) Interrupted(name string) {
 // Prompted records that a session waits at a permission prompt or a question menu. The session stays busy.
 func (d *Delivery) Prompted(name string) {
 	s := d.hookSession(name)
-	s.hookSince, s.dialog, s.taken = true, true, nil
+	s.hookSince, s.dialog = true, true
+	s.turnReported(d.d.Now())
 }
 
-// Tick gives the sessions in names their late notes: the typed fallback after the grace, held notes and resends.
+// Tick gives the sessions in names their late notes: the typed fallbacks, held notes and resends.
 func (d *Delivery) Tick(names []string) error {
 	var errs []error
 	for _, name := range names {
