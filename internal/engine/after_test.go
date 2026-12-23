@@ -116,9 +116,10 @@ func TestTaskEditAcceptsAnOlderAfterIdInSeveralForms(t *testing.T) {
 	}
 }
 
-func TestTickTellsLeadOnceThatADependencyIsCancelled(t *testing.T) {
+func TestTickTellsLeadOnceInOneMessageThatDependenciesAreCancelled(t *testing.T) {
 	v := newEnv(t)
 	v.queue(t, 1)
+	mustOK(t, v.run("lead", "", "task new", withAfter("t1")))
 	mustOK(t, v.run("lead", "", "task new", withAfter("t1")))
 	mustOK(t, v.run("lead", "", "task cancel", "", "t1"))
 
@@ -127,12 +128,14 @@ func TestTickTellsLeadOnceThatADependencyIsCancelled(t *testing.T) {
 
 	var notes []string
 	for _, m := range v.inbox(t, "lead") {
-		if strings.Contains(m.Body, "Task t2 waits for t1, which is cancelled") {
+		if strings.Contains(m.Body, "which is cancelled") {
 			notes = append(notes, m.Body)
 		}
 	}
-	if len(notes) != 1 {
-		t.Fatalf("got %d notes: %v", len(notes), notes)
+	want := []string{"Task t2 waits for t1, which is cancelled. Edit or cancel task t2.\n" +
+		"Task t3 waits for t1, which is cancelled. Edit or cancel task t3."}
+	if !slices.Equal(notes, want) {
+		t.Fatalf("the lead got %q, want %q", notes, want)
 	}
 	if tk := v.state(t, "t2"); tk.State != task.Queued {
 		t.Fatalf("t2 is %s, want queued", tk.State)
