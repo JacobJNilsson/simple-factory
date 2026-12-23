@@ -398,8 +398,13 @@ func (a adapter) allow(spec session.Spec) []string {
 		for _, c := range sfyRules(spec.Kind) {
 			rules = append(rules, "Bash("+c+")")
 		}
-		// The rule names one file, so a session reads its own task and no other. Bash can read it already, so no sandbox list changes.
+		// The rules name the task file and the task's shared folder, so a session reads no other task's files.
+		// Shell commands can read them without a sandbox rule.
 		rules = append(rules, "Read("+rulePath(spec.TaskFile)+")")
+		// An empty SharedDir would give the rule Read(/**).
+		if spec.SharedDir != "" {
+			rules = append(rules, "Read("+rulePath(spec.SharedDir)+"/**)")
+		}
 	}
 	return rules
 }

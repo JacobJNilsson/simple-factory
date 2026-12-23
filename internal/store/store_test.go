@@ -510,6 +510,43 @@ func TestTaskFileNamesTheSavedTaskMarkdown(t *testing.T) {
 	}
 }
 
+func TestSharedFilesListsTheFilesOfTheSharedFolderByName(t *testing.T) {
+	dir := t.TempDir()
+	shared := filepath.Join(dir, "tasks", "t2", "shared")
+	err := os.MkdirAll(filepath.Join(shared, "sub"), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"b.md": "bb", "a.md": "a", ".tmp-x": "half"} {
+		err := os.WriteFile(filepath.Join(shared, name), []byte(body), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name, id string
+		want     []store.SharedFile
+	}{
+		{name: "missing folder", id: "t1", want: nil},
+		{name: "files, a temporary file and a subfolder", id: "t2", want: []store.SharedFile{
+			{Name: "a.md", Path: filepath.Join(shared, "a.md"), Size: 1},
+			{Name: "b.md", Path: filepath.Join(shared, "b.md"), Size: 2},
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := store.Files(dir).SharedFiles(tc.id)
+			if err != nil {
+				t.Fatalf("SharedFiles: %s", err)
+			}
+
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("files = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestTaskFileRejectsABadID(t *testing.T) {
 	_, err := store.Files(t.TempDir()).TaskFile("../x")
 

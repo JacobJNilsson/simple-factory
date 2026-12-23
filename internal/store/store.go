@@ -38,6 +38,13 @@ type Verdict struct {
 	Body     string
 }
 
+// SharedFile is a file that the lead shared with a task.
+type SharedFile struct {
+	Name, Path string
+	// Size is the number of bytes in the file.
+	Size int64
+}
+
 // Store holds tasks, verdicts and messages. The sfy process is its only writer.
 type Store interface {
 	NextID() (string, error)
@@ -49,6 +56,11 @@ type Store interface {
 	// TaskFile returns the path of the task's task.md. It does not check that the file exists.
 	// CONTRACT: the provider lets the task's session read this file, so another store must still give a file.
 	TaskFile(id string) (string, error)
+	// SharedDir returns the path of the folder for the files that the lead shared with the task, without a check that it exists.
+	// CONTRACT: the provider lets the task's session read this folder, so another store must still give a folder.
+	SharedDir(id string) (string, error)
+	// SharedFiles returns the files in the task's shared folder ordered by name. It returns nil when the folder does not exist.
+	SharedFiles(id string) ([]SharedFile, error)
 	AddVerdict(id string, round int, pass bool, body string) error
 	// AddFeedback records feedback that a task got in the given round. Verdicts returns it with the verdicts.
 	AddFeedback(id string, round int, body string) error
@@ -210,6 +222,48 @@ func (f files) TaskFile(id string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(d, "task.md"), nil
+}
+
+// SharedDir returns the path of the shared folder for a task id.
+func (f files) SharedDir(id string) (string, error) {
+	d, err := f.taskDir(id)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(d, "shared"), nil
+}
+
+// SharedFiles lists the regular files in the shared folder. It skips the temporary files of writeFile.
+func (f files) SharedFiles(id string) ([]SharedFile, error) {
+	dir, err := f.SharedDir(id)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := readDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []SharedFile
+	for _, e := range entries {
+		if !e.Type().IsRegular() || strings.HasPrefix(e.Name(), ".tmp-") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, SharedFile{Name: e.Name(), Path: filepath.Join(dir, e.Name()), Size: info.Size()})
+	}
+	return out, nil
+}
+
+// readDir returns the entries of a folder ordered by name. It returns none when the folder does not exist.
+func readDir(dir string) ([]fs.DirEntry, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return entries, err
 }
 
 // existingTaskDir returns the folder of a task that exists. A folder without state.json is no task.
@@ -469,10 +523,8 @@ func (f files) Results(id string) ([]Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(filepath.Join(d, "results"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	} else if err != nil {
+	entries, err := readDir(filepath.Join(d, "results"))
+	if err != nil {
 		return nil, err
 	}
 	var out []Result
@@ -618,10 +670,8 @@ func (f files) Verdicts(id string) ([]Verdict, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(filepath.Join(d, "verdicts"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	} else if err != nil {
+	entries, err := readDir(filepath.Join(d, "verdicts"))
+	if err != nil {
 		return nil, err
 	}
 	var out []Verdict

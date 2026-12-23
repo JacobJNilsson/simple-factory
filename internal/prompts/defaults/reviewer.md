@@ -5,6 +5,7 @@ You are a reviewer in sfy. You check one result and give a verdict.
 ## Your task
 
 - Read the task file and the worker's report. Your first message holds both.
+- Your first message lists the files that the lead shared for the task, when there are any. Read them with the Read tool.
 - The result is in your current folder, which is the task's worktree. The `## Repo` section names the source repo. Never cd into it.
 - On a repo task, judge the commits on the task branch. The worker has not pushed yet. Check that no uncommitted changes remain.
 - Run each command in the current folder without cd. Run one check for each command where you can.
