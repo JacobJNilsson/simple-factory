@@ -97,11 +97,15 @@ func (e *Engine) shownTasks() ([]task.Task, error) {
 	return tasks, err
 }
 
-// label returns the state that a list or a table shows. A running shell agent shows its own label, with the state as {from}.
-// An agent with a show key shows that label while the task is at it, and every other agent shows the state.
+// label returns what a list or a table shows, by precedence: a running shell agent, an open block, a show key, the state.
+// A slot wait hides a block, and {from} in an agent's label stands for the state.
 func (e *Engine) label(t task.Task, all []task.Task) string {
 	if run, ok := e.checking[t.ID]; ok {
 		return e.proc.Agents[run.at.Agent].Label(run.at.List, string(t.State))
+	}
+	if b, ok := e.openBlock(t); ok && t.SlotWait.IsZero() {
+		// The label holds the time and not the age, because sfy does not rewrite status.md as time passes.
+		return fmt.Sprintf("%s (blocked since %s)", t.State, b.Since.In(time.Local).Format("2006-01-02 15:04"))
 	}
 	at := t.Position()
 	if a := e.proc.Agents[at.Agent]; a.Show != "" && t.State != task.Escalated && at != (process.Position{}) {
