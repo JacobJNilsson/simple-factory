@@ -233,15 +233,16 @@ func minutes(d time.Duration) string {
 	}
 }
 
-// noteCancelledDeps tells the lead once for each queued task that waits for a cancelled task.
+// noteCancelledDeps tells the lead once of each queued task that waits for a cancelled task, with one message for all new pairs.
 // The waiting task stays queued, and the lead edits or cancels it.
 func (e *Engine) noteCancelledDeps(tasks []task.Task) error {
 	state := map[string]task.State{}
 	for _, t := range tasks {
 		state[t.ID] = t.State
 	}
-	current := map[string]bool{}
-	var errs []error
+	// told keeps the sent pairs that still hold, so a pair that ends and comes back gets a new line.
+	told := map[string]bool{}
+	var keys, notes []string
 	for _, t := range tasks {
 		if t.State != task.Queued {
 			continue
@@ -251,24 +252,25 @@ func (e *Engine) noteCancelledDeps(tasks []task.Task) error {
 				continue
 			}
 			key := t.ID + ">" + dep
-			current[key] = true
 			if e.depNoted[key] {
+				told[key] = true
 				continue
 			}
-			note := fmt.Sprintf("Task %s waits for %s, which is cancelled. Edit or cancel task %s.", t.ID, dep, t.ID)
-			if err := e.message("lead", "sfy", note); err != nil {
-				errs = append(errs, err)
-				continue
-			}
-			e.depNoted[key] = true
+			keys = append(keys, key)
+			notes = append(notes, fmt.Sprintf("Task %s waits for %s, which is cancelled. Edit or cancel task %s.", t.ID, dep, t.ID))
 		}
 	}
-	for key := range e.depNoted {
-		if !current[key] {
-			delete(e.depNoted, key)
-		}
+	e.depNoted = told
+	if len(notes) == 0 {
+		return nil
 	}
-	return errors.Join(errs...)
+	if err := e.message("lead", "sfy", strings.Join(notes, "\n")); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		e.depNoted[key] = true
+	}
+	return nil
 }
 
 // maxStartFailures is how many starts in a row may fail before the task moves to escalated.
