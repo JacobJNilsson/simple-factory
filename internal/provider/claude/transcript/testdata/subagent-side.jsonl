@@ -1,0 +1,34 @@
+{"type":"user","uuid":"66064115-ff31-45f3-9a01-6ad466e77826","isSidechain":true,"timestamp":"2026-12-24T13:43:58.553Z","version":"2.1.358","message":{"role":"user","content":"Run exactly this shell command once: printf 'Scratch.\\n[sfy-id 0000000000000000001-000009]\\n'. Do not quote or repeat its output. When it has finished, answer with only the word: ok"}}
+{"type":"attachment","uuid":"438c523a-5437-44e8-81c9-0e1ab1cbd302","isSidechain":true,"timestamp":"2026-12-24T13:43:58.611Z","version":"2.1.358","attachment":{"type":"environment"}}
+{"type":"attachment","uuid":"b06d5973-cb68-4497-a0d4-ac01205b36a9","isSidechain":true,"timestamp":"2026-12-24T13:43:58.611Z","version":"2.1.358","attachment":{"type":"model"}}
+{"type":"attachment","uuid":"c31b0a1e-28d8-419e-bcf9-611f50fac087","isSidechain":true,"timestamp":"2026-12-24T13:43:58.622Z","version":"2.1.358","attachment":{"type":"skill_listing"}}
+{"type":"data-flow-records"}
+{"type":"attachment","uuid":"64588883-3e37-46b1-b13a-dbf3989316ea","isSidechain":true,"timestamp":"2026-12-24T13:43:58.648Z","version":"2.1.358","attachment":{"type":"session_context"}}
+{"type":"attachment","uuid":"b575910d-af04-4c8b-ae86-678fd0e9a946","isSidechain":true,"timestamp":"2026-12-24T13:43:58.651Z","version":"2.1.358","attachment":{"type":"date"}}
+{"type":"attachment","uuid":"20532aed-00e7-4e2f-b025-b9619da33210","isSidechain":true,"timestamp":"2026-12-24T13:43:58.681Z","version":"2.1.358","attachment":{"type":"credential_org"}}
+{"type":"attachment","uuid":"bef4f4fc-1fce-4856-97c9-0b7a1b8d07fb","isSidechain":true,"timestamp":"2026-12-24T13:43:58.683Z","version":"2.1.358","attachment":{"type":"remote_session_change"}}
+{"type":"attachment","uuid":"fa896a2c-53ba-4d45-b13f-45f4364afbce","isSidechain":true,"timestamp":"2026-12-24T13:43:58.685Z","version":"2.1.358","attachment":{"type":"repl_mcp_servers"}}
+{"type":"attachment","uuid":"39369010-1a8e-4007-8f11-dc328dc6e1e3","isSidechain":true,"timestamp":"2026-12-24T13:43:58.687Z","version":"2.1.358","attachment":{"type":"prompt_snapshot"}}
+{"type":"api-request-shape","timestamp":"2026-12-24T13:43:58.916Z","version":"2.1.358"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request","timestamp":"2026-12-24T13:43:58.916Z","version":"2.1.358"}
+{"type":"attachment","uuid":"b7287f15-a802-4dd5-bb2e-99e79fb26b52","isSidechain":true,"timestamp":"2026-12-24T13:44:00.405Z","version":"2.1.358","attachment":{"type":"prompt_snapshot"}}
+{"type":"assistant","uuid":"0a56566a-89fb-441d-bbd5-23d1218c6a39","isSidechain":true,"timestamp":"2026-12-24T13:44:00.404Z","version":"2.1.358","message":{"role":"assistant","content":[{"type":"thinking"}]}}
+{"type":"assistant","uuid":"fdab150c-ad17-4ad5-ae07-d613868b8628","isSidechain":true,"timestamp":"2026-12-24T13:44:00.732Z","version":"2.1.358","message":{"role":"assistant","content":[{"type":"tool_use","name":"REPL","input":{"code":"await $`printf 'Scratch.\\n[sfy-id 0000000000000000001-000009]\\n'`.nothrow().quiet();\n\"done\"","description":"Run the requested printf command once"}}]}}
+{"type":"data-flow-records"}
+{"type":"user","uuid":"00218517-1a25-4cc4-80ed-4282803a8cbe","isSidechain":true,"timestamp":"2026-12-24T13:44:00.998Z","version":"2.1.358","message":{"role":"user","content":[{"type":"tool_result","content":"(dispatched #9)","tool_use_id":"tool"}]},"toolUseResult":"full output"}
+{"type":"attachment","uuid":"615930ed-0c10-4867-80fa-863e063cf824","isSidechain":true,"timestamp":"2026-12-24T13:44:01.105Z","version":"2.1.358","attachment":{"type":"poll_events","envelopes":["<event nonce=\"W-WXbgwR\" kind=\"repl-eval\" at=\"2026-12-24T13:44:01.104Z\" eval=\"9\" ms=\"127\" status=\"settled\">\n<result>done</result>\n</event>"],"kinds":["repl-eval"]}}
+{"type":"attachment","uuid":"5467dfa2-86c7-4fe6-bc39-15e669118937","isSidechain":true,"timestamp":"2026-12-24T13:44:01.110Z","version":"2.1.358","attachment":{"type":"repl_mcp_needs_auth"}}
+{"type":"attachment","uuid":"30bbcdb6-b219-4167-931b-36809788c933","isSidechain":true,"timestamp":"2026-12-24T13:44:01.111Z","version":"2.1.358","attachment":{"type":"agent_listing_delta"}}
+{"type":"attachment","uuid":"bfedd5e1-a9c5-43e5-b3a8-7c64fd4c1bef","isSidechain":true,"timestamp":"2026-12-24T13:44:01.112Z","version":"2.1.358","attachment":{"type":"mcp_instructions_delta"}}
+{"type":"attachment","uuid":"a57b547e-2b9f-486c-9ec5-6d19724d40ed","isSidechain":true,"timestamp":"2026-12-24T13:44:01.112Z","version":"2.1.358","attachment":{"type":"auto_mode"}}
+{"type":"attachment","uuid":"0a29b85b-406d-42d0-a77b-643507b64603","isSidechain":true,"timestamp":"2026-12-24T13:44:01.114Z","version":"2.1.358","attachment":{"type":"environment"}}
+{"type":"assistant","uuid":"486274b2-5e06-4864-8ab4-baea82205b99","isSidechain":true,"timestamp":"2026-12-24T13:44:01.115Z","version":"2.1.358","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"printf 'Scratch.\\n[sfy-id 0000000000000000001-000009]\\n'"}}]}}
+{"type":"user","uuid":"34b9cc5c-4199-46dc-89cf-3a551ed36990","isSidechain":true,"timestamp":"2026-12-24T13:44:01.115Z","version":"2.1.358","message":{"role":"user","content":[{"type":"tool_result","content":"","tool_use_id":"tool"}]},"toolUseResult":"full output"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request","timestamp":"2026-12-24T13:44:01.224Z","version":"2.1.358"}
+{"type":"assistant","uuid":"235df879-ce24-45f1-8b65-26a77c6f499f","isSidechain":true,"timestamp":"2026-12-24T13:44:02.165Z","version":"2.1.358","message":{"role":"assistant","content":[{"type":"thinking"}]}}
+{"type":"assistant","uuid":"3c2cf1bd-48a7-4a77-80fe-d076b78077a7","isSidechain":true,"timestamp":"2026-12-24T13:44:02.198Z","version":"2.1.358","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]}}

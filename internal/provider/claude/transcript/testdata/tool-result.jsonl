@@ -1,0 +1,29 @@
+{"type":"user","uuid":"57ffae7b-997b-4014-a71a-c17fd9f00dc7","isSidechain":false,"origin":{"kind":"human"},"timestamp":"2026-12-24T13:42:38.866Z","version":"2.1.358","message":{"role":"user","content":"Run exactly this shell command once and then reply ok: printf 'Scratch.\\n[sfy-id 0000000000000000001-000006]\\n'"}}
+{"type":"attachment","uuid":"6194814e-2dc8-4a2c-a32e-26a3c9aec6f6","isSidechain":false,"timestamp":"2026-12-24T13:42:38.866Z","version":"2.1.358","attachment":{"type":"environment"}}
+{"type":"api-request","timestamp":"2026-12-24T13:42:39.171Z","version":"2.1.358"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request","timestamp":"2026-12-24T13:42:40.549Z","version":"2.1.358"}
+{"type":"assistant","uuid":"0264b570-18d4-47d4-b54b-851821683edc","isSidechain":false,"timestamp":"2026-12-24T13:42:40.173Z","version":"2.1.358","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"printf 'Scratch.\\n[sfy-id 0000000000000000001-000006]\\n'","description":"Print scratch line with sfy-id"}}]}}
+{"type":"user","uuid":"3221181e-b19e-4f8a-8024-91342c23f413","isSidechain":false,"timestamp":"2026-12-24T13:42:40.187Z","version":"2.1.358","message":{"role":"user","content":[{"type":"tool_result","content":"<tool_use_error>Error: No such tool available: Bash. Bash is only available inside REPL. Use REPL with code: await Bash({...}).</tool_use_error>","tool_use_id":"tool"}]},"toolUseResult":"full output"}
+{"type":"attachment","uuid":"9a849bef-9f3c-4a83-865a-99958a68d9e5","isSidechain":false,"timestamp":"2026-12-24T13:42:40.437Z","version":"2.1.358","attachment":{"type":"environment"}}
+{"type":"call-started","timestamp":"2026-12-24T13:42:42.397Z","input":{"code":"const r = await $(\"printf 'Scratch.\\\\n[sfy-id 0000000000000000001-000006]\\\\n'\").nothrow();\nr.output","description":"Run the printf command once"}}
+{"type":"tools-used"}
+{"type":"tools-used"}
+{"type":"assistant","uuid":"6f8bc09f-31e9-4cbb-9979-c595c263dbe1","isSidechain":false,"timestamp":"2026-12-24T13:42:41.936Z","version":"2.1.358","message":{"role":"assistant","content":[{"type":"thinking"}]}}
+{"type":"assistant","uuid":"f589cea4-6d4d-4cdb-9ea9-a25955874a1e","isSidechain":false,"timestamp":"2026-12-24T13:42:42.250Z","version":"2.1.358","message":{"role":"assistant","content":[{"type":"tool_use","name":"REPL","input":{"code":"const r = await $(\"printf 'Scratch.\\\\n[sfy-id 0000000000000000001-000006]\\\\n'\").nothrow();\nr.output","description":"Run the printf command once"}}]}}
+{"type":"user","uuid":"9f9ba7a4-7a10-4376-a56f-2a3c9891be80","isSidechain":false,"timestamp":"2026-12-24T13:42:42.634Z","version":"2.1.358","message":{"role":"user","content":[{"type":"tool_result","content":"(dispatched #1)","tool_use_id":"tool"}]},"toolUseResult":"full output"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-24T13:42:43.039Z","content":"<event kind=\"repl-eval\" at=\"2026-12-24T13:42:43.029Z\" eval=\"1\" ms=\"607\" status=\"settled\"></event>"}
+{"type":"queue-operation","operation":"remove","reason":"absorbed_mid_turn","timestamp":"2026-12-24T13:42:43.082Z","content":"<event kind=\"repl-eval\" at=\"2026-12-24T13:42:43.029Z\" eval=\"1\" ms=\"607\" status=\"settled\"></event>"}
+{"type":"attachment","uuid":"233dbc9e-0b28-4492-99ca-0bde786c03d1","isSidechain":false,"timestamp":"2026-12-24T13:42:43.037Z","version":"2.1.358","attachment":{"type":"poll_events","envelopes":["<event nonce=\"Wr86D_sl\" kind=\"repl-eval\" at=\"2026-12-24T13:42:43.029Z\" eval=\"1\" ms=\"607\" status=\"settled\">\n<result>Scratch.\n[sfy-id 0000000000000000001-000006]</result>\n</event>"],"kinds":["repl-eval"]}}
+{"type":"attachment","uuid":"3aa9eed4-90e4-4aa6-90c8-cf47fdd988ff","isSidechain":false,"timestamp":"2026-12-24T13:42:43.077Z","version":"2.1.358","attachment":{"type":"environment"}}
+{"type":"assistant","uuid":"762ebcf7-370c-4081-829d-249032a8ead7","isSidechain":false,"timestamp":"2026-12-24T13:42:43.083Z","version":"2.1.358","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"printf 'Scratch.\\n[sfy-id 0000000000000000001-000006]\\n'"}}]}}
+{"type":"user","uuid":"956e7637-5fd2-433b-86c8-ecc91491d1e2","isSidechain":false,"timestamp":"2026-12-24T13:42:43.083Z","version":"2.1.358","message":{"role":"user","content":[{"type":"tool_result","content":"","tool_use_id":"tool"}]},"toolUseResult":"full output"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request","timestamp":"2026-12-24T13:42:43.203Z","version":"2.1.358"}
+{"type":"assistant","uuid":"0c0911d3-b6e0-43d0-9bd9-a5b0c4b8dc1e","isSidechain":false,"timestamp":"2026-12-24T13:42:43.832Z","version":"2.1.358","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]}}
+{"type":"system","subtype":"stop_hook_summary","uuid":"d0a51a2b-fe14-4822-a71a-9bc1e1985673","isSidechain":false,"timestamp":"2026-12-24T13:42:43.947Z","version":"2.1.358","hookErrors":[]}
+{"type":"system","subtype":"turn_duration","uuid":"fa121fa3-d6f4-47d3-beb4-0c326cabe169","isSidechain":false,"isMeta":false,"timestamp":"2026-12-24T13:42:43.952Z","version":"2.1.358"}
