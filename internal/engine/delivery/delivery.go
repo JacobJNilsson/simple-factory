@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/JacobJNilsson/simple-factory/internal/arrival"
 	"github.com/JacobJNilsson/simple-factory/internal/drop"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 )
@@ -58,6 +59,10 @@ type Channel interface {
 	Stuck(name string) bool
 	// Pending reports whether delivered text still waits for the session's hook to take it.
 	Pending(name string) bool
+	// CanTell reports whether the provider can tell if texts reach the session. When it cannot, why says the reason.
+	CanTell(name string) (ok bool, why string)
+	// Signs returns, for each id in order, whether the text with that id reached the model.
+	Signs(name string, ids []string) []arrival.Sign
 	// Drain takes the stuck text that is no stored message and returns it.
 	Drain(name string) (string, error)
 }

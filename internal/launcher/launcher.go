@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
+	"github.com/JacobJNilsson/simple-factory/internal/arrival"
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
@@ -362,6 +363,14 @@ func (l launcher) Stuck(name string) bool { return l.Adapters[l.Fallback].Stuck(
 
 // Pending asks the provider whether delivered text still waits for the session.
 func (l launcher) Pending(name string) bool { return l.Adapters[l.Fallback].Pending(name) }
+
+// CanTell asks the provider whether it can tell if texts reach the session.
+func (l launcher) CanTell(name string) (bool, string) { return l.Adapters[l.Fallback].CanTell(name) }
+
+// Signs asks the provider whether the texts with the ids reached the session.
+func (l launcher) Signs(name string, ids []string) []arrival.Sign {
+	return l.Adapters[l.Fallback].Signs(name, ids)
+}
 
 // Drain takes the stuck text of the session from the provider.
 func (l launcher) Drain(name string) (string, error) { return l.Adapters[l.Fallback].Drain(name) }

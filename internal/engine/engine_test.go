@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/arrival"
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
@@ -64,6 +65,13 @@ type fakeChannel struct {
 
 func (f *fakeChannel) Stuck(string) bool   { return f.stuck }
 func (f *fakeChannel) Pending(string) bool { return false }
+
+func (f *fakeChannel) CanTell(string) (bool, string) { return false, "" }
+
+func (f *fakeChannel) Signs(_ string, ids []string) []arrival.Sign {
+	return make([]arrival.Sign, len(ids))
+}
+
 func (f *fakeChannel) Drain(string) (string, error) {
 	if f.drainErr != nil {
 		return "", f.drainErr

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JacobJNilsson/simple-factory/internal/arrival"
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/envrun/envruntest"
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
@@ -143,6 +144,12 @@ func (p *fakeProvider) Trust(dir string) error {
 func (p *fakeProvider) Stuck(string) bool            { return false }
 func (p *fakeProvider) Pending(string) bool          { return false }
 func (p *fakeProvider) Drain(string) (string, error) { return "", nil }
+
+func (p *fakeProvider) CanTell(string) (bool, string) { return false, "" }
+
+func (p *fakeProvider) Signs(_ string, ids []string) []arrival.Sign {
+	return make([]arrival.Sign, len(ids))
+}
 
 func (p *fakeProvider) Deliver(name, text, _ string) (bool, error) {
 	if p.deliverErr != nil {

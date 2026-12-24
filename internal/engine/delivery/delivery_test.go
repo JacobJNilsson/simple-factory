@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/arrival"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 )
@@ -78,6 +79,12 @@ func (f *fakeChannel) Deliver(name, text, messageID string) (bool, error) {
 func (f *fakeChannel) Stuck(string) bool { return f.stuck }
 
 func (f *fakeChannel) Pending(name string) bool { return len(f.pending[name]) > 0 }
+
+func (f *fakeChannel) CanTell(string) (bool, string) { return false, "" }
+
+func (f *fakeChannel) Signs(_ string, ids []string) []arrival.Sign {
+	return make([]arrival.Sign, len(ids))
+}
 
 func (f *fakeChannel) Drain(string) (string, error) {
 	if f.drainErr != nil {
