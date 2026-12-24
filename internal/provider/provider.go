@@ -1,7 +1,10 @@
 // Package provider defines the adapter that starts agent sessions for one agent CLI.
 package provider
 
-import "github.com/JacobJNilsson/simple-factory/internal/session"
+import (
+	"github.com/JacobJNilsson/simple-factory/internal/arrival"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
+)
 
 // Session is one agent session with what the core prepared for it, before the provider builds its command.
 type Session struct {
@@ -39,6 +42,12 @@ type Provider interface {
 	Stuck(name string) bool
 	// Pending reports whether delivered text still waits for the session's hook to take it.
 	Pending(name string) bool
+	// CanTell reports whether the provider can tell if texts reach the model of the running session of name.
+	// When it cannot, why says the reason for the log.
+	CanTell(name string) (ok bool, why string)
+	// Signs returns, for each id in order, what the provider knows about whether the text with that id reached the model.
+	// A provider that cannot tell returns CannotTell for each id.
+	Signs(name string, ids []string) []arrival.Sign
 	// Drain takes the stuck text that is no stored message and returns it.
 	Drain(name string) (string, error)
 	// Preflight checks that a session of the given kind can start, for example that the agent CLI and its sandbox exist.

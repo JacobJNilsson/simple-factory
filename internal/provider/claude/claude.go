@@ -29,12 +29,14 @@ type adapter struct {
 	goos   string
 	uid    int
 	sys    system
+	// readers is a pointer, so each copy of the adapter shares the read offsets.
+	readers *readers
 }
 
 // New returns the adapter for Claude Code. The hooks in each session run sfyBin, and their skills come from layers.
 // CONTRACT: the sfy process picks an adapter by the provider setting, so New returns the interface.
 func New(cfg config.Config, home, sfyBin string, layers []string) provider.Provider {
-	return adapter{cfg: cfg, home: home, sfyBin: sfyBin, layers: layers, goos: runtime.GOOS, uid: os.Getuid(), sys: realSystem()}
+	return adapter{cfg: cfg, home: home, sfyBin: sfyBin, layers: layers, goos: runtime.GOOS, uid: os.Getuid(), sys: realSystem(), readers: &readers{bySession: map[string]followed{}}}
 }
 
 type hook struct {

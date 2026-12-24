@@ -47,18 +47,20 @@ func (a adapter) Resumes(spec session.Spec) bool {
 		return false
 	}
 	id, ok := a.recordedConversation(spec.Name)
-	return ok && hasTranscript(id)
+	// claude --resume needs the transcript.
+	return ok && len(transcriptFiles(id)) > 0
 }
 
-// hasTranscript reports whether Claude Code saved a transcript of conversation id, which claude --resume needs.
-// Claude Code shortens a project folder name past 200 characters with a hash, so the check takes any project folder.
-func hasTranscript(id string) bool {
+// transcriptFiles returns the transcripts that Claude Code saved of conversation id.
+// Claude Code shortens a project folder name past 200 characters with a hash, so the search takes any project folder.
+func transcriptFiles(id string) []string {
 	dir, err := configDir(os.Getenv)
 	if err != nil {
-		return false
+		return nil
 	}
-	matches, err := filepath.Glob(filepath.Join(dir, "projects", "*", id+".jsonl"))
-	return err == nil && len(matches) > 0
+	// The pattern is malformed only for a config folder with a stray bracket, and then there are no matches.
+	matches, _ := filepath.Glob(filepath.Join(dir, "projects", "*", id+".jsonl"))
+	return matches
 }
 
 // conversation returns the flags that continue the recorded conversation, or start and record a new one.
