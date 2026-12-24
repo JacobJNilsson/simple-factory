@@ -428,25 +428,35 @@ func (e *Engine) dispatch(req protocol.Request) (protocol.Answer, *outgoing) {
 		}
 		return protocol.Answer{OK: true, Text: text}, nil
 	}
-	if req.Caller.Factory != "" {
-		return protocol.Answer{Error: fmt.Sprintf("%q takes no caller from another factory", req.Command)}, nil
-	}
 	return e.handleLocal(req, cmd)
 }
 
-// handleLocal runs a command of a caller of this factory. A send to another factory passes the same checks first.
-func (e *Engine) handleLocal(req protocol.Request, cmd protocol.Command) (protocol.Answer, *outgoing) {
+// checkCaller refuses a caller that may not run cmd.
+// It returns the request with the agent name that the caller proves.
+func (e *Engine) checkCaller(req protocol.Request, cmd protocol.Command) (protocol.Request, error) {
+	if req.Caller.Factory != "" {
+		return req, fmt.Errorf("%q takes no caller from another factory", req.Command)
+	}
 	req, err := e.authenticate(req)
 	if err != nil {
-		return protocol.Answer{Error: err.Error()}, nil
+		return req, err
 	}
 	req.Caller.Agent = protocol.AgentName(req.Caller.Agent)
 	k, known := e.kindOf(req.Caller.Agent)
 	if !known {
-		return protocol.Answer{Error: fmt.Sprintf("unknown caller %q. Agent names are lead, worker-<id> and review-<id>-<round>", req.Caller.Agent)}, nil
+		return req, fmt.Errorf("unknown caller %q. Agent names are lead, worker-<id> and review-<id>-<round>", req.Caller.Agent)
 	}
 	if !slices.Contains(cmd.Kinds, protocol.Kind(k)) {
-		return protocol.Answer{Error: fmt.Sprintf("%q is not for %s. You may run: %s", req.Command, k.label(), allowedBy(k))}, nil
+		return req, fmt.Errorf("%q is not for %s. You may run: %s", req.Command, k.label(), allowedBy(k))
+	}
+	return req, nil
+}
+
+// handleLocal runs a command of a caller of this factory. A send to another factory passes the same checks first.
+func (e *Engine) handleLocal(req protocol.Request, cmd protocol.Command) (protocol.Answer, *outgoing) {
+	req, err := e.checkCaller(req, cmd)
+	if err != nil {
+		return protocol.Answer{Error: err.Error()}, nil
 	}
 	if factory, agent, ok := relayTarget(req); ok {
 		out, err := e.prepareRelay(req, factory, agent)
