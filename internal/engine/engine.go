@@ -108,8 +108,8 @@ type Engine struct {
 	depNoted map[string]bool
 	// slotWait holds when sfy first saw each ready queued task without a free slot, in memory only.
 	slotWait map[string]time.Time
-	// queueNote is the slot note of the current queue, in memory only.
-	queueNote queueNote
+	// queueNote is the slot note of the current queue.
+	queueNote store.QueueNote
 	// queueChecked is true after the first tick that looked at the queue.
 	queueChecked bool
 	// blockNoted holds the reminders that sfy sent the lead for each task's open blocked report, in memory only.

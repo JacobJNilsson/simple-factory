@@ -882,6 +882,34 @@ func TestTaskKeepsTheArchivedFlag(t *testing.T) {
 	}
 }
 
+func TestTheQueueNoteSurvivesASaveAndLoad(t *testing.T) {
+	s := store.Files(t.TempDir())
+	want := store.QueueNote{Sent: true, First: "t3", Blocked: []string{"t1", "t2"}}
+
+	err := s.SaveQueueNote(want)
+
+	if err != nil {
+		t.Fatalf("SaveQueueNote: %s", err)
+	}
+	got, err := s.QueueNote()
+	if err != nil {
+		t.Fatalf("QueueNote: %s", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestAMissingQueueNoteIsTheZeroValue(t *testing.T) {
+	s := store.Files(t.TempDir())
+
+	got, err := s.QueueNote()
+
+	if err != nil || !reflect.DeepEqual(got, store.QueueNote{}) {
+		t.Fatalf("got %+v, %v, want the zero value", got, err)
+	}
+}
+
 func TestRenderStatusLeavesOutAnArchivedTask(t *testing.T) {
 	gone := sample("t1", task.Done)
 	gone.Archived = true

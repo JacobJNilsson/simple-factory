@@ -45,7 +45,16 @@ type SharedFile struct {
 	Size int64
 }
 
-// Store holds tasks, verdicts and messages. The sfy process is its only writer.
+// QueueNote records the note that sfy sent the lead about the queued tasks that wait for a slot. The zero value means that sfy sent none.
+type QueueNote struct {
+	Sent bool `json:"sent"`
+	// First is the queued task that had waited longest when sfy last looked. It is empty when Sent is false.
+	First string `json:"first"`
+	// Blocked holds the tasks whose blocked agent held a slot when sfy last looked.
+	Blocked []string `json:"blocked"`
+}
+
+// Store holds tasks, verdicts, messages and the queue note. The sfy process is its only writer.
 type Store interface {
 	NextID() (string, error)
 	Create(task.Task) error
@@ -80,6 +89,9 @@ type Store interface {
 	WriteStatus(text string) error
 	// WriteStatusJSON replaces status.json with data.
 	WriteStatusJSON(data []byte) error
+	// QueueNote returns the stored queue note, or the zero QueueNote when none is stored.
+	QueueNote() (QueueNote, error)
+	SaveQueueNote(QueueNote) error
 	// Texts returns the stored texts of the agent's session ordered by id.
 	Texts(agent string) ([]Text, error)
 	// SaveText adds the text, or replaces the text of the same To and ID.
@@ -684,6 +696,31 @@ func (f files) moveMessages(agent, from, to string, ids []string) error {
 
 func (f files) WriteStatus(text string) error {
 	return writeFile(filepath.Join(f.dir, "status.md"), []byte(text))
+}
+
+const queueNoteFile = "queue-note.json"
+
+func (f files) QueueNote() (QueueNote, error) {
+	raw, err := os.ReadFile(filepath.Join(f.dir, queueNoteFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return QueueNote{}, nil
+	}
+	if err != nil {
+		return QueueNote{}, err
+	}
+	var note QueueNote
+	if err := json.Unmarshal(raw, &note); err != nil {
+		return QueueNote{}, fmt.Errorf("store: %s: %w", queueNoteFile, err)
+	}
+	return note, nil
+}
+
+func (f files) SaveQueueNote(note QueueNote) error {
+	data, err := json.Marshal(note)
+	if err != nil {
+		return err
+	}
+	return writeFile(filepath.Join(f.dir, queueNoteFile), data)
 }
 
 func (f files) Verdicts(id string) ([]Verdict, error) {

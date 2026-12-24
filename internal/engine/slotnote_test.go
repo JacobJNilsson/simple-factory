@@ -1,10 +1,14 @@
 package engine_test
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -95,14 +99,17 @@ func TestABlockedAgentInASlotReachesTheLeadUnderMaxWorkers(t *testing.T) {
 	}
 }
 
-// The queue has one note whether it was due before the restart or becomes due after it.
+// The queue has one note whether the old process sent it or not.
 func TestARestartKeepsOneNoteForTheQueue(t *testing.T) {
 	tests := []struct {
 		name   string
 		before time.Duration
+		// down is the time that passes after the last tick of the old process.
+		down time.Duration
 	}{
-		{"the queue was due", 10 * time.Minute},
-		{"the queue was not due", 5 * time.Minute},
+		{"the queue was due", 10 * time.Minute, 0},
+		{"the queue was not due", 5 * time.Minute, 0},
+		{"the old process sent no note", 5 * time.Minute, 5 * time.Minute},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -111,6 +118,7 @@ func TestARestartKeepsOneNoteForTheQueue(t *testing.T) {
 			v.withMachine(3, 6, m)
 			v.twoWorkingThenQueued(t, 1)
 			v.after(t, tt.before)
+			v.clock.now = v.clock.now.Add(tt.down)
 
 			v.withMachine(3, 6, m)
 			v.tick(t)
@@ -120,6 +128,88 @@ func TestARestartKeepsOneNoteForTheQueue(t *testing.T) {
 				t.Errorf("the lead got %q, want one note", got)
 			}
 		})
+	}
+}
+
+// A folder in the place of queue-note.json makes each read and save of the queue note fail.
+func TestAQueueNoteThatCannotBeStoredIsStillSentOnce(t *testing.T) {
+	v := newEnv(t)
+	v.withMachine(3, 6, fullMachine())
+	var log strings.Builder
+	v.e.SetLog(&log)
+	if err := os.Mkdir(filepath.Join(v.home, "queue-note.json"), 0o700); err != nil {
+		t.Fatalf("Mkdir: %s", err)
+	}
+
+	v.twoWorkingThenQueued(t, 1)
+	v.after(t, 10*time.Minute)
+	v.after(t, time.Hour)
+
+	want := []string{firstNote}
+	if got := v.slotNotes(t); !slices.Equal(got, want) {
+		t.Errorf("the lead got %q, want %q", got, want)
+	}
+	for _, line := range []string{"cannot read the queue note", "cannot save the queue note"} {
+		if !strings.Contains(log.String(), line) {
+			t.Errorf("the log lacks %q:\n%s", line, log.String())
+		}
+	}
+}
+
+// The old process noted the queue of t3. t3 leaves it and t4 joins before the new process looks.
+func TestAQueueThatIsNewAfterARestartGetsANote(t *testing.T) {
+	v := newEnv(t)
+	m := fullMachine()
+	v.withMachine(3, 6, m)
+	v.twoWorkingThenQueued(t, 1)
+	v.after(t, 10*time.Minute)
+	mustOK(t, v.run("lead", "", "task cancel", "", "t3"))
+	v.create(t, 4, 1, task.Queued)
+
+	v.withMachine(3, 6, m)
+	v.tick(t)
+	v.after(t, 10*time.Minute)
+
+	want := []string{firstNote, "Task t4 has waited 10 minutes for a worker slot. " +
+		"This machine has 6 active tasks and max_workers_machine is 6. This factory has 2, and web has 4."}
+	if got := v.slotNotes(t); !slices.Equal(got, want) {
+		t.Errorf("the lead got %q, want %q", got, want)
+	}
+}
+
+// The stored record names a task that does not wait, so a later restart must not find it.
+func TestADiscardedQueueNoteLeavesTheStore(t *testing.T) {
+	v := newEnv(t)
+	if err := v.st.SaveQueueNote(store.QueueNote{Sent: true, First: "t9"}); err != nil {
+		t.Fatalf("SaveQueueNote: %s", err)
+	}
+
+	v.tick(t)
+
+	got, err := v.st.QueueNote()
+	if err != nil {
+		t.Fatalf("QueueNote: %s", err)
+	}
+	if got.Sent {
+		t.Errorf("the store holds %+v, want the zero record", got)
+	}
+}
+
+func TestABlockedAgentThatWasNotedBeforeARestartGivesNoNote(t *testing.T) {
+	v := newEnv(t)
+	m := fullMachine()
+	v.withMachine(3, 6, m)
+	v.twoWorkingThenQueued(t, 1)
+	v.blockReviewer(t)
+	v.after(t, 10*time.Minute)
+
+	v.withMachine(3, 6, m)
+	// The clock moves on, so a second note would not take the id of the first one.
+	v.after(t, time.Minute)
+
+	want := []string{firstNote + " A blocked agent holds a slot in task t1."}
+	if got := v.slotNotes(t); !slices.Equal(got, want) {
+		t.Errorf("the lead got %q, want %q", got, want)
 	}
 }
 

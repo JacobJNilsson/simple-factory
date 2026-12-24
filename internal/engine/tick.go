@@ -10,6 +10,7 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/engine/slots"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
+	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -103,23 +104,18 @@ func (e *Engine) startQueued() error {
 	return errors.Join(errs...)
 }
 
-// queueNote records the slot note that sfy sent for the queue. The zero value means that sfy sent none.
-type queueNote struct {
-	sent bool
-	// blocked holds the tasks whose blocked agent held a slot when sfy last looked.
-	blocked []string
-}
-
 // noteSlotWaits sends the lead one note for the ready queued tasks without a slot, and again when another blocked agent holds a slot.
 // While every slot holds running work and no task waits to go on, only a max_workers_machine hold gets a note.
 func (e *Engine) noteSlotWaits(tasks, waiters []task.Task, started map[string]bool, localFull bool, machine *slots.Load) error {
 	now := e.c.Now()
 	e.trackQueue(tasks, started, localFull || machine != nil, now)
-	firstLook := !e.queueChecked
-	e.queueChecked = true
+	if !e.queueChecked {
+		e.queueChecked = true
+		e.loadQueueNote()
+	}
 	if len(e.slotWait) == 0 {
 		if len(waiters) == 0 {
-			e.queueNote = queueNote{}
+			e.keepQueueNote(store.QueueNote{})
 		}
 		return nil
 	}
@@ -127,20 +123,15 @@ func (e *Engine) noteSlotWaits(tasks, waiters []task.Task, started map[string]bo
 		return nil
 	}
 	blocked := e.blockedInSlots(tasks)
-	// The sfy process before this one sent the note of a queue that was already due when this one started.
-	if firstLook && e.queueWasDue(tasks) {
-		e.queueNote = queueNote{sent: true, blocked: blocked}
-		return nil
-	}
 	first := e.firstInQueue(tasks)
 	waited := now.Sub(e.slotWait[first])
-	gained := slices.ContainsFunc(blocked, func(id string) bool { return !slices.Contains(e.queueNote.blocked, id) })
+	gained := slices.ContainsFunc(blocked, func(id string) bool { return !slices.Contains(e.queueNote.Blocked, id) })
 	switch {
-	case e.queueNote.sent && !gained:
+	case e.queueNote.Sent && !gained:
 		// A task that left the list counts as new when it comes back.
-		e.queueNote.blocked = blocked
+		e.keepQueueNote(store.QueueNote{Sent: true, First: first, Blocked: blocked})
 		return nil
-	case !e.queueNote.sent && waited < e.cfg.QueueWaitNote:
+	case !e.queueNote.Sent && waited < e.cfg.QueueWaitNote:
 		return nil
 	case len(waiters) == 0 && len(blocked) == 0 && machine == nil:
 		return nil
@@ -148,8 +139,35 @@ func (e *Engine) noteSlotWaits(tasks, waiters []task.Task, started map[string]bo
 	if err := e.message("lead", "sfy", e.slotWaitNote(first, waited, machine, waiters, blocked, now)); err != nil {
 		return err
 	}
-	e.queueNote = queueNote{sent: true, blocked: blocked}
+	e.keepQueueNote(store.QueueNote{Sent: true, First: first, Blocked: blocked})
 	return nil
+}
+
+// loadQueueNote takes over the stored queue note while the task that it names still waits.
+// Otherwise the queue is a new one, and the stored note goes too, so that no later restart takes it over.
+func (e *Engine) loadQueueNote() {
+	note, err := e.st.QueueNote()
+	if err != nil {
+		e.logf("cannot read the queue note, so the queue counts as new: %v", err)
+		return
+	}
+	e.queueNote = note
+	if _, waits := e.slotWait[note.First]; !waits {
+		e.keepQueueNote(store.QueueNote{})
+	}
+}
+
+// keepQueueNote makes note the queue note and stores it when it differs, so a later sfy process knows it.
+// A failed save goes to the log, and this process still goes by note.
+func (e *Engine) keepQueueNote(note store.QueueNote) {
+	old := e.queueNote
+	if note.Sent == old.Sent && note.First == old.First && slices.Equal(note.Blocked, old.Blocked) {
+		return
+	}
+	e.queueNote = note
+	if err := e.st.SaveQueueNote(note); err != nil {
+		e.logf("cannot save the queue note, so a restart may send it again: %v", err)
+	}
 }
 
 // trackQueue keeps in slotWait when each task of the queue began to wait. full is true when no queued task can take a slot.
@@ -177,14 +195,6 @@ func (e *Engine) blockedInSlots(tasks []task.Task) []string {
 		}
 	}
 	return ids
-}
-
-// queueWasDue reports whether a task of the queue was unchanged for queue_wait_note when sfy started.
-func (e *Engine) queueWasDue(tasks []task.Task) bool {
-	return slices.ContainsFunc(tasks, func(t task.Task) bool {
-		_, queued := e.slotWait[t.ID]
-		return queued && e.started.Sub(t.Updated) >= e.cfg.QueueWaitNote
-	})
 }
 
 // firstInQueue returns the id of the queued task that has waited longest, and of two that waited as long the lower number.
