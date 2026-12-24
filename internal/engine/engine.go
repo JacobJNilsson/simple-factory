@@ -85,7 +85,9 @@ type Engine struct {
 	// repoConfig returns the config for a repo folder. It adds the per-repo files to cfg.
 	repoConfig func(folder string) (config.Config, error)
 
-	log     io.Writer
+	log io.Writer
+	// logMu guards the writes to log, because logf may run without mu.
+	logMu   sync.Mutex
 	reg     Registration
 	auth    Authenticator
 	mu      sync.Mutex
@@ -258,6 +260,8 @@ func (e *Engine) registeredLead() bool { return e.reg != nil && e.reg.Registered
 // logf writes one timestamped line to the log, when one is set.
 func (e *Engine) logf(format string, args ...any) {
 	if e.log != nil {
+		e.logMu.Lock()
+		defer e.logMu.Unlock()
 		_, _ = fmt.Fprintf(e.log, "%s "+format+"\n", append([]any{e.c.Now().Format(time.RFC3339)}, args...)...)
 	}
 }
