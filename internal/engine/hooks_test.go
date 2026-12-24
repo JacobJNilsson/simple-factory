@@ -2,12 +2,15 @@ package engine_test
 
 // The tests in this file check that the busy, tool-done, took, turn-ended, idle and permission hooks answer without the engine's lock,
 // and that the engine applies their reports in the order they arrived, before any later command.
+// A refused report answers an error and logs it.
 
 import (
 	"bytes"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -222,6 +225,69 @@ func TestAReportFromAnEarlierSessionIsDropped(t *testing.T) {
 				t.Fatalf("%d appliers held, %d drop lines, want %d:\n%s", len(*held), got, tc.wantDropped, &log)
 			}
 		})
+	}
+}
+
+func TestARefusedHookReportAnswersAnErrorAndLogs(t *testing.T) {
+	tests := []struct {
+		name   string
+		caller protocol.Caller
+		// waiting is the number of reports that wait for the engine before the refused one. The queue holds 1000.
+		waiting int
+		want    string
+	}{
+		{"an operator call", protocol.Caller{}, 0,
+			`refused "hook busy" from operator on task -: "\"hook busy\" is not for the operator.`},
+		{"a caller of another factory", protocol.Caller{Agent: "lead", Factory: "web"}, 0,
+			`refused "hook busy" from lead of factory web on task -: "\"hook busy\" takes no caller from another factory"`},
+		{"a full queue", protocol.Caller{Agent: "lead"}, 1000,
+			`refused "hook busy" from lead on task -: "too many hook reports wait for sfy"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v := newEnv(t)
+			var log bytes.Buffer
+			v.e.SetLog(&log)
+			v.holdHooks()
+			for range tc.waiting {
+				mustOK(t, v.run("lead", "", "hook busy", ""))
+			}
+
+			a := v.e.Handle(protocol.Request{Caller: tc.caller, Command: "hook busy"})
+
+			if a.OK || !strings.Contains(log.String(), tc.want) {
+				t.Fatalf("answer %+v, log:\n%s", a, &log)
+			}
+		})
+	}
+}
+
+// A refused report logs without the engine's lock, while a tick logs under it.
+// The race detector fails this test when nothing orders the two writes.
+func TestARefusedHookReportLogsBesideALockHolder(t *testing.T) {
+	v := newEnv(t)
+	var log bytes.Buffer
+	v.e.SetLog(&log)
+	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
+	// The tick finds the note unread and the lead gone, so it writes a log line.
+	v.l.dead = map[string]bool{"lead": true}
+	v.clock.now = v.clock.now.Add(10 * time.Minute)
+	var wg sync.WaitGroup
+	ticked := make(chan error, 1)
+
+	go func() { ticked <- v.e.Tick() }()
+	for range 20 {
+		wg.Go(func() { v.run("", "", "hook busy", "") })
+	}
+	wg.Wait()
+
+	if err := <-ticked; err != nil {
+		t.Fatal(err)
+	}
+	whole := regexp.MustCompile(`(?m)^\S+ refused "hook busy" from operator on task -: ".*"$`)
+	refused := len(whole.FindAllString(log.String(), -1))
+	if refused != 20 || !strings.Contains(log.String(), "note skipped for lead") {
+		t.Fatalf("%d refused lines, log:\n%s", refused, &log)
 	}
 }
 
