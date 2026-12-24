@@ -311,12 +311,17 @@ func (d *Delivery) Note(name, text string) (Outcome, error) {
 		s.waiting, s.hookSince = false, false
 		return Given, d.typeNote(name, text)
 	}
-	s.held = append(s.held, text)
-	if s.heldAt.IsZero() {
-		s.heldAt = d.d.Now()
-	}
+	s.hold(text, d.d.Now())
 	d.logf("note held for %s until it waits", name)
 	return Held, nil
+}
+
+// hold keeps a plain note until typeHeld gives it to the session.
+func (s *session) hold(note string, now time.Time) {
+	s.held = append(s.held, note)
+	if s.heldAt.IsZero() {
+		s.heldAt = now
+	}
 }
 
 // Command types a slash command into a session that waits for input, and holds it until the next turn end or idle report otherwise.
@@ -326,7 +331,8 @@ func (d *Delivery) Command(name, text string) (Outcome, error) {
 		return Skipped, nil
 	}
 	s := d.session(name)
-	if s.waiting && s.hookedAt.IsZero() && len(s.held) == 0 {
+	// A command whose send failed stays queued, so a newer command waits behind it.
+	if s.waiting && s.hookedAt.IsZero() && len(s.held) == 0 && !slices.ContainsFunc(s.queued, isCommand) {
 		return Given, d.typeCommand(name, s, typed{text: text})
 	}
 	s.queued = append(s.queued, typed{text: text})
@@ -366,15 +372,23 @@ func (d *Delivery) typeTexts(name string, s *session) (bool, error) {
 	tried := false
 	for i := slices.IndexFunc(s.queued, isText); i >= 0; i = slices.IndexFunc(s.queued, isText) {
 		tried = true
-		waiting, hookSince := s.waiting, s.hookSince
-		if err := d.typeCommand(name, s, s.queued[i]); err != nil {
-			// A text that always fails must not stop the typed notes, so a failed send leaves the wait as it was.
-			s.waiting, s.hookSince = waiting, hookSince
+		if err := d.typeQueuedAt(name, s, i); err != nil {
 			return tried, err
 		}
-		s.queued = slices.Delete(s.queued, i, i+1)
 	}
 	return tried, nil
+}
+
+// typeQueuedAt types the command or text at i of the queue, and drops it only when the send succeeds.
+func (d *Delivery) typeQueuedAt(name string, s *session, i int) error {
+	waiting, hookSince := s.waiting, s.hookSince
+	if err := d.typeCommand(name, s, s.queued[i]); err != nil {
+		// A line that always fails must not stop the typed notes, so a failed send leaves the wait as it was.
+		s.waiting, s.hookSince = waiting, hookSince
+		return err
+	}
+	s.queued = slices.Delete(s.queued, i, i+1)
+	return nil
 }
 
 func isText(t typed) bool { return t.private }
@@ -439,9 +453,7 @@ func (d *Delivery) typeQueued(name string, s *session) (bool, error) {
 	if len(s.queued) == 0 {
 		return false, nil
 	}
-	t := s.queued[0]
-	s.queued = s.queued[1:]
-	return true, d.typeCommand(name, s, t)
+	return true, d.typeQueuedAt(name, s, 0)
 }
 
 // TurnEnded records the end of a turn and types the held texts. With none, it types one held command, or else a non-empty reminder.
@@ -457,12 +469,11 @@ func (d *Delivery) TurnEnded(name, reminder string) error {
 	if typed, err := d.typeQueued(name, s); typed {
 		return err
 	}
-	errs := []error{d.typeHeld(name)}
-	if reminder != "" {
-		s.waiting, s.hookSince = false, false
-		errs = append(errs, d.note(name, reminder))
+	// The reminder goes out as the last held note, so a failed send keeps it. A kept one is not held twice.
+	if reminder != "" && !slices.Contains(s.held, reminder) {
+		s.hold(reminder, d.d.Now())
 	}
-	return errors.Join(append(errs, d.noteUnreadAfterWait(name, s, "turn ended"))...)
+	return errors.Join(d.typeHeld(name), d.noteUnreadAfterWait(name, s, "turn ended"))
 }
 
 // Idle records that a session waits for input and no turn just ended. Held texts and commands go to the session as TurnEnded gives them.
@@ -848,20 +859,21 @@ func (d *Delivery) typeNote(name, text string) error {
 	return nil
 }
 
-// typeHeld types the notes that waited for the session.
+// typeHeld types the notes that waited for the session, oldest first. A failed send keeps that note and the later ones.
 func (d *Delivery) typeHeld(name string) error {
 	s := d.session(name)
-	held := s.held
-	if len(held) == 0 {
-		return nil
+	for len(s.held) > 0 {
+		waiting, hookSince := s.waiting, s.hookSince
+		s.waiting, s.hookSince = false, false
+		if err := d.note(name, s.held[0]); err != nil {
+			// The session still waits, so a later tick tries again.
+			s.waiting, s.hookSince = waiting, hookSince
+			return err
+		}
+		s.held = s.held[1:]
 	}
-	s.held, s.heldAt = nil, time.Time{}
-	s.waiting, s.hookSince = false, false
-	var errs []error
-	for _, text := range held {
-		errs = append(errs, d.note(name, text))
-	}
-	return errors.Join(errs...)
+	s.heldAt = time.Time{}
+	return nil
 }
 
 // typeAfterHook types the new-message note for a session whose hook left the queued messages unread.

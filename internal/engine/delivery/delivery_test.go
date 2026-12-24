@@ -692,6 +692,112 @@ func TestATypedNoteForASessionWithStuckTextPointsToInbox(t *testing.T) {
 	r.wantTyped(worker+": "+reminderText, worker+": "+stuckNote)
 }
 
+// Each row fails the send of a text once. The text stays, and the session gets it once after the pane works again.
+func TestAFailedSendKeepsTheText(t *testing.T) {
+	note := func(r *rig, text string) {
+		_, err := r.d.Note(worker, text)
+		if err != nil {
+			r.t.Fatalf("Note: %s", err)
+		}
+	}
+	command := func(r *rig, text string) {
+		_, err := r.d.Command(worker, text)
+		if err != nil {
+			r.t.Fatalf("Command: %s", err)
+		}
+	}
+	tests := []struct {
+		name     string
+		hold     func(r *rig)
+		reminder string
+		retry    func(r *rig)
+		typed    []string
+	}{
+		{
+			name: "held note",
+			hold: func(r *rig) { note(r, "one"); note(r, "two") },
+			retry: func(r *rig) {
+				r.advance(5 * time.Minute)
+				r.tick(worker)
+			},
+			typed: []string{worker + ": one", worker + ": two"},
+		},
+		{
+			name: "held command",
+			hold: func(r *rig) { command(r, "/compact") },
+			// A newer command does not overtake the one that failed.
+			retry: func(r *rig) {
+				command(r, "/model opus")
+				r.turnEnded(worker)
+				r.turnEnded(worker)
+			},
+			typed: []string{worker + ": /compact", worker + ": /model opus"},
+		},
+		{
+			name:     "reminder",
+			hold:     func(*rig) {},
+			reminder: reminderText,
+			retry: func(r *rig) {
+				r.advance(5 * time.Minute)
+				r.tick(worker)
+			},
+			typed: []string{worker + ": " + reminderText},
+		},
+		{
+			name:     "reminder that the next turn end brings again",
+			hold:     func(*rig) {},
+			reminder: reminderText,
+			retry: func(r *rig) {
+				err := r.d.TurnEnded(worker, reminderText)
+				if err != nil {
+					r.t.Fatalf("TurnEnded: %s", err)
+				}
+			},
+			typed: []string{worker + ": " + reminderText},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.d.Working(worker)
+			tc.hold(r)
+			r.panes.sendErr = errors.New("no pane")
+			err := r.d.TurnEnded(worker, tc.reminder)
+			if err == nil {
+				t.Fatal("TurnEnded hides the failed send")
+			}
+			r.panes.sendErr = nil
+
+			tc.retry(r)
+
+			r.wantTyped(tc.typed...)
+		})
+	}
+}
+
+func TestACommandThatAlwaysFailsToSendStopsNoHeldNote(t *testing.T) {
+	r := newRig(t)
+	r.d.Working(worker)
+	_, err := r.d.Command(worker, "/compact")
+	if err != nil {
+		t.Fatalf("Command: %s", err)
+	}
+	_, err = r.d.Note(worker, "sfy restarted.")
+	if err != nil {
+		t.Fatalf("Note: %s", err)
+	}
+	r.panes.sendErr, r.panes.failOn = errors.New("command too long"), "/compact"
+	err = r.d.TurnEnded(worker, "")
+	if err == nil {
+		t.Fatal("TurnEnded hides the failed send")
+	}
+	r.advance(5 * time.Minute)
+
+	r.tick(worker)
+
+	r.wantTyped(worker + ": sfy restarted.")
+}
+
 func TestTheReminderGoesThroughTheChannelWhenItCan(t *testing.T) {
 	r := newRig(t)
 	r.ch.canDeliver = true
