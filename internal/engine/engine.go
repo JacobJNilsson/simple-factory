@@ -380,9 +380,11 @@ const maxQueuedHooks = 1000
 // queuedHooks holds the code of each hook command that answers before the engine applies it.
 // Reading handlers in applyHooks is an initialization cycle to Go, because some handlers start background work that calls lock.
 var queuedHooks = map[string]handler{
-	"hook busy":      (*Engine).hookBusy,
-	"hook tool-done": (*Engine).hookToolDone,
-	"hook took":      (*Engine).hookTook,
+	"hook busy":       (*Engine).hookBusy,
+	"hook tool-done":  (*Engine).hookToolDone,
+	"hook took":       (*Engine).hookTook,
+	"hook turn-ended": (*Engine).hookTurnEnded,
+	"hook idle":       (*Engine).hookIdle,
 }
 
 // Handle runs one command and returns its answer. A queued hook report answers without the lock and takes effect later.

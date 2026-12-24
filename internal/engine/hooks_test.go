@@ -1,10 +1,11 @@
 package engine_test
 
-// The tests in this file check that the busy, tool-done and took hooks answer without the engine's lock,
+// The tests in this file check that the busy, tool-done, took, turn-ended and idle hooks answer without the engine's lock,
 // and that the engine applies their reports in the order they arrived, before any later command.
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -41,18 +42,35 @@ func TestAHookReportAnswersWhileAMultiplexerCallHoldsTheLock(t *testing.T) {
 			t.Fatalf("typed %q", v.l.sent)
 		}
 	}
+	remindsTheWorker := func(t *testing.T, v env) {
+		if !slices.Contains(v.l.sent, "worker-t1: "+reminder) {
+			t.Fatalf("typed %q", v.l.sent)
+		}
+	}
+	holdsACommand := func(t *testing.T, v env) {
+		mustOK(t, v.run("", "", "lead command", "", "/effort", "high"))
+	}
+	typesTheHeldCommand := func(t *testing.T, v env) {
+		if !slices.Contains(v.l.sent, "lead: /effort high") {
+			t.Fatalf("typed %q", v.l.sent)
+		}
+	}
+	nothing := func(*testing.T, env) {}
 	tests := []struct {
-		command, body string
-		check         func(t *testing.T, v env)
+		agent, task, command, body string
+		before, check              func(t *testing.T, v env)
 	}{
-		{"hook busy", "", typesIntoTurn},
-		{"hook tool-done", "", typesIntoTurn},
-		{"hook took", "From operator:\nPlease rebase.", typesTheTakenText},
+		{"lead", "", "hook busy", "", nothing, typesIntoTurn},
+		{"lead", "", "hook tool-done", "", nothing, typesIntoTurn},
+		{"lead", "", "hook took", "From operator:\nPlease rebase.", nothing, typesTheTakenText},
+		{"worker-t1", "t1", "hook turn-ended", "", nothing, remindsTheWorker},
+		{"lead", "", "hook idle", "", holdsACommand, typesTheHeldCommand},
 	}
 	for _, tc := range tests {
 		t.Run(tc.command, func(t *testing.T) {
 			v := newEnv(t)
 			v.queue(t, 1)
+			tc.before(t, v)
 			held := v.holdHooks()
 			starting, release := make(chan struct{}), make(chan struct{})
 			v.l.onStart = func(session.Spec) {
@@ -64,7 +82,7 @@ func TestAHookReportAnswersWhileAMultiplexerCallHoldsTheLock(t *testing.T) {
 			<-starting
 
 			answered := make(chan protocol.Answer, 1)
-			go func() { answered <- v.run("lead", "", tc.command, tc.body) }()
+			go func() { answered <- v.run(tc.agent, tc.task, tc.command, tc.body) }()
 
 			select {
 			case a := <-answered:
@@ -82,6 +100,21 @@ func TestAHookReportAnswersWhileAMultiplexerCallHoldsTheLock(t *testing.T) {
 			}
 			tc.check(t, v)
 		})
+	}
+}
+
+func TestAFailedTurnEndAnswersOKAndLogs(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 0)
+	v.l.sendErr = errors.New("no such pane")
+	var log bytes.Buffer
+	v.e.SetLog(&log)
+
+	a := v.run("worker-t1", "t1", "hook turn-ended", "")
+
+	mustOK(t, a)
+	if !strings.Contains(log.String(), `hook "hook turn-ended" of worker-t1 failed`) {
+		t.Fatalf("log:\n%s", &log)
 	}
 }
 

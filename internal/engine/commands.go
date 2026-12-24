@@ -1220,6 +1220,7 @@ func (e *Engine) runs(name string) bool {
 
 // hookTurnEnded runs when an agent's turn ends and its session waits for input.
 // A session that has a queued note gets it from the Stop hook, which reports hook took instead, because the turn goes on.
+// The hook already has its answer, so an error goes only to the log.
 func (e *Engine) hookTurnEnded(req protocol.Request) (string, error) {
 	name := req.Caller.Agent
 	var errs []error
@@ -1265,6 +1266,7 @@ func waitNoteOnce(s *agentState) string {
 
 // hookIdle runs when the provider reports that a session waits for input.
 // It types no reminder, because no turn just ended.
+// The hook already has its answer, so an error goes only to the log.
 func (e *Engine) hookIdle(req protocol.Request) (string, error) {
 	return "", e.notes.Idle(req.Caller.Agent)
 }
