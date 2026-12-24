@@ -18,8 +18,15 @@ func (e *Engine) queueHook(req protocol.Request) protocol.Answer {
 	return protocol.Answer{OK: true, Text: e.hookAnswer(checked)}
 }
 
-// hookAnswer returns the text that answers a queued hook report, which is empty for every queued hook.
-func (e *Engine) hookAnswer(protocol.Request) string { return "" }
+// hookAnswer returns the text that answers a queued hook report.
+// It is the denial reason for a permission report of an agent other than the lead, and empty for every other report.
+func (e *Engine) hookAnswer(req protocol.Request) string {
+	// A stale agent of a finished task gets the denial too, because its prompt would wait for nobody.
+	if req.Command == "hook permission" && req.Caller.Agent != "lead" {
+		return permissionDenial
+	}
+	return ""
+}
 
 // startApplier runs a background applier unless one runs already.
 func (e *Engine) startApplier() {

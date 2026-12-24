@@ -385,6 +385,7 @@ var queuedHooks = map[string]handler{
 	"hook took":       (*Engine).hookTook,
 	"hook turn-ended": (*Engine).hookTurnEnded,
 	"hook idle":       (*Engine).hookIdle,
+	"hook permission": (*Engine).hookPermission,
 }
 
 // Handle runs one command and returns its answer. A queued hook report answers without the lock and takes effect later.

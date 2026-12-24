@@ -1,6 +1,6 @@
 package engine_test
 
-// The tests in this file check that the busy, tool-done, took, turn-ended and idle hooks answer without the engine's lock,
+// The tests in this file check that the busy, tool-done, took, turn-ended, idle and permission hooks answer without the engine's lock,
 // and that the engine applies their reports in the order they arrived, before any later command.
 
 import (
@@ -59,12 +59,14 @@ func TestAHookReportAnswersWhileAMultiplexerCallHoldsTheLock(t *testing.T) {
 	tests := []struct {
 		agent, task, command, body string
 		before, check              func(t *testing.T, v env)
+		answer                     string
 	}{
-		{"lead", "", "hook busy", "", nothing, typesIntoTurn},
-		{"lead", "", "hook tool-done", "", nothing, typesIntoTurn},
-		{"lead", "", "hook took", "From operator:\nPlease rebase.", nothing, typesTheTakenText},
-		{"worker-t1", "t1", "hook turn-ended", "", nothing, remindsTheWorker},
-		{"lead", "", "hook idle", "", holdsACommand, typesTheHeldCommand},
+		{"lead", "", "hook busy", "", nothing, typesIntoTurn, ""},
+		{"lead", "", "hook tool-done", "", nothing, typesIntoTurn, ""},
+		{"lead", "", "hook took", "From operator:\nPlease rebase.", nothing, typesTheTakenText, ""},
+		{"worker-t1", "t1", "hook turn-ended", "", nothing, remindsTheWorker, ""},
+		{"lead", "", "hook idle", "", holdsACommand, typesTheHeldCommand, ""},
+		{"worker-t1", "t1", "hook permission", "Bash: ls", nothing, nothing, "sfy denied this tool call."},
 	}
 	for _, tc := range tests {
 		t.Run(tc.command, func(t *testing.T) {
@@ -87,6 +89,9 @@ func TestAHookReportAnswersWhileAMultiplexerCallHoldsTheLock(t *testing.T) {
 			select {
 			case a := <-answered:
 				mustOK(t, a)
+				if !strings.HasPrefix(a.Text, tc.answer) {
+					t.Errorf("answered %q, want %q", a.Text, tc.answer)
+				}
 			case <-time.After(time.Second):
 				close(release)
 				t.Fatal("no answer within a second")

@@ -1336,9 +1336,9 @@ func (e *Engine) reminder(name string, s *agentState) (string, error) {
 	return noReportNote, nil
 }
 
-// hookPermission runs when an agent's permission prompt opens.
-// The body is a one-line description of the tool call. The answer is the denial reason, or empty when sfy makes no decision.
-// A worker or a reviewer never waits at a prompt. The hook denies the call and records it in the log.
+// hookPermission runs when an agent's permission prompt opens. The body is a one-line description of the tool call.
+// hookAnswer gives the hook its answer, so the text that this handler returns goes nowhere.
+// A worker or a reviewer never waits at a prompt, so this handler only records the denied call in the log.
 // The lead hears nothing, so a denial does not wake it.
 func (e *Engine) hookPermission(req protocol.Request) (string, error) {
 	name := req.Caller.Agent
@@ -1350,11 +1350,10 @@ func (e *Engine) hookPermission(req protocol.Request) (string, error) {
 		e.notes.Prompted(name)
 		return "", e.l.Notify("lead", "The lead waits at a permission prompt. "+req.Body)
 	}
-	// A stale agent of a finished task gets the denial too, because its prompt would wait for nobody.
 	if runs {
 		e.logf("denied tool call of %s. %s", name, req.Body)
 	}
-	return permissionDenial, nil
+	return "", nil
 }
 
 // unstick presses Escape in a running worker or reviewer of this factory, which denies the tool call at its permission prompt.
