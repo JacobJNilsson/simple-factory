@@ -100,11 +100,11 @@ func TestNoteHookPrintsTheNotesToStderrAndExitsWithTwo(t *testing.T) {
 	}
 }
 
-// storeMessage puts an unread message for worker-t1 into the factory folder that the hook env names.
-func storeMessage(t *testing.T, env func(string) string, id, body string) store.Store {
+// storeMessage puts the unread message m1 for worker-t1 into the factory folder that the hook env names.
+func storeMessage(t *testing.T, env func(string) string) store.Store {
 	t.Helper()
 	st := store.Files(env("SFY_HOME"))
-	if err := st.Send(store.Message{ID: id, From: "lead", To: "worker-t1", Body: body, Created: time.Now()}); err != nil {
+	if err := st.Send(store.Message{ID: "m1", From: "lead", To: "worker-t1", Body: "Please rebase.", Created: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	return st
@@ -112,7 +112,7 @@ func storeMessage(t *testing.T, env func(string) string, id, body string) store.
 
 func TestNoteHookMarksADeliveredMessageReadOnlyWhenItDrains(t *testing.T) {
 	env, path := noteEnv(t, "worker-t1")
-	st := storeMessage(t, env, "m1", "Please rebase.")
+	st := storeMessage(t, env)
 	if err := claude.AppendNote(path, "m1", "From main:\nPlease rebase."); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestNoteHookMarksADeliveredMessageReadOnlyWhenItDrains(t *testing.T) {
 
 func TestNoteHookSkipsAMessageThatSfyInboxAlreadyShowed(t *testing.T) {
 	env, path := noteEnv(t, "worker-t1")
-	st := storeMessage(t, env, "m1", "Please rebase.")
+	st := storeMessage(t, env)
 	if err := claude.AppendNote(path, "m1", "From main:\nPlease rebase."); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestNoteHookSkipsAMessageThatSfyInboxAlreadyShowed(t *testing.T) {
 
 func TestNoteHookDeliversAResentMessageOnce(t *testing.T) {
 	env, path := noteEnv(t, "worker-t1")
-	storeMessage(t, env, "m1", "Please rebase.")
+	storeMessage(t, env)
 	for range 2 {
 		if err := claude.AppendNote(path, "m1", "From main:\nPlease rebase."); err != nil {
 			t.Fatal(err)
@@ -298,6 +298,88 @@ func TestTurnEndedHookTellsSfyWhichTextItTook(t *testing.T) {
 	want := []string{"From main:\nPlease rebase."}
 	if code != 2 || !slices.Equal(*commands, []string{"hook took"}) || !slices.Equal(*bodies, want) {
 		t.Fatalf("code %d, commands %q, bodies %q", code, *commands, *bodies)
+	}
+}
+
+// silentSfy listens on the socket in home, reads each request and never answers. It returns the channel that gets each request.
+func silentSfy(t *testing.T, home string) <-chan protocol.Request {
+	t.Helper()
+	var lc net.ListenConfig
+	l, err := lc.Listen(context.Background(), "unix", filepath.Join(home, "sfy.sock"))
+	if err != nil {
+		t.Fatalf("Listen: %s", err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	reports := make(chan protocol.Request, 1)
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+			var req protocol.Request
+			if json.NewDecoder(conn).Decode(&req) == nil {
+				reports <- req
+			}
+		}
+	}()
+	return reports
+}
+
+// Claude Code kills a hook after 10 seconds. A message must stay unread until the hook printed it and stopped waiting for sfy.
+func TestAHookPrintsItsTextAndMarksItReadAfterAReportThatGetsNoAnswer(t *testing.T) {
+	for _, event := range []string{"note", "turn-ended"} {
+		t.Run(event, func(t *testing.T) {
+			env, home := socketEnv(t)
+			st := storeMessage(t, env)
+			path, _ := claude.NotePath(home, "worker-t1")
+			err := claude.AppendNote(path, "m1", "From main:\nPlease rebase.")
+			if err != nil {
+				t.Fatalf("AppendNote: %s", err)
+			}
+			reports := silentSfy(t, home)
+			type result struct {
+				code int
+				errb string
+			}
+			done := make(chan result, 1)
+			deadline := time.After(2 * time.Second)
+
+			go func() {
+				code, _, errb := noteHookRun(env, event)
+				done <- result{code, errb}
+			}()
+
+			select {
+			case <-reports:
+			case <-deadline:
+				t.Fatal("no report within 2 seconds")
+			}
+			unread, err := st.Unread("worker-t1")
+			if err != nil {
+				t.Fatalf("Unread: %s", err)
+			}
+			if len(unread) != 1 {
+				t.Fatalf("unread during the report: %+v", unread)
+			}
+			var got result
+			select {
+			case got = <-done:
+			case <-deadline:
+				t.Fatal("the hook did not exit within 2 seconds")
+			}
+			if got.code != 2 || got.errb != "From main:\nPlease rebase.\n" {
+				t.Fatalf("code %d, stderr %q", got.code, got.errb)
+			}
+			unread, err = st.Unread("worker-t1")
+			if err != nil {
+				t.Fatalf("Unread: %s", err)
+			}
+			if len(unread) != 0 {
+				t.Fatalf("unread after the exit: %+v", unread)
+			}
+		})
 	}
 }
 
