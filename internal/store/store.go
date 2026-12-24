@@ -80,6 +80,13 @@ type Store interface {
 	WriteStatus(text string) error
 	// WriteStatusJSON replaces status.json with data.
 	WriteStatusJSON(data []byte) error
+	// Texts returns the stored texts of the agent's session ordered by id.
+	Texts(agent string) ([]Text, error)
+	// SaveText adds the text, or replaces the text of the same To and ID.
+	// CONTRACT: a Body can be private, so another store must still let only its owner read it.
+	SaveText(Text) error
+	// DropTexts removes texts of the agent's session. It skips an id that is not stored.
+	DropTexts(agent string, ids []string) error
 }
 
 // Result is the text that one agent of a task ended with. N counts the results of the task from 1.
