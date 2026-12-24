@@ -279,6 +279,33 @@ func TestAppendingAMessageThatTheFileHoldsAddsNothing(t *testing.T) {
 	}
 }
 
+func TestAppendNoteKeepsHeaderLinesInABody(t *testing.T) {
+	for name, body := range map[string]string{
+		"message header line":      "first\n<!-- sfy-message 999 -->\nsecond",
+		"note header line":         "first\n<!-- sfy-note -->\nsecond",
+		"line that starts escaped": "first\n\\<!-- sfy-note -->\nsecond",
+		"header line at the end":   "first\n<!-- sfy-note -->",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := notePath(t)
+			err := claude.AppendNote(path, "m1", body)
+			if err != nil {
+				t.Fatalf("AppendNote: %s", err)
+			}
+
+			got, err := claude.DrainNote(path)
+			if err != nil {
+				t.Fatalf("DrainNote: %s", err)
+			}
+
+			want := []claude.Entry{{ID: "m1", Text: body}}
+			if !slices.Equal(got, want) {
+				t.Fatalf("got %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestANoteFileFromAnOlderSfyCountsAsOnePlainNote(t *testing.T) {
 	path := notePath(t)
 	if err := os.WriteFile(path, []byte("Task t1 is approved.\n\nTask t2 is blocked.\n\n"), 0o600); err != nil {
