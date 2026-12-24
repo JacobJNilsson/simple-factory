@@ -389,22 +389,31 @@ func (e *Engine) resendNotes() error {
 // restartWaits opens the text that sfy types after a restart to an agent that its task waits for. It takes the task id.
 const restartWaits = "sfy restarted. Your task %s waits for you."
 
-// typeRestartLines types the restart text, once, after resend_minutes, to the agent of each task in feedback or review.
-// Delivery skips each agent that reported a hook or that sfy started anew.
+// typeRestartLines types the restart text, once, after resend_minutes, to the agent of each task in feedback or review, and tries a failed send again.
+// It skips a task that changed since sfy started, and Delivery skips an agent that reported a hook or that sfy started anew.
 func (e *Engine) typeRestartLines(tasks []task.Task) error {
-	if e.restartChecked || e.c.Now().Sub(e.started) < time.Duration(e.cfg.ResendMinutes)*time.Minute {
+	if e.c.Now().Sub(e.started) < time.Duration(e.cfg.ResendMinutes)*time.Minute {
 		return nil
 	}
-	e.restartChecked = true
 	var errs []error
+	restart := func(agent, text string) {
+		if e.restartTyped[agent] {
+			return
+		}
+		err := e.notes.Restarted(agent, text)
+		e.restartTyped[agent] = err == nil
+		errs = append(errs, err)
+	}
 	for _, t := range tasks {
 		switch {
+		case t.Updated.After(e.started):
+			// A task that changed since the restart has sent its agents a message of its own.
 		case t.State == task.Feedback:
 			text, err := e.workerRestartText(t)
-			errs = append(errs, err, e.notes.Restarted(e.workerOf(t), text))
+			errs = append(errs, err)
+			restart(e.workerOf(t), text)
 		case t.State == task.Review && e.waitsForVerdict(t):
-			text := fmt.Sprintf(restartWaits+" Go on with the review.", t.ID)
-			errs = append(errs, e.notes.Restarted(e.reviewerOf(t), text))
+			restart(e.reviewerOf(t), fmt.Sprintf(restartWaits+" Go on with the review.", t.ID))
 		}
 	}
 	return errors.Join(errs...)

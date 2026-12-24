@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -56,6 +57,42 @@ func TestARestartedEngineTypesTheStoredTextOnceToASilentAgentThatItsTaskWaitsFor
 
 			if want := []string{c.want}; !slices.Equal(v.l.sent, want) {
 				t.Fatalf("typed %q, want %q", v.l.sent, want)
+			}
+		})
+	}
+}
+
+// The retry goes only to a task that is unchanged since the restart. A changed task has had its own message.
+func TestAFailedRestartLineIsTypedAtTheNextTick(t *testing.T) {
+	cases := []struct {
+		name     string
+		state    task.State
+		feedback bool
+		want     []string
+	}{
+		{name: "unchanged task", state: task.Feedback, want: []string{"worker-t1: " + waitsLine}},
+		{name: "review that got feedback since", state: task.Review, feedback: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			v := newEnv(t)
+			v.seed(t, c.state, 1)
+			v.l.sendErr = errors.New("pane refused")
+			v.clock.now = v.clock.now.Add(5 * time.Minute)
+			err := v.e.Tick()
+			if err == nil {
+				t.Fatal("Tick hides the failed send")
+			}
+			v.l.sendErr = nil
+			if c.feedback {
+				mustOK(t, v.run("lead", "", "task feedback", "Keep it small.", "t1"))
+			}
+
+			v.tick(t)
+			v.tick(t)
+
+			if !slices.Equal(v.l.sent, c.want) {
+				t.Fatalf("typed %q, want %q", v.l.sent, c.want)
 			}
 		})
 	}
