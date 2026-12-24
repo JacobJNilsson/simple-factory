@@ -29,6 +29,8 @@ type Form struct {
 	Text bool
 	// Verdict is true when the rest of the line is the Body text and "-" reads it from standard input.
 	Verdict bool
+	// Paths is true when the words after the fixed arguments are file paths, at least one.
+	Paths bool
 }
 
 // Command is one command that the sfy process takes on its socket.
@@ -50,6 +52,7 @@ var Commands = []Command{
 	{"task list", &Form{Words: 2, Flags: []string{"--archived"}, JSON: true}, anyone},
 	{"task show", &Form{Words: 2, IDs: 1, JSON: true}, anyone},
 	{"task edit", &Form{Words: 2, IDs: 2, File: true}, []Kind{KindLead}},
+	{"task share", &Form{Words: 2, IDs: 1, Paths: true}, []Kind{KindLead}},
 	{"task queue", &Form{Words: 2, IDs: 1}, []Kind{KindLead}},
 	{"task cancel", &Form{Words: 2, IDs: 1}, []Kind{KindOperator, KindLead}},
 	{"task resume", &Form{Words: 2, IDs: 1}, []Kind{KindOperator, KindLead}},

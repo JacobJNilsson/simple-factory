@@ -12,6 +12,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/safegit"
+	"github.com/JacobJNilsson/simple-factory/internal/share"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 	"github.com/JacobJNilsson/simple-factory/internal/workspace"
@@ -165,6 +166,13 @@ func (e *Engine) taskShow(req protocol.Request) (string, error) {
 	if len(t.UnsandboxedCommands) > 0 {
 		fmt.Fprintf(&b, "Unsandboxed commands: %s\n", strings.Join(t.UnsandboxedCommands, ", "))
 	}
+	files, err := e.st.SharedFiles(t.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range files {
+		fmt.Fprintf(&b, "Shared: %s (%d bytes)\n", f.Path, f.Size)
+	}
 	fmt.Fprintf(&b, "\n%s", t.Markdown())
 	for _, v := range verdicts {
 		if v.Feedback {
@@ -294,10 +302,80 @@ func (e *Engine) noteTaskFile(t task.Task, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := e.storeMessage(name, "lead", "The task file for "+t.ID+" changed. Read "+path+" with the Read tool."); err != nil {
+	return e.noteSession(name, "The task file for "+t.ID+" changed. Read "+path+" with the Read tool.", "task file changed")
+}
+
+// noteSession sends the session name the message body from the lead, and a note with label.
+func (e *Engine) noteSession(name, body, label string) error {
+	if err := e.storeMessage(name, "lead", body); err != nil {
 		return err
 	}
-	return e.notes.Message(name, "task file changed")
+	return e.notes.Message(name, label)
+}
+
+// taskShare copies the files at the paths in the arguments into the task's shared folder and returns the paths of the copies.
+// A task in any state takes files, because feedback can give each one a new worker.
+func (e *Engine) taskShare(req protocol.Request) (string, error) {
+	t, err := e.load(req)
+	if err != nil {
+		return "", err
+	}
+	files, err := share.Read(req.Args[1:], e.shareDenied())
+	if err != nil {
+		return "", err
+	}
+	var copies, logged []string
+	for _, f := range files {
+		path, err := e.st.Share(t.ID, f.Name, f.Data)
+		if err != nil {
+			return "", err
+		}
+		copies = append(copies, path)
+		logged = append(logged, fmt.Sprintf("%s (%d bytes)", f.Name, len(f.Data)))
+	}
+	e.logf("shared %d files with %s: %s", len(files), t.ID, strings.Join(logged, ", "))
+	note := fmt.Sprintf("The lead shared files with task %s. Read them with the Read tool: %s.", t.ID, strings.Join(copies, ", "))
+	var errs []error
+	for _, name := range e.sharedReaders(t) {
+		errs = append(errs, e.noteSession(name, note, "files shared"))
+	}
+	return strings.Join(copies, "\n"), errors.Join(errs...)
+}
+
+// sharedReaders returns the sessions of the task that run or can resume. A task with no workspace has none.
+func (e *Engine) sharedReaders(t task.Task) []string {
+	if t.Dir == "" {
+		return nil
+	}
+	switch t.State {
+	case task.Working, task.Feedback:
+		return []string{e.workerOf(t)}
+	case task.Review, task.Escalated:
+		names := []string{e.workerOf(t)}
+		// A resume returns an escalated review to its reviewer.
+		if t.AwaitsVerdict() || t.State == task.Escalated && t.Before == task.Review && !t.Pushing {
+			names = append(names, e.reviewerOf(t))
+		}
+		return names
+	}
+	// A held or ended task has no session, and the prompt of its next worker lists the files.
+	return nil
+}
+
+// shareDenied returns the paths that no shared file may come from: the folders of sfy, the factory's deny_read list, and each agent's own.
+// A session of the task may run as any agent, so each list counts.
+func (e *Engine) shareDenied() []string {
+	var denied []string
+	if e.shareHidden != nil {
+		denied = e.shareHidden()
+	}
+	denied = append(denied, e.cfg.DenyRead...)
+	for _, a := range e.proc.Agents {
+		if own := a.Permissions.DenyRead; own != nil {
+			denied = append(denied, *own...)
+		}
+	}
+	return denied
 }
 
 func (e *Engine) taskQueue(req protocol.Request) (string, error) {

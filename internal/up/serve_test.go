@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
@@ -205,6 +207,52 @@ func TestCheckSocketPathAllowsOneByteUnderTheLimit(t *testing.T) {
 	}
 	if err := checkSocketPath(strings.Repeat("a", limit)); err == nil {
 		t.Fatal("a path at the limit must fail")
+	}
+}
+
+func TestServeSharesNoFileThatAWorkerMayNotRead(t *testing.T) {
+	// A short folder keeps the socket path within the system limit.
+	home, err := os.MkdirTemp("", "fs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	userHome, denied := t.TempDir(), t.TempDir()
+	writeTestFile(t, filepath.Join(home, "config.toml"), fmt.Sprintf("deny_read = [%q]\n", denied)+multiplexerConfig(home, "stopped"))
+	env := func(k string) string { return map[string]string{"HOME": userHome, "SFY_HOME": home}[k] }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Serve(ctx, env, io.Discard, "") }()
+	t.Cleanup(func() {
+		cancel()
+		waitExited(t, done)
+	})
+	waitAnswering(t, socket(home))
+	file := "# Title\n\n## Description\n\nDo it.\n\n## Goal\n\nDone.\n"
+	ans, err := server.Call(socket(home), protocol.Request{Command: "task new", Body: file})
+	if err != nil || !ans.OK {
+		t.Fatalf("answer %+v, %v", ans, err)
+	}
+	// The other factory appears only after the start.
+	later := filepath.Join(userHome, ".sfy", "factories", "later", "private", "notes.md")
+	writeTestFile(t, later, "secret")
+	listed := filepath.Join(denied, "key.md")
+	writeTestFile(t, listed, "secret")
+	token, err := identity.Folder{Home: home}.Issue("lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lead := protocol.Caller{Agent: "lead", Token: token}
+	ans, err = server.Call(socket(home), protocol.Request{Caller: lead, Command: "task share", Args: []string{ans.Text, later, listed}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{later, listed} {
+		if !strings.Contains(ans.Error, path+": workers may not read ") {
+			t.Errorf("answer %+v does not refuse %s", ans, path)
+		}
 	}
 }
 
