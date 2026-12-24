@@ -19,17 +19,25 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
-func TestFeaturesAnswersWhileAnotherRequestHoldsTheEngine(t *testing.T) {
+// startHeldServer starts a server whose first tick starts a queued task's worker and holds the engine until the test ends.
+func startHeldServer(t *testing.T) (socket string) {
+	t.Helper()
 	st := store.Files(t.TempDir())
 	l := heldLauncher{launcher: &launcher{}, entered: make(chan struct{}), release: make(chan struct{})}
 	eng := engine.New(st, l, nil, workspaces{}, config.Config{ReviewRounds: 3, MaxWorkers: 2, ResendMinutes: 5}, clock{})
 	if err := st.Create(task.Task{ID: "t1", Title: "Title", Description: "Do it.", Goal: "Done.", State: task.Queued, Source: "lead"}); err != nil {
 		t.Fatal(err)
 	}
-	socket := newSocket(t)
+	socket = newSocket(t)
 	start(t, socket, eng, 10*time.Millisecond, io.Discard)
 	<-l.entered
-	defer close(l.release)
+	// The cleanups run last first, so the start returns before the server stops.
+	t.Cleanup(func() { close(l.release) })
+	return socket
+}
+
+func TestFeaturesAnswersWhileAnotherRequestHoldsTheEngine(t *testing.T) {
+	socket := startHeldServer(t)
 
 	build, err := server.AskBuild(socket, 2*time.Second)
 
@@ -39,6 +47,19 @@ func TestFeaturesAnswersWhileAnotherRequestHoldsTheEngine(t *testing.T) {
 	want := protocol.Build{Release: "9.9.9", Features: protocol.Features()}
 	if !reflect.DeepEqual(build, want) {
 		t.Errorf("AskBuild = %+v, want %+v", build, want)
+	}
+}
+
+func TestAHookReportAnswersWithinASecondWhileATickWaitsForTheMultiplexer(t *testing.T) {
+	socket := startHeldServer(t)
+
+	a, err := server.CallWithin(socket, protocol.Request{Caller: protocol.Caller{Agent: "lead"}, Command: "hook busy"}, time.Second)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.OK {
+		t.Errorf("hook busy answered %+v", a)
 	}
 }
 

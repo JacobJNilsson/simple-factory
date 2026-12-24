@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/engine/hookqueue"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
@@ -76,6 +77,8 @@ type sessions struct {
 	// repoFolder returns the folder of a task's repo, which sfy trusts for the task's sessions.
 	repoFolder func(repo string) string
 	logf       func(format string, args ...any)
+	// hooks holds the hook reports that wait for the engine.
+	hooks *hookqueue.Queue
 	// forgetNotes drops the delivery state of a session.
 	forgetNotes func(name string)
 	// startingNotes records that a session starts anew.
@@ -97,9 +100,13 @@ func (s *sessions) agent(name string) *agentState {
 }
 
 // forget drops what sfy knows of a session that ended or starts again, and its delivery state.
-func (s *sessions) forget(name string) {
+// It also drops the session's waiting hook reports below the mark before, because an earlier session of this name sent them.
+func (s *sessions) forget(name string, before uint64) {
 	delete(s.agents, name)
 	s.forgetNotes(name)
+	if n := s.hooks.Cut(name, before); n > 0 {
+		s.logf("dropped %d hook reports of %s from before its start or stop", n, name)
+	}
 }
 
 // alive runs one alive check and records whether the session is gone. The error is set only for sessionUnknown.
@@ -279,7 +286,8 @@ func (s *sessions) resetLead(name string) error {
 		return err
 	}
 	delete(s.gone, name)
-	s.forget(name)
+	// The mark comes after the stop, because the old session can still report while it stops.
+	s.forget(name, s.hooks.Mark())
 	s.startingNotes(name)
 	return nil
 }
@@ -314,10 +322,12 @@ func (s *sessions) launch(t task.Task, spec session.Spec) error {
 	// A start that fails may still leave a session, so the clear comes first.
 	delete(s.ended, t.ID)
 	delete(s.gone, spec.Name)
+	// The mark comes before the start, because a report that arrives during the start is the new session's.
+	before := s.hooks.Mark()
 	if err := s.l.Start(spec); err != nil {
 		return err
 	}
-	s.forget(spec.Name)
+	s.forget(spec.Name, before)
 	s.startingNotes(spec.Name)
 	return nil
 }
@@ -346,7 +356,8 @@ func (s *sessions) end(name string) error {
 			return err
 		}
 	}
-	s.forget(name)
+	// The mark comes after the stop, for the same reason as in resetLead.
+	s.forget(name, s.hooks.Mark())
 	s.dropEnvToken(name)
 	return nil
 }
