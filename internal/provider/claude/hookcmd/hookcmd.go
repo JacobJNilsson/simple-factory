@@ -167,15 +167,6 @@ func mergeGuardHook(env func(string) string, stdin io.Reader, stderr io.Writer) 
 	return exitOK
 }
 
-// hookEventName reads the hook input JSON and returns its hook_event_name, or "" when the input has none.
-func hookEventName(stdin io.Reader) string {
-	var in struct {
-		Name string `json:"hook_event_name"`
-	}
-	_ = json.NewDecoder(stdin).Decode(&in)
-	return in.Name
-}
-
 // agentName returns the session name in SFY_AGENT. A lead that started before the rename has the old name there.
 func agentName(env func(string) string) string { return protocol.AgentName(env("SFY_AGENT")) }
 
@@ -188,7 +179,13 @@ func noteHook(event string, env func(string) string, stdin io.Reader, stdout, st
 		return exitOK
 	}
 	if event == "note-watch" {
-		out, err := claude.WatchNote(path, hookEventName(stdin))
+		// A field that the input lacks stays empty.
+		var in struct {
+			Event      string `json:"hook_event_name"`
+			Transcript string `json:"transcript_path"`
+		}
+		_ = json.NewDecoder(stdin).Decode(&in)
+		out, err := claude.WatchNote(path, in.Event, in.Transcript)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "sfy: %v\n", err)
 			return exitFailed

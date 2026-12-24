@@ -23,6 +23,11 @@ func NotePath(home, name string) (string, bool) {
 // readyPath returns the marker that the SessionStart hook writes when it runs in the session.
 func readyPath(noteFile string) string { return filepath.Join(filepath.Dir(noteFile), "hooks-ready") }
 
+// transcriptPathFile is where the note-watch hook records the path of the session's transcript.
+func transcriptPathFile(noteFile string) string {
+	return filepath.Join(filepath.Dir(noteFile), "transcript-path")
+}
+
 // Ready reports whether the running session of name runs the note hooks.
 // Only the SessionStart hook writes the marker, and a new start removes it. So a session that an older sfy started never has it.
 func Ready(home, name string) bool {
@@ -52,14 +57,14 @@ func (a adapter) Deliver(name, text, id string) (bool, error) {
 	return true, nil
 }
 
-// removeStaleNote deletes the note file and its lock of an earlier session with the same name.
-// A new session must not read a note that was meant for its predecessor.
+// removeStaleNote deletes the note file, its lock and the transcript path of an earlier session with the same name.
+// A new session must not read a note that was meant for its predecessor, and it writes a transcript of its own.
 func removeStaleNote(home, name string) error {
 	path, ok := NotePath(home, name)
 	if !ok {
 		return nil
 	}
-	for _, p := range []string{path, path + ".lock", path + ".taken", path + ".taken.new"} {
+	for _, p := range []string{path, path + ".lock", path + ".taken", path + ".taken.new", transcriptPathFile(path)} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("claude: %w", err)
 		}
@@ -233,10 +238,17 @@ func parseEntries(text string) []Entry {
 
 // WatchNote makes sure that the note file at path exists and records that the session runs the note hooks.
 // It returns the hook output that asks Claude Code to watch the file, for the named event.
-// An event other than CwdChanged counts as SessionStart. Both steps are safe to repeat when the folder changes.
-func WatchNote(path, event string) (string, error) {
+// An event other than CwdChanged counts as SessionStart. A non-empty transcript is recorded as the path of the session's transcript.
+// All steps are safe to repeat when the folder changes.
+func WatchNote(path, event, transcript string) (string, error) {
 	if event != "CwdChanged" {
 		event = "SessionStart"
+	}
+	// The path goes first, so a session that counts as ready has it.
+	if transcript != "" {
+		if err := os.WriteFile(transcriptPathFile(path), []byte(transcript), 0o600); err != nil {
+			return "", fmt.Errorf("claude: %w", err)
+		}
 	}
 	if err := os.WriteFile(readyPath(path), nil, 0o600); err != nil {
 		return "", fmt.Errorf("claude: %w", err)
