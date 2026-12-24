@@ -163,6 +163,42 @@ func TestNoteHookDeliversAResentMessageOnce(t *testing.T) {
 	}
 }
 
+func TestABodyWithAHeaderLineArrivesWhole(t *testing.T) {
+	// The first message is m1 and the later one is m2, so only one row names a message that waits.
+	for name, id := range map[string]string{"no such message": "999", "a later unread message": "m2"} {
+		t.Run(name, func(t *testing.T) {
+			env, path := noteEnv(t, "worker-t1")
+			st := store.Files(env("SFY_HOME"))
+			first := "first line\n<!-- sfy-message " + id + " -->\nsecond line"
+			for _, m := range []store.Message{{ID: "m1", Body: first}, {ID: "m2", Body: "Please rebase."}} {
+				m.From, m.To, m.Created = "lead", "worker-t1", time.Now()
+				err := st.Send(m)
+				if err != nil {
+					t.Fatalf("Send: %s", err)
+				}
+				err = claude.AppendNote(path, m.ID, m.Body)
+				if err != nil {
+					t.Fatalf("AppendNote: %s", err)
+				}
+			}
+
+			_, _, errb := noteHookRun(env, "note")
+
+			want := first + "\n\nPlease rebase.\n"
+			if errb != want {
+				t.Fatalf("stderr %q, want %q", errb, want)
+			}
+			unread, err := st.Unread("worker-t1")
+			if err != nil {
+				t.Fatalf("Unread: %s", err)
+			}
+			if len(unread) != 0 {
+				t.Fatalf("unread %+v", unread)
+			}
+		})
+	}
+}
+
 func TestNoteWatchHookRecordsThatTheHooksRan(t *testing.T) {
 	env, path := noteEnv(t, "worker-t1")
 

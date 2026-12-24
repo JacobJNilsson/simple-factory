@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -127,6 +128,10 @@ const (
 	messageHeader = "<!-- sfy-message "
 )
 
+// headerLike matches a line that starts like a header, also behind backslashes.
+// The note file holds such a body line with one more backslash, so that no body line reads as a header.
+var headerLike = regexp.MustCompile(`(?m)^\\*<!-- sfy-`)
+
 // Entry is one note of a note file. A non-empty ID names the stored message that the text carries.
 type Entry struct{ ID, Text string }
 
@@ -150,7 +155,8 @@ func AppendNote(path, id, text string) error {
 	if err != nil {
 		return err
 	}
-	_, werr := f.WriteString(header + "\n" + strings.TrimRight(text, "\n") + "\n\n")
+	body := headerLike.ReplaceAllString(strings.TrimRight(text, "\n"), `\$0`)
+	_, werr := f.WriteString(header + "\n" + body + "\n\n")
 	return errors.Join(werr, f.Close())
 }
 
@@ -214,6 +220,9 @@ func parseEntries(text string) []Entry {
 		default:
 			if cur == nil {
 				cur = &Entry{}
+			}
+			if headerLike.MatchString(line) {
+				line = strings.TrimPrefix(line, `\`)
 			}
 			body = append(body, line)
 		}
