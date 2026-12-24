@@ -127,6 +127,8 @@ type Engine struct {
 	drops *drop.Folder
 	// proc is the task process, which decides the agent that comes after each one.
 	proc process.Process
+	// shareHidden returns the folders of sfy that no shared file may come from. It is nil until SetShareDenied.
+	shareHidden func() []string
 	// wakeCap holds the sessions that the next tick may wake, and the recent wakes that wake.max_per_hour counts.
 	wakeCap *wakecap.Wakes
 	// lead gives the spec of a lead wake. Without it, the lead never wakes.
@@ -181,6 +183,14 @@ func (e *Engine) SetRepoConfig(f func(folder string) (config.Config, error)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.repoConfig = f
+}
+
+// SetShareDenied sets the func that returns the folders of sfy that no shared file may come from.
+// sfy task share calls it each time, so the list holds a factory that someone creates later.
+func (e *Engine) SetShareDenied(hidden func() []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.shareHidden = hidden
 }
 
 // configFor returns the config that applies to a task's repo.
@@ -301,6 +311,7 @@ var handlers = map[string]handler{
 	"task list":               (*Engine).taskList,
 	"task show":               (*Engine).taskShow,
 	"task edit":               (*Engine).taskEdit,
+	"task share":              (*Engine).taskShare,
 	"task queue":              (*Engine).taskQueue,
 	"task cancel":             (*Engine).taskCancel,
 	"task resume":             (*Engine).resume,

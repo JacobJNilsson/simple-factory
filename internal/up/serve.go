@@ -329,6 +329,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 	eng.SetRepoConfig(repoConfig(p.cfg, p.home, env))
 	eng.SetChecker(checker(ctx, p, env("HOME")))
 	eng.SetProcess(p.proc)
+	eng.SetShareDenied(func() []string { return hiddenReads(p, env("HOME")) })
 	eng.SetRegistration(registration.Folder{Home: p.home})
 	eng.SetLead(options{home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg, launcher: p.launcher}.newLead())
 	eng.SetNotesFile(filepath.Join(p.home, "notes.md"))
@@ -419,15 +420,21 @@ func clearGitFolder(home string) error {
 	return nil
 }
 
-// checker returns the runner of task checks. It has the sandbox paths of a worker, and it also hides the sfy socket.
-// It hides the folders of config.HiddenFolders too, because they hold tokens and the lead's files.
-func checker(ctx context.Context, p parts, userHome string) taskcheck.Runner {
-	deny := []string{filepath.Join(p.home, "sessions"), filepath.Join(p.home, config.PrivateFolder), socket(p.home)}
+// hiddenReads returns the folders of sfy that hold tokens and the lead's files.
+// They are the sessions and private folders of the factory folder of p, then the folders of config.HiddenFolders.
+func hiddenReads(p parts, userHome string) []string {
+	hidden := []string{filepath.Join(p.home, "sessions"), filepath.Join(p.home, config.PrivateFolder)}
 	for _, f := range config.HiddenFolders(userHome) {
-		if !slices.Contains(deny, f) {
-			deny = append(deny, f)
+		if !slices.Contains(hidden, f) {
+			hidden = append(hidden, f)
 		}
 	}
+	return hidden
+}
+
+// checker returns the runner of task checks. It has the sandbox paths of a worker, and it also hides the sfy socket and the folders of hiddenReads.
+func checker(ctx context.Context, p parts, userHome string) taskcheck.Runner {
+	deny := append(hiddenReads(p, userHome), socket(p.home))
 	hidden := slices.Clone(deny)
 	deny = append(deny, p.cfg.DenyRead...)
 	return taskcheck.Runner{

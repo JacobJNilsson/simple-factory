@@ -54,6 +54,8 @@ const usage = `usage:
   sfy task list [--archived] [--json]
   sfy task show <id> [--json]
   sfy task edit <id> <file>
+  sfy task share <id> <file...>
+                       copy files into the task's shared folder, which its worker and reviewers may read (lead only)
   sfy task queue <id>
   sfy task cancel <id>
   sfy task resume <id>
@@ -190,13 +192,29 @@ func parse(args []string, env func(string) string, stdin io.Reader) (protocol.Re
 		req.Command, req.Args = name, rest[need:]
 		return req, nil
 	}
-	if len(rest) < need || (!f.Text && len(rest) != need) || (f.Text && len(rest) < need+1) {
+	more := f.Text || f.Paths
+	if len(rest) < need || (!more && len(rest) != need) || (more && len(rest) < need+1) {
 		return req, &usageError{fmt.Sprintf("wrong arguments for %q", name)}
 	}
 	req.Command = name
+	restricted := req.Caller.Agent != "" && protocol.AgentName(req.Caller.Agent) != protocol.Lead
+	if f.Paths {
+		if restricted {
+			return req, ErrRestricted
+		}
+		// The sfy process runs in another folder, so it needs absolute paths.
+		rest = slices.Clone(rest)
+		for i := need; i < len(rest); i++ {
+			path, err := filepath.Abs(rest[i])
+			if err != nil {
+				return req, err
+			}
+			rest[i] = path
+		}
+	}
 	if f.File {
 		// A worker or reviewer runs sfy outside the sandbox. A path would let it send any file it can read, so it passes text on stdin.
-		if path := rest[need-1]; path != "-" && req.Caller.Agent != "" && protocol.AgentName(req.Caller.Agent) != protocol.Lead {
+		if path := rest[need-1]; path != "-" && restricted {
 			return req, &usageError{"workers and reviewers pass the text on standard input as -, not as a file path"}
 		}
 		body, err := readFile(rest[need-1], stdin)

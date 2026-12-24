@@ -129,6 +129,44 @@ func TestParseRefusesAFilePathFromAWorkerOrReviewer(t *testing.T) {
 	}
 }
 
+func TestParseGivesTaskShareAbsolutePaths(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	// The working folder may lie behind a link, so the want starts from the folder as the process names it.
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := parse([]string{"task", "share", "t5", "a.md", "sub/b.md"}, envOf(nil), strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := protocol.Request{Command: "task share", Args: []string{"t5", filepath.Join(wd, "a.md"), filepath.Join(wd, "sub", "b.md")}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestParseRefusesTaskShareWithNoPath(t *testing.T) {
+	_, err := parse([]string{"task", "share", "t5"}, envOf(nil), strings.NewReader(""))
+
+	if ue := (*usageError)(nil); !errors.As(err, &ue) {
+		t.Errorf("err = %v, want a usage error", err)
+	}
+}
+
+func TestParseRefusesTaskShareFromAWorkerOrReviewer(t *testing.T) {
+	for _, agent := range []string{"worker-t1", "review-t1-1"} {
+		_, err := parse([]string{"task", "share", "t1", "a.md"}, envOf(map[string]string{"SFY_AGENT": agent}), strings.NewReader(""))
+
+		if !errors.Is(err, ErrRestricted) {
+			t.Errorf("%s: err = %v, want ErrRestricted", agent, err)
+		}
+	}
+}
+
 func TestParseReadsStdinForAWorkerAndAFileForTheLead(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "t.md")
 	if err := os.WriteFile(file, []byte("FILE"), 0o600); err != nil {

@@ -167,7 +167,7 @@ The cost is acceptable for a trial and weak for daily use, because the main prom
 |---|---|---|---|
 | `inbox` | no | yes | The agent cannot read its messages. The loop stops. |
 | `send` | no | yes | It cannot message workers. |
-| `task edit`, `task queue` | no | yes | It cannot prepare tasks that others create. |
+| `task edit`, `task share`, `task queue` | no | yes | It cannot prepare tasks that others create. |
 | `escalate` | no | yes | It cannot escalate. |
 | `down` | yes | no | It can run `sfy down`, which stops its own session mid-command. The engine's permission table gives `down` to the operator only, for that reason. |
 | `sfy`, `sfy up` | yes | no | `cmd/sfy/main.go` blocks these when `SFY_AGENT` is set. A registered agent could run them. If main is not registered yet, a plain `sfy` starts a second main agent. |

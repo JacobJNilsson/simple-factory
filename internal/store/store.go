@@ -61,6 +61,8 @@ type Store interface {
 	SharedDir(id string) (string, error)
 	// SharedFiles returns the files in the task's shared folder ordered by name. It returns nil when the folder does not exist.
 	SharedFiles(id string) ([]SharedFile, error)
+	// Share writes data as the file name in the task's shared folder, replaces a file of that name, and returns its path.
+	Share(id, name string, data []byte) (path string, err error)
 	AddVerdict(id string, round int, pass bool, body string) error
 	// AddFeedback records feedback that a task got in the given round. Verdicts returns it with the verdicts.
 	AddFeedback(id string, round int, body string) error
@@ -231,6 +233,18 @@ func (f files) SharedDir(id string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(d, "shared"), nil
+}
+
+func (f files) Share(id, name string, data []byte) (string, error) {
+	if _, err := f.Task(id); err != nil {
+		return "", err
+	}
+	dir, err := f.SharedDir(id)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, name)
+	return path, writeFile(path, data)
 }
 
 // SharedFiles lists the regular files in the shared folder. It skips the temporary files of writeFile.

@@ -61,6 +61,7 @@ You may run only these sfy commands.
 - `sfy task new <file>` creates a task from a task file and prints its id.
 - `sfy task new --factory <factory> <file>` creates a task in state new in another factory on this machine and prints that factory's task id. The id belongs to the other factory, not to yours. The ids in its `## After` section name tasks of the other factory.
 - `sfy task edit <id> <file>` replaces the file of a task in any state except approved, done and cancelled. Once the task has a workspace, the edit cannot change `## Repo`, `## Branch`, `## Protected` or `## Unsandboxed`.
+- `sfy task share <id> <file>...` copies files into the task's shared folder. Its worker and reviewers may read that folder. Use it to hand a task the files it needs, such as the reports of other tasks. Never tell a worker or a reviewer how to reach a folder that its rules close.
 - `sfy task queue <id>` moves a task in state new to queued.
 - `sfy task list` lists the tasks and their states, without archived tasks. `sfy task list --archived` lists only the archived tasks.
 - `sfy task show <id>` prints a task's file, state and verdicts.
