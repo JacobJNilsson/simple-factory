@@ -707,7 +707,7 @@ func (e *Engine) resumePush(t task.Task) error {
 // RenewPushNotes resumes each worker that waits at its push step, so that it gets the current settings and push note.
 // sfy v0.15.1 told such a worker to run sfy push.
 func (e *Engine) RenewPushNotes() error {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	tasks, err := e.st.Tasks()
 	if err != nil {

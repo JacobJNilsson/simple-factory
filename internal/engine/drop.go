@@ -12,14 +12,14 @@ import (
 
 // SetDrops makes the engine take the drops in the folder on each tick. Without it, the engine reads no drops.
 func (e *Engine) SetDrops(f drop.Folder) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.drops = &f
 }
 
 // PickUpDrops takes the drops that wait in the drop folder. The sfy process runs it once at start, before the first tick.
 func (e *Engine) PickUpDrops() error {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	return e.pickUpDrops()
 }

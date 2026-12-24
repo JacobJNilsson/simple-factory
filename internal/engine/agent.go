@@ -13,7 +13,7 @@ import (
 // SetProcess sets the task process. Without it, the engine runs the embedded default.
 // A running task keeps its position and follows the new process from its next agent.
 func (e *Engine) SetProcess(p process.Process) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.proc = p
 	e.sess.proc = p
