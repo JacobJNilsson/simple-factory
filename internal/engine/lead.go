@@ -59,7 +59,7 @@ func (e *Engine) leadType(req protocol.Request) (string, error) {
 // The sfy process runs it when it stops, because the held texts live in memory only. Held slash commands are dropped.
 // It tries every text. The log and the errors never hold a text.
 func (e *Engine) HandOverTexts() error {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	return e.handOverTexts("it stopped or restarted")
 }

@@ -35,7 +35,7 @@ func (e *Engine) logBackground(what string, err error) {
 	if err == nil {
 		return
 	}
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.logf("%s failed: %v", what, err)
 }

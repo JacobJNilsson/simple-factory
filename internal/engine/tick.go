@@ -15,7 +15,7 @@ import (
 
 // Tick does the periodic work. A step that fails does not stop the later steps, and Tick returns every error.
 func (e *Engine) Tick() error {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	if e.down.Load() {
 		return nil

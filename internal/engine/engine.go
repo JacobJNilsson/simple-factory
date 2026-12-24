@@ -145,9 +145,12 @@ type Engine struct {
 	notesNoted time.Time
 }
 
+// lock takes e.mu. Every method of the engine takes it through here.
+func (e *Engine) lock() { e.mu.Lock() }
+
 // SetNotesFile tells the engine where the lead's notes.md is, so it can tell the lead when the file grows too long.
 func (e *Engine) SetNotesFile(path string) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.notesFile = path
 }
@@ -160,14 +163,14 @@ type LeadSpecs interface {
 
 // SetLead sets where the engine gets the spec of a lead wake. Without it, the lead never wakes.
 func (e *Engine) SetLead(l LeadSpecs) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.lead = l
 }
 
 // SetBackground sets how the engine runs a launcher call outside its lock. New runs each call in a new goroutine.
 func (e *Engine) SetBackground(run func(func())) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.background = run
 }
@@ -175,14 +178,14 @@ func (e *Engine) SetBackground(run func(func())) {
 // SetLog makes the engine write one line to w for each note it types, for each unread agent it skips as not alive,
 // and for each refused command and each accepted report or verdict.
 func (e *Engine) SetLog(w io.Writer) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.log = w
 }
 
 // SetRepoConfig sets how the engine finds the config of a repo folder. Without it, every repo gets the global config.
 func (e *Engine) SetRepoConfig(f func(folder string) (config.Config, error)) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.repoConfig = f
 }
@@ -190,7 +193,7 @@ func (e *Engine) SetRepoConfig(f func(folder string) (config.Config, error)) {
 // SetShareDenied sets the func that returns the folders of sfy that no shared file may come from.
 // sfy task share calls it each time, so the list holds a factory that someone creates later.
 func (e *Engine) SetShareDenied(hidden func() []string) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.shareHidden = hidden
 }
@@ -205,7 +208,7 @@ func (e *Engine) configFor(t task.Task) (config.Config, error) {
 
 // SetRegistration tells the engine where to find the registration of the lead. Without it, no agent counts as registered.
 func (e *Engine) SetRegistration(r Registration) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.reg = r
 }
@@ -231,7 +234,7 @@ func (e *Engine) dropEnvToken(name string) {
 // SetAuth makes the engine take the caller's identity from the session token in each request.
 // Without it, the engine trusts the name in the request.
 func (e *Engine) SetAuth(a Authenticator) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.auth = a
 }
@@ -364,7 +367,7 @@ func (e *Engine) Handle(req protocol.Request) protocol.Answer {
 
 // handleLocked runs handle under the lock. The deferred unlock frees the lock also when a command panics.
 func (e *Engine) handleLocked(req protocol.Request) (protocol.Answer, *outgoing) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	return e.handle(req)
 }

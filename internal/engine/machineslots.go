@@ -31,7 +31,7 @@ type MachineClaim struct {
 
 // SetMachineSlots makes the engine apply max_workers_machine. Without it, only max_workers applies.
 func (e *Engine) SetMachineSlots(m MachineSlots) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.machine = m
 }

@@ -21,7 +21,7 @@ type Factories interface {
 
 // SetFactories lets the lead send to other factories and lets this factory take their relays. Without it, both fail.
 func (e *Engine) SetFactories(f Factories) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.factories = f
 }

@@ -181,7 +181,7 @@ func (e *Engine) wakeLead() {
 
 // leadWoke takes the lock and records the result of a lead start that ran in the background.
 func (e *Engine) leadWoke(err error) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.leadStarted(err)
 }

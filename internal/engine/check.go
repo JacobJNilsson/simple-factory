@@ -83,7 +83,7 @@ type checkRun struct {
 
 // SetChecker sets how the engine runs checks. Without it, a task with a check goes to review at once.
 func (e *Engine) SetChecker(c Checker) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	e.ck = c
 }
@@ -228,7 +228,7 @@ func (e *Engine) runShell(t task.Task, run checkRun, a process.Agent) {
 
 // checkDone takes the result of a command. It ignores a run that endSessions or startWorker dropped.
 func (e *Engine) checkDone(id string, seq int, r CheckResult) {
-	e.mu.Lock()
+	e.lock()
 	defer e.mu.Unlock()
 	run, ok := e.checking[id]
 	if !ok || run.seq != seq {
