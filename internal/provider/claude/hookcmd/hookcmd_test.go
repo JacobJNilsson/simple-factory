@@ -202,10 +202,17 @@ func TestABodyWithAHeaderLineArrivesWhole(t *testing.T) {
 func TestNoteWatchHookRecordsThatTheHooksRan(t *testing.T) {
 	env, path := noteEnv(t, "worker-t1")
 
-	noteHookRun(env, "note-watch")
+	noteHookRunWith(env, "note-watch", `{"transcript_path":"/home/example/1.jsonl"}`)
 
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "hooks-ready")); err != nil {
 		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(filepath.Dir(path), "transcript-path"))
+	if err != nil {
+		t.Fatalf("ReadFile: %s", err)
+	}
+	if string(got) != "/home/example/1.jsonl" {
+		t.Fatalf("transcript-path holds %q", got)
 	}
 }
 

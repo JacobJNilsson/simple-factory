@@ -40,7 +40,7 @@ func drain(path string) (string, error) {
 func hooksRan(t *testing.T, home string) {
 	t.Helper()
 	path, _ := claude.NotePath(home, "worker-t1")
-	if _, err := claude.WatchNote(path, ""); err != nil {
+	if _, err := claude.WatchNote(path, "", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -188,11 +188,15 @@ func TestCommandRemovesTheNoteOfAnEarlierSessionWithTheSameName(t *testing.T) {
 	if ok, err := p.Deliver("worker-t1", "old note", ""); err != nil || !ok {
 		t.Fatalf("ok %v, err %v", ok, err)
 	}
+	path, _ := claude.NotePath(home, "worker-t1")
+	_, err := claude.WatchNote(path, "", "/home/example/1.jsonl")
+	if err != nil {
+		t.Fatalf("WatchNote: %s", err)
+	}
 
 	command(t, p, worker())
 
-	path, _ := claude.NotePath(home, "worker-t1")
-	for _, f := range []string{path, path + ".lock"} {
+	for _, f := range []string{path, path + ".lock", filepath.Join(filepath.Dir(path), "transcript-path")} {
 		if _, err := os.Stat(f); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s survived the session start: %v", f, err)
 		}
@@ -433,7 +437,7 @@ func TestDeliverDeclinesAnUnsafeSessionName(t *testing.T) {
 func TestWatchNoteNamesTheFileInTheSessionStartOutput(t *testing.T) {
 	path := notePath(t)
 
-	out, err := claude.WatchNote(path, "")
+	out, err := claude.WatchNote(path, "", "")
 
 	if err != nil {
 		t.Fatal(err)
@@ -458,7 +462,7 @@ func TestWatchNoteNamesTheFileInTheSessionStartOutput(t *testing.T) {
 func TestWatchNoteNamesTheCwdChangedEvent(t *testing.T) {
 	path := notePath(t)
 
-	out, err := claude.WatchNote(path, "CwdChanged")
+	out, err := claude.WatchNote(path, "CwdChanged", "")
 
 	if err != nil || !strings.Contains(out, `"hookEventName":"CwdChanged"`) || !strings.Contains(out, `"watchPaths":["`+path+`"]`) {
 		t.Fatalf("%q: %v", out, err)
