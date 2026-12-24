@@ -34,6 +34,8 @@ type fakeLauncher struct {
 	// onStart runs after each start that worked.
 	onStart func(session.Spec)
 	stopErr error
+	// onStop runs inside each stop.
+	onStop func(name string)
 	// stopCalls counts the calls to Stop.
 	stopCalls int
 	started   []session.Spec
@@ -114,6 +116,9 @@ func (f *fakeLauncher) Alive(name string) (bool, error) {
 }
 func (f *fakeLauncher) Stop(name string) error {
 	f.stopCalls++
+	if f.onStop != nil {
+		f.onStop(name)
+	}
 	if f.stopErr != nil {
 		return f.stopErr
 	}
@@ -144,7 +149,9 @@ type fakeWorkspaces struct {
 	removeErr   error
 	dirty       map[string]bool
 	beforeCheck func()
-	createErr   error
+	// beforePrepare runs at the start of each Prepare.
+	beforePrepare func()
+	createErr     error
 	// localOnly makes HasRemote report a repo with no remote.
 	localOnly bool
 	// branchErr fails the branch step of Prepare. branchesMade counts the names it gave out.
@@ -184,6 +191,9 @@ func (f *fakeWorkspaces) HasRemote(task.Task) (bool, error) { return !f.localOnl
 
 // Prepare copies a simple version of the real rules, so that tests can seed a legacy task.
 func (f *fakeWorkspaces) Prepare(t task.Task) (task.Prepared, error) {
+	if f.beforePrepare != nil {
+		f.beforePrepare()
+	}
 	p := task.Prepared{Dir: t.Dir, Branch: t.Branch, Lease: t.Lease, PushURL: t.PushURL}
 	if t.Repo != "" {
 		if err := f.chooseBranch(t, &p); err != nil {
@@ -277,7 +287,9 @@ func newEnv(t *testing.T) env {
 	l, ch, ws := &fakeLauncher{refused: []string{"/clear", "/exit"}}, &fakeChannel{}, &fakeWorkspaces{}
 	cfg := config.Config{ReviewRounds: 3, MaxWorkers: 2, ResendMinutes: 5, NoteFallbackAfter: 4 * time.Second, Models: config.Models{Worker: "work-model", Reviewer: "rev-model"}}
 	clock := &fakeClock{now: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)}
-	return env{home, st, l, ch, ws, clock, engine.New(st, l, ch, ws, cfg, clock)}
+	e := engine.New(st, l, ch, ws, cfg, clock)
+	engine.ApplyHooksInline(e)
+	return env{home, st, l, ch, ws, clock, e}
 }
 
 const taskFile = "# Title\n\n## Description\n\nDo it.\n\n## Goal\n\nDone.\n"

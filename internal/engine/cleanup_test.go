@@ -235,11 +235,12 @@ func (s slowStop) Stop(name string) error {
 	return s.fakeLauncher.Stop(name)
 }
 
-// After the first tick ended the sessions of an approved task, a hook no longer waits for stops during a tick.
-func TestHookBusyDoesNotWaitForTheSessionsOfAnApprovedTaskAfterTheFirstTick(t *testing.T) {
+// After the first tick ended the sessions of an approved task, a command no longer waits for stops during a tick.
+func TestACommandDoesNotWaitForTheSessionsOfAnApprovedTaskAfterTheFirstTick(t *testing.T) {
 	v := newEnv(t)
 	v.seed(t, task.Approved, 4)
-	const delay = 100 * time.Millisecond
+	// A command's file work takes less than three delays, and a tick that stopped the six sessions again takes six.
+	const delay = 200 * time.Millisecond
 	cfg := config.Config{ReviewRounds: 3, MaxWorkers: 2, ResendMinutes: 5, NoteFallbackAfter: 4 * time.Second}
 	e := engine.New(v.st, slowStop{v.l, delay}, v.ch, v.ws, cfg, v.clock)
 	if err := e.Tick(); err != nil {
@@ -250,7 +251,7 @@ func TestHookBusyDoesNotWaitForTheSessionsOfAnApprovedTaskAfterTheFirstTick(t *t
 	go func() { _ = e.Tick(); close(tickDone) }()
 	time.Sleep(delay / 2)
 	began := time.Now()
-	a := e.Handle(protocol.Request{Caller: protocol.Caller{Agent: "lead"}, Command: "hook busy"})
+	a := e.Handle(protocol.Request{Caller: protocol.Caller{Agent: "lead"}, Command: "status"})
 	waited := time.Since(began)
 	<-tickDone
 
@@ -259,8 +260,8 @@ func TestHookBusyDoesNotWaitForTheSessionsOfAnApprovedTaskAfterTheFirstTick(t *t
 	if v.l.stopCalls != 6 {
 		t.Fatalf("stop calls %d", v.l.stopCalls)
 	}
-	if waited >= delay {
-		t.Fatalf("hook busy answered after %v", waited)
+	if waited >= 3*delay {
+		t.Fatalf("status answered after %v", waited)
 	}
 }
 

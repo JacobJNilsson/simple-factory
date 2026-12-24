@@ -16,6 +16,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/drop"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
+	"github.com/JacobJNilsson/simple-factory/internal/engine/hookqueue"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/wakecap"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
@@ -135,6 +136,12 @@ type Engine struct {
 	shareHidden func() []string
 	// wakeCap holds the sessions that the next tick may wake, and the recent wakes that wake.max_per_hour counts.
 	wakeCap *wakecap.Wakes
+	// hooks holds the hook reports that wait for the next holder of mu.
+	hooks *hookqueue.Queue
+	// applying is true from the start of a background applier until it finds no report left.
+	applying atomic.Bool
+	// runApplier runs the applier of hook reports. New runs it in a new goroutine.
+	runApplier func(func())
 	// lead gives the spec of a lead wake. Without it, the lead never wakes.
 	lead LeadSpecs
 	// background runs a launcher call outside the lock, so a slow lead start blocks no command or tick.
@@ -147,8 +154,12 @@ type Engine struct {
 	notesNoted time.Time
 }
 
-// lock takes e.mu. Every method of the engine takes it through here.
-func (e *Engine) lock() { e.mu.Lock() }
+// lock takes e.mu and applies the waiting hook reports, so its caller sees every report that arrived before.
+// Every method of the engine takes e.mu through here.
+func (e *Engine) lock() {
+	e.mu.Lock()
+	e.applyHooks()
+}
 
 // SetNotesFile tells the engine where the lead's notes.md is, so it can tell the lead when the file grows too long.
 func (e *Engine) SetNotesFile(path string) {
@@ -179,6 +190,7 @@ func (e *Engine) SetBackground(run func(func())) {
 
 // SetLog makes the engine write one line to w for each note it types, for each unread agent it skips as not alive,
 // and for each refused command and each accepted report or verdict.
+// Call it before Handle runs, because a hook report reads the log without the engine's lock.
 func (e *Engine) SetLog(w io.Writer) {
 	e.lock()
 	defer e.mu.Unlock()
@@ -235,6 +247,7 @@ func (e *Engine) dropEnvToken(name string) {
 
 // SetAuth makes the engine take the caller's identity from the session token in each request.
 // Without it, the engine trusts the name in the request.
+// Call it before Handle runs, because a hook report reads the authenticator without the engine's lock.
 func (e *Engine) SetAuth(a Authenticator) {
 	e.lock()
 	defer e.mu.Unlock()
@@ -271,9 +284,11 @@ func (e *Engine) logf(format string, args ...any) {
 func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg config.Config, c Clock) *Engine {
 	e := &Engine{st: st, l: l, w: w, cfg: cfg, c: c, startFails: map[string]int{}, cleanupRetries: map[string]*cleanupRetry{}, depNoted: map[string]bool{}, slotWait: map[string]time.Time{}, checking: map[string]checkRun{}, proc: process.Default(), started: c.Now(),
 		wakeCap:    wakecap.New(cfg.Wake.MaxPerHour),
-		background: func(f func()) { go f() }}
+		background: func(f func()) { go f() },
+		hooks:      hookqueue.New(maxQueuedHooks),
+		runApplier: func(apply func()) { go apply() }}
 	e.sess = &sessions{
-		l: l, cfg: cfg, proc: e.proc, logf: e.logf,
+		l: l, cfg: cfg, proc: e.proc, logf: e.logf, hooks: e.hooks,
 		taskFile:      func(id string) (string, error) { return e.st.TaskFile(id) },
 		sharedDir:     func(id string) (string, error) { return e.st.SharedDir(id) },
 		sharedFiles:   func(id string) ([]store.SharedFile, error) { return e.st.SharedFiles(id) },
@@ -359,9 +374,23 @@ var handlers = map[string]handler{
 	protocol.RelayTaskCommand: (*Engine).relayTask,
 }
 
-// Handle runs one command and returns its answer.
+// maxQueuedHooks is the most hook reports that wait for the engine, so an engine that hangs cannot grow the queue without end.
+const maxQueuedHooks = 1000
+
+// queuedHooks holds the code of each hook command that answers before the engine applies it.
+// Reading handlers in applyHooks is an initialization cycle to Go, because some handlers start background work that calls lock.
+var queuedHooks = map[string]handler{
+	"hook busy":      (*Engine).hookBusy,
+	"hook tool-done": (*Engine).hookToolDone,
+	"hook took":      (*Engine).hookTook,
+}
+
+// Handle runs one command and returns its answer. A queued hook report answers without the lock and takes effect later.
 // A send to another factory leaves the lock before it calls that factory's sfy process.
 func (e *Engine) Handle(req protocol.Request) protocol.Answer {
+	if _, queued := queuedHooks[req.Command]; queued {
+		return e.queueHook(req)
+	}
 	ans, out := e.handleLocked(req)
 	if out != nil {
 		return relayOut(*out)

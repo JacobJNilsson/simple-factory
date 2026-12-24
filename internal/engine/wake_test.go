@@ -29,7 +29,9 @@ func newWakeEnv(t *testing.T, wake config.Wake) env {
 		Models: config.Models{Worker: "work-model", Reviewer: "rev-model"}, Wake: wake,
 	}
 	clock := &fakeClock{now: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)}
-	return env{home, st, l, ch, ws, clock, engine.New(st, l, ch, ws, cfg, clock)}
+	e := engine.New(st, l, ch, ws, cfg, clock)
+	engine.ApplyHooksInline(e)
+	return env{home, st, l, ch, ws, clock, e}
 }
 
 // wakeAll turns waking on for workers and reviewers, with the default cap.

@@ -40,6 +40,7 @@ func (v env) tickAt(t *testing.T, asked time.Time, minute int) {
 func (v *env) restart(st store.Store) {
 	cfg := config.Config{ReviewRounds: 3, MaxWorkers: 2, ResendMinutes: 5}
 	v.e = engine.New(st, v.l, v.ch, v.ws, cfg, v.clock)
+	engine.ApplyHooksInline(v.e)
 }
 
 // twoBlocked starts the workers of t1 and t2 and lets both report blocked.

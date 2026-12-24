@@ -22,6 +22,8 @@ func (e *Engine) Tick() error {
 	}
 	var errs []error
 	for _, step := range []func() error{e.pickUpDrops, e.wakeSessions, e.startQueued, e.noteBlocks, e.resendNotes, e.retryCleanup, e.checkWorkers, e.archiveDone} {
+		// A step can be slow, so a report that arrived during it takes effect before the next one.
+		e.applyHooks()
 		errs = append(errs, step())
 	}
 	return errors.Join(errs...)
