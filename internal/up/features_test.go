@@ -1,6 +1,7 @@
 package up
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -27,6 +28,8 @@ func answerOnce(t *testing.T, home string, ans protocol.Answer) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
+		// Read the whole request first so the client's write cannot hit a closed socket.
+		_, _ = bufio.NewReader(conn).ReadBytes('\n')
 		_ = json.NewEncoder(conn).Encode(ans)
 	}()
 }
