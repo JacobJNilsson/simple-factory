@@ -33,6 +33,8 @@ type record struct {
 	class class
 	// marks holds the ids of the marks, and is empty for an ignored or a broken record.
 	marks []string
+	// oldest is set for a dequeue record, which names no text and takes the oldest one from the queue.
+	oldest bool
 }
 
 // transcriptLine holds the fields of a transcript line that can say something about a text.
@@ -106,8 +108,10 @@ func (l *transcriptLine) queueOperation() record {
 	switch l.Operation {
 	case "enqueue":
 		return marked(queued, contentText(l.Content))
-	case "remove", "dequeue":
+	case "remove":
 		return marked(dequeued, contentText(l.Content))
+	case "dequeue":
+		return record{class: dequeued, oldest: true}
 	}
 	return record{class: ignored}
 }
