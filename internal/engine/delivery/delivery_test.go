@@ -534,6 +534,72 @@ func TestTheLogSaysWhatEmptiedTheUnreadList(t *testing.T) {
 	}
 }
 
+// A hook empties the note file before it marks the messages read, so a hook that is killed between the two loses the text.
+func TestAMessageThatStaysUnreadOutsideTheNoteFileIsQueuedAgainAfter30Seconds(t *testing.T) {
+	// hookDies empties the note file and marks nothing read.
+	hookDies := func(r *rig) { r.ch.pending[worker] = nil }
+	tests := []struct {
+		name string
+		then func(r *rig)
+		want int
+	}{
+		{"the hook died", hookDies, 2},
+		{"the hook died after sfy typed the note", func(r *rig) {
+			r.turnEnded(worker)
+			r.advance(5 * time.Second)
+			r.tick(worker)
+			hookDies(r)
+		}, 2},
+		{"the hook took it", func(r *rig) { r.ch.take(t, worker) }, 1},
+		{"sfy holds the notes", func(r *rig) { hookDies(r); r.held[worker] = true }, 1},
+		{"the session is gone", func(r *rig) { hookDies(r); r.panes.dead = map[string]bool{worker: true} }, 1},
+		{"the file still holds it", func(*rig) {}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRig(t)
+			r.ch.canDeliver = true
+			r.d.Busy(worker)
+			r.message(worker, "Please rebase.")
+			tt.then(r)
+
+			r.tick(worker)
+			r.advance(30*time.Second - time.Nanosecond)
+			r.tick(worker)
+			if len(r.ch.delivered) != 1 {
+				t.Fatalf("delivered before 30 seconds: %q", r.ch.delivered)
+			}
+			r.advance(time.Nanosecond)
+			r.tick(worker)
+
+			if len(r.ch.delivered) != tt.want {
+				t.Fatalf("delivered %q, want %d", r.ch.delivered, tt.want)
+			}
+		})
+	}
+}
+
+func TestSfyTypesTheNoteAfterTheGraceWhenTheHookDiesAtEveryRequeue(t *testing.T) {
+	// The grace spans several requeues, so a requeue that restarted it would put off the note for ever.
+	r := newRigWith(t, 5*time.Minute, true)
+	r.ch.canDeliver = true
+	r.turnEnded(worker)
+	r.message(worker, "Please rebase.")
+	r.ch.pending[worker] = nil
+	r.tick(worker)
+	for range 9 {
+		r.advance(30 * time.Second)
+		r.tick(worker)
+		r.ch.pending[worker] = nil
+	}
+	r.wantNothingTyped()
+
+	r.advance(30 * time.Second)
+	r.tick(worker)
+
+	r.wantTyped(worker + ": " + newNote)
+}
+
 func TestAQueuedMessageThatTheTurnEndDrainTookIsNeverTyped(t *testing.T) {
 	r := newRig(t)
 	r.ch.canDeliver = true

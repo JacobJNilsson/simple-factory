@@ -29,6 +29,9 @@ const (
 	// signWait is how long a text that the hook took waits for a hook report.
 	// It is short because a turn that starts reports busy at once, and a longer wait lets an unrelated turn hide the loss.
 	signWait = time.Minute
+	// requeueWait is how long messages stay unread outside the note file before sfy puts them in it again.
+	// A hook empties the file before it marks them read, so the wait outlasts the 10 seconds that Claude Code gives a hook.
+	requeueWait = 30 * time.Second
 
 	// lead is the one receiver that gets messages from other agents as blocks of data.
 	lead = "lead"
@@ -116,6 +119,10 @@ type session struct {
 	inboxRead bool
 	// notedID is the id of the newest unread message that the last note covered.
 	notedID string
+	// inFile is true from when sfy puts messages in the note file until a tick finds none unread.
+	inFile bool
+	// emptySince is when a tick first found the note file empty while those messages were unread. It is zero while the file holds text.
+	emptySince time.Time
 	// skipLogged is true after the log named this session as not alive, until it lives again.
 	skipLogged bool
 	// held lists the plain notes that wait until the session waits for input, oldest first.
@@ -620,6 +627,7 @@ func (d *Delivery) tickOne(name string) error {
 		return errors.Join(append(errs, err)...)
 	}
 	if len(unread) == 0 {
+		s.inFile, s.emptySince = false, time.Time{}
 		if !s.hookedAt.IsZero() {
 			d.logEmptied(name, s)
 			// Empty unread mail is no proof of a turn, so only a hook report ends the wait.
@@ -634,6 +642,7 @@ func (d *Delivery) tickOne(name string) error {
 		}
 		return errors.Join(errs...)
 	}
+	d.requeueUntaken(name, s, unread)
 	if !s.hookedAt.IsZero() {
 		// A busy session reads its notes between tool calls or at the turn end, however long the turn runs.
 		if s.waiting && d.d.Now().Sub(s.hookedAt) >= d.d.Grace {
@@ -649,6 +658,32 @@ func (d *Delivery) tickOne(name string) error {
 		errs = append(errs, d.noteMessages(name, "resend"))
 	}
 	return errors.Join(errs...)
+}
+
+// requeueUntaken puts the unread messages back in the note file, when the file stayed empty for requeueWait.
+// A hook that dies after it emptied the file leaves them so.
+func (d *Delivery) requeueUntaken(name string, s *session, unread []store.Message) {
+	if !s.inFile || d.d.Channel.Pending(name) {
+		s.emptySince = time.Time{}
+		return
+	}
+	now := d.d.Now()
+	if s.emptySince.IsZero() {
+		s.emptySince = now
+	}
+	if now.Sub(s.emptySince) < requeueWait || !d.reachable(name) {
+		return
+	}
+	s.emptySince = time.Time{}
+	if !d.deliverMessages(name, unread) {
+		return
+	}
+	s.notedID = newestID(unread)
+	// An earlier hookedAt stays, so hooks that keep dying do not put off the typed note.
+	if s.hookedAt.IsZero() {
+		s.hookedAt = now
+	}
+	d.logf("messages queued again in the note file of %s: the file was empty and they stayed unread", name)
 }
 
 // Inbox returns the unread messages of a session, then its stuck text, as sfy inbox prints them. It marks the messages read.
@@ -777,6 +812,7 @@ func (d *Delivery) deliverMessages(name string, msgs []store.Message) bool {
 		if !delivered {
 			return false
 		}
+		d.session(name).inFile = true
 	}
 	return true
 }

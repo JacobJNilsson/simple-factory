@@ -180,7 +180,7 @@ func hookEventName(stdin io.Reader) string {
 func agentName(env func(string) string) string { return protocol.AgentName(env("SFY_AGENT")) }
 
 // noteHook runs the two hooks that deliver notes through the session's note file. It needs no sfy process.
-// note-watch prints the SessionStart or CwdChanged output that names the file. note prints the file's text to stderr, reports the taken text and exits with exitWake.
+// note-watch prints the SessionStart or CwdChanged output that names the file. note prints the file's text to stderr, reports the take and exits with exitWake.
 // A caller with no session name, such as a registered lead, gets no output and exit code 0.
 func noteHook(event string, env func(string) string, stdin io.Reader, stdout, stderr io.Writer, caller func() protocol.Caller) int {
 	path, ok := claude.NotePath(config.Home(env), agentName(env))
@@ -196,17 +196,14 @@ func noteHook(event string, env func(string) string, stdin io.Reader, stdout, st
 		_, _ = fmt.Fprintln(stdout, out)
 		return exitOK
 	}
-	text, ids, err := drainNoteText(env, path)
-	if text != "" {
-		reportTook(env, caller(), text, ids)
-		_, _ = fmt.Fprintln(stderr, text)
-		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "sfy: %v\n", err)
-		}
-		return exitWake
-	}
+	took, err := takeNote(env, path, stderr, caller)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "sfy: %v\n", err)
+	}
+	switch {
+	case took:
+		return exitWake
+	case err != nil:
 		return exitFailed
 	}
 	return exitOK
@@ -242,14 +239,15 @@ func reportMainConversation(command string, env func(string) string, stdin io.Re
 	return exitOK
 }
 
-// reportTook tells the sfy process which text the hook took from the note file. The report is no proof that a turn runs.
-func reportTook(env func(string) string, caller protocol.Caller, text string, ids []string) {
-	report(env, protocol.Request{Caller: caller, Command: "hook took", Args: ids, Body: text})
-}
+// tookReportTimeout limits the report of taken text.
+// Claude Code kills the hook after 10 seconds, and it then gets neither the printed text nor the exit code.
+const tookReportTimeout = time.Second
 
-// report sends req to the sfy process. The agent needs no answer, so a failed report is ignored.
-func report(env func(string) string, req protocol.Request) {
-	_, _ = server.Call(socketPath(env), req)
+// reportTook tells the sfy process which text the hook took from the note file. The report is no proof that a turn runs.
+// A failed report is silent, because the agent could read a line about it on stderr as a part of the text.
+func reportTook(env func(string) string, caller protocol.Caller, text string, ids []string) {
+	req := protocol.Request{Caller: caller, Command: "hook took", Args: ids, Body: text}
+	_, _ = server.CallWithin(socketPath(env), req, tookReportTimeout)
 }
 
 // socketPath returns the socket of the sfy process of the session's factory.
@@ -257,18 +255,26 @@ func socketPath(env func(string) string) string {
 	return filepath.Join(config.Home(env), "sfy.sock")
 }
 
-// drainNoteText empties the note file at path and returns the text that still waits, with the ids of its messages.
-// It marks the delivered messages read, even when it returns an error together with text.
-func drainNoteText(env func(string) string, path string) (string, []string, error) {
+// takeNote empties the note file at path, prints the text that still waits to stderr and reports it to the sfy process.
+// It reports whether text waited, which it may do together with an error.
+// It marks the messages read last, so a hook that dies earlier leaves them unread and sfy queues them again.
+func takeNote(env func(string) string, path string, stderr io.Writer, caller func() protocol.Caller) (bool, error) {
 	entries, err := claude.DrainNote(path)
 	if err != nil {
-		return "", nil, err
+		return false, err
 	}
-	return takeDelivered(store.Files(config.Home(env)), agentName(env), entries)
+	st := store.Files(config.Home(env))
+	text, ids, err := waitingText(st, agentName(env), entries)
+	if err != nil || text == "" {
+		return false, err
+	}
+	_, _ = fmt.Fprintln(stderr, text)
+	reportTook(env, caller(), text, ids)
+	return true, st.MarkRead(agentName(env), ids)
 }
 
 // turnEndedHook is the Stop hook of a started session. It drains the note file first, so a message that came during the turn reaches the agent at the turn end at the latest.
-// When text waits, it reports the taken text to sfy, prints the text to stderr and exits with exitWake, which keeps the turn going.
+// When text waits, it prints the text to stderr, reports the take to sfy and exits with exitWake, which keeps the turn going.
 // Otherwise it reports the turn end. A failed drain never blocks the turn end.
 func turnEndedHook(env func(string) string, stdin io.Reader, stderr io.Writer, caller func() protocol.Caller, send Sender) (int, error) {
 	req, err := request("turn-ended", stdin, caller())
@@ -277,23 +283,21 @@ func turnEndedHook(env func(string) string, stdin io.Reader, stderr io.Writer, c
 		return exitFailed, nil
 	}
 	if path, ok := claude.NotePath(config.Home(env), agentName(env)); ok {
-		text, ids, err := drainNoteText(env, path)
+		took, err := takeNote(env, path, stderr, func() protocol.Caller { return req.Caller })
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "sfy: %v\n", err)
 		}
-		if text != "" {
-			// The turn goes on, so sfy must not count the session as waiting. A failed report must not hide the text.
-			reportTook(env, req.Caller, text, ids)
-			_, _ = fmt.Fprintln(stderr, text)
+		// The turn goes on, so sfy must not hear of a turn end and count the session as waiting.
+		if took {
 			return exitWake, nil
 		}
 	}
 	return send(config.Home(env), req, replyFor("turn-ended")), nil
 }
 
-// takeDelivered returns the text of the entries that still wait, with the ids of their messages, and marks those read.
+// waitingText returns the text of the entries that still wait, with the ids of their messages.
 // An entry for a message that sfy inbox already showed, or that an earlier entry already carried, adds nothing.
-func takeDelivered(st store.Store, agent string, entries []claude.Entry) (string, []string, error) {
+func waitingText(st store.Store, agent string, entries []claude.Entry) (string, []string, error) {
 	unread := map[string]bool{}
 	if slices.ContainsFunc(entries, func(e claude.Entry) bool { return e.ID != "" }) {
 		msgs, err := st.Unread(agent)
@@ -315,5 +319,5 @@ func takeDelivered(st store.Store, agent string, entries []claude.Entry) (string
 		}
 		texts = append(texts, e.Text)
 	}
-	return strings.Join(texts, "\n\n"), ids, st.MarkRead(agent, ids)
+	return strings.Join(texts, "\n\n"), ids, nil
 }
