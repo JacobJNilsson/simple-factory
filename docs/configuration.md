@@ -420,7 +420,7 @@ A task in `working`, `review` or `feedback` holds its worker slot. It frees the 
 
 With one task in the queue, the note starts as in "Task t2 has waited 10 minutes for a worker slot."
 
-A new queued task gives no new note. sfy sends the note again when a blocked agent holds a slot in one more task. After no task in the factory waits for a slot, the next wait gets its own note. After a restart, sfy sends no note for a queue that was due before the restart, until a blocked agent holds a slot in one more task.
+A new queued task gives no new note. sfy sends the note again when a blocked agent holds a slot in one more task. After no task in the factory waits for a slot, the next wait gets its own note. A restart sends no second note while the task that had waited longest still waits.
 
 When `max_workers_machine` holds the queue back and `max_workers` does not, the note also counts the active tasks on the machine. sfy then sends the note even when no task in this factory holds a slot.
 
