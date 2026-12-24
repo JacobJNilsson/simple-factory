@@ -3,6 +3,7 @@ package engine_test
 // The tests in this file check that the busy, tool-done, took, turn-ended, idle and permission hooks answer without the engine's lock,
 // and that the engine applies their reports in the order they arrived, before any later command.
 // A refused report answers an error and logs it.
+// sfy also drops a report of a session that it stopped.
 
 import (
 	"bytes"
@@ -225,6 +226,21 @@ func TestAReportFromAnEarlierSessionIsDropped(t *testing.T) {
 				t.Fatalf("%d appliers held, %d drop lines, want %d:\n%s", len(*held), got, tc.wantDropped, &log)
 			}
 		})
+	}
+}
+
+func TestALeadWakeDropsTheReportsOfTheOldLeadSession(t *testing.T) {
+	v := goneLead(t, true, true)
+	var log bytes.Buffer
+	v.e.SetLog(&log)
+	v.holdHooks()
+	v.l.onStop = func(string) { mustOK(t, v.run("lead", "", "hook busy", "")) }
+	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
+
+	v.tick(t)
+
+	if !strings.Contains(log.String(), "dropped 1 hook reports of lead from before its start or stop") {
+		t.Fatalf("log:\n%s", &log)
 	}
 }
 
