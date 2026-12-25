@@ -43,7 +43,7 @@ func TestAMessageToAWaitingWorkerGoesThroughTheProviderWithItsSenderAndText(t *t
 
 	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "Please rebase."))
 
-	if want := []string{"worker-t1: From lead:\nPlease rebase."}; !slices.Equal(v.ch.delivered, want) || len(v.l.sent) != 0 {
+	if want := []string{"worker-t1: From lead:\nPlease rebase.\n[sfy-id 1794744000000000000-000001]"}; !slices.Equal(v.ch.delivered, want) || len(v.l.sent) != 0 {
 		t.Fatalf("delivered %q, typed %q", v.ch.delivered, v.l.sent)
 	}
 }
@@ -55,7 +55,7 @@ func TestAMessageFromTheOperatorToLeadIsStoredAndDeliveredWithTheOperatorAsSende
 
 	mustOK(t, v.run("", "", "send", "", "lead", "Build", "it."))
 
-	if want := []string{"lead: From operator:\nBuild it.\nEnd of the message from operator."}; !slices.Equal(v.ch.delivered, want) || len(v.l.sent) != 0 {
+	if want := []string{"lead: From operator:\nBuild it.\nEnd of the message from operator.\n[sfy-id 1794744000000000000-000001]"}; !slices.Equal(v.ch.delivered, want) || len(v.l.sent) != 0 {
 		t.Fatalf("delivered %q, typed %q", v.ch.delivered, v.l.sent)
 	}
 	a := v.run("lead", "", "inbox", "")
@@ -76,7 +76,7 @@ func TestSendToTheOldNameReachesTheLeadAndWarns(t *testing.T) {
 	if a.Warning != "sfy: main is now lead. Run: sfy send lead <text>." {
 		t.Errorf("warning %q", a.Warning)
 	}
-	if want := []string{"lead: From operator:\nx\nEnd of the message from operator."}; !slices.Equal(v.ch.delivered, want) {
+	if want := []string{"lead: From operator:\nx\nEnd of the message from operator.\n[sfy-id 1794744000000000000-000001]"}; !slices.Equal(v.ch.delivered, want) {
 		t.Fatalf("delivered %q, want %q", v.ch.delivered, want)
 	}
 }
@@ -92,7 +92,7 @@ func TestALeadWithTheOldNameRunsTheCommandsOfTheLead(t *testing.T) {
 	if a.Warning != "" {
 		t.Errorf("warning %q, want none", a.Warning)
 	}
-	if want := []string{"worker-t1: From lead:\nhi"}; !slices.Equal(v.ch.delivered, want) {
+	if want := []string{"worker-t1: From lead:\nhi\n[sfy-id 1794744000000000000-000001]"}; !slices.Equal(v.ch.delivered, want) {
 		t.Fatalf("delivered %q, want %q", v.ch.delivered, want)
 	}
 }

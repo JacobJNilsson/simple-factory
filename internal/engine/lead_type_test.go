@@ -233,9 +233,9 @@ func TestHandOverTextsSendsTheHeldTextsAsMessagesAndDropsTheCommands(t *testing.
 				t.Fatal(err)
 			}
 			if tc.canDeliver {
-				if want := []string{"lead: From sfy:\n" + statement,
-					"lead: From operator:\nWeb: first\nEnd of the message from operator.",
-					"lead: From operator:\nWeb: second\nEnd of the message from operator."}; !slices.Equal(v.ch.delivered, want) {
+				if want := []string{"lead: From sfy:\n" + statement + "\n[sfy-id 1794744000000000000-000001]",
+					"lead: From operator:\nWeb: first\nEnd of the message from operator.\n[sfy-id 1794744000000000000-000002]",
+					"lead: From operator:\nWeb: second\nEnd of the message from operator.\n[sfy-id 1794744000000000000-000003]"}; !slices.Equal(v.ch.delivered, want) {
 					t.Fatalf("delivered %q, want %q", v.ch.delivered, want)
 				}
 				return
