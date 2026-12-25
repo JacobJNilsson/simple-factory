@@ -1,6 +1,6 @@
 package engine_test
 
-// The tests in this file check that the busy, tool-done, took, turn-ended, idle and permission hooks answer without the engine's lock,
+// The tests in this file check that the busy, tool-done, working, took, turn-ended, idle and permission hooks answer without the engine's lock,
 // and that the engine applies their reports in the order they arrived, before any later command.
 // A refused report answers an error and logs it.
 // sfy also drops a report of a session that it stopped.
@@ -67,6 +67,7 @@ func TestAHookReportAnswersWhileAMultiplexerCallHoldsTheLock(t *testing.T) {
 	}{
 		{"lead", "", "hook busy", "", nothing, typesIntoTurn, ""},
 		{"lead", "", "hook tool-done", "", nothing, typesIntoTurn, ""},
+		{"lead", "", "hook working", "", nothing, typesIntoTurn, ""},
 		{"lead", "", "hook took", "From operator:\nPlease rebase.", nothing, typesTheTakenText, ""},
 		{"worker-t1", "t1", "hook turn-ended", "", nothing, remindsTheWorker, ""},
 		{"lead", "", "hook idle", "", holdsACommand, typesTheHeldCommand, ""},

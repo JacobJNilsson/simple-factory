@@ -383,6 +383,7 @@ const maxQueuedHooks = 1000
 var queuedHooks = map[string]handler{
 	"hook busy":       (*Engine).hookBusy,
 	"hook tool-done":  (*Engine).hookToolDone,
+	"hook working":    (*Engine).hookWorking,
 	"hook took":       (*Engine).hookTook,
 	"hook turn-ended": (*Engine).hookTurnEnded,
 	"hook idle":       (*Engine).hookIdle,
