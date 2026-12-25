@@ -13,7 +13,7 @@ The operator declined registration of a running agent (designs 2 and 3 below, an
 - Without `whoami`, or when it fails or prints nothing, sfy starts the main agent through `start` and `show_main` as before.
 - `mux.Registered` in `internal/mux` sends the calls for the session `main` to the recorded address. It removes the record when `alive` reports the address gone, and after a stop.
 - `sfy down` stops the main agent through `stop` with the recorded address. `sfy restart` keeps the main agent and sends it the note. Neither one replaces its own process.
-- The tmux set, `docs/herdr.md` and `docs/rex.md` have a `whoami` line. The Herdr and Rex lines were not run against a live terminal, as in the checks below.
+- The tmux set and `docs/rex.md` have a `whoami` line. The Rex line was not run against a live terminal, as in the checks below.
 
 ## Status update, 2026-11-16
 
@@ -57,7 +57,7 @@ The text below is the investigation as it stood before the decisions.
 
 Limits of this investigation:
 
-- The worker's environment sets no `TMUX_PANE`, `HC_TERMINAL_ID`, `REX_BLOCK` or `REX_SESSION`. No `whoami` template ran against a live terminal.
+- The worker's environment sets no `TMUX_PANE`, `REX_BLOCK` or `REX_SESSION`. No `whoami` template ran against a live terminal.
 - `tmux new-session` fails in the sandbox with `fork failed: Operation not permitted`. A live interactive Claude Code session could not start.
 - The Rex server socket is blocked in the sandbox, as `docs/rex.md` records.
 
@@ -85,20 +85,17 @@ Each tool already has a command that prints the value, and the value already wor
 | Set | Variable | `whoami` template | Works as `{name}` in the existing set |
 |---|---|---|---|
 | tmux | `TMUX_PANE` | `tmux display-message -p -t "$TMUX_PANE" '#{session_name}'` | Yes. The set uses `-t ={name}:`, which takes a session name. |
-| Herdr | `HC_TERMINAL_ID` | `hc get --json`, then the `address` field, the way `show_main` in `docs/herdr.md` does | Yes. `hc send`, `hc get` and `hc kill` accept an address. |
 | Rex | `REX_SESSION`, `REX_BLOCK` | `printf '%s' "$REX_SESSION"` | Yes for `-s {name}`. The block problem in `docs/rex.md` stays. |
 
 What was checked:
 
-- read: `hc get --help` and `hc --help` say that `get` picks the current terminal when the terminal argument is missing. The argument takes "`t7`, a name, or `machine/t7`".
 - read: `rex whoami --help` exists and prints "identity, server, and location".
 - read: `docs/rex.md` says Rex sets `REX_SESSION` and `REX_BLOCK` in each terminal it opens.
-- not run: all three `whoami` lines. Run each one inside a terminal of its tool and check that the printed value works in the set's Alive template.
+- not run: both `whoami` lines. Run each one inside a terminal of its tool and check that the printed value works in the set's Alive template.
 
 **Care for each set.**
 
 - tmux. The address is a session, so Send types into the session's active pane. If the operator moved to another pane or window, the note lands there. A pane id such as `%3` is exact, but the set's `={name}:` form rejects it. A tmux user needs a second Send template, which is more core.
-- Herdr. The terminal address is exact. `hc` also holds sends while the operator types a draft (`draft_wait` in `hc --help`), which helps a main agent that the operator uses.
 - Rex. Session scope has the same moving-focus problem as tmux. `docs/rex.md` already lists it for started sessions.
 
 Without a `whoami` template, `sfy up --register <address>` could take the address as an argument. That adds an argument and no template, but the operator must find the address by hand.
@@ -197,8 +194,8 @@ For each template, what sfy should run on a session it did not start.
 | Alive | Yes | It is read-only. `tick.go` and `ensure` need it to know that main runs, and to find a stale address. |
 | Send | Yes | It delivers notes. |
 | Notify | Yes | It draws attention to the operator's own terminal. |
-| Show, `show_main` | No | The operator is already in that terminal. Herdr's `show_main` would move the terminal. |
-| Stop | No | In tmux, `kill-session` ends the operator's session with every other pane. In Herdr, `hc kill` ends the program in a terminal that the operator uses. The operator started this terminal, so the operator ends it. |
+| Show, `show_main` | No | The operator is already in that terminal. |
+| Stop | No | In tmux, `kill-session` ends the operator's session with every other pane. The operator started this terminal, so the operator ends it. |
 
 **`sfy down` (read, `internal/engine/down.go`).** `downCommand` lists `main` first and stops it when Alive is true. For a registered agent it must skip the stop and say so, for example "Left main running. It is registered, so sfy did not start it." That changes the SPEC line "Stops every agent session".
 
@@ -236,7 +233,7 @@ The operator opens a terminal, or quits the agent in it, and runs `sfy up --here
   - `up`: the `--here` flag, a Start that execs and skips `mux.Start`, and the stale-address cleanup. About 60 lines.
   - `engine`: skip Stop and Show for a registered main in `down`. About 15 lines.
   - Total: about 115 lines of code and about 115 of tests.
-- Template sets: add one `whoami` line to tmux, Herdr and Rex. The other templates stay.
+- Template sets: add one `whoami` line to tmux and Rex. The other templates stay.
 - Hooks, prompt and identity: all as today, because sfy starts claude.
 - What breaks:
   - The terminal's shell is gone. Closing the terminal ends the agent.
@@ -266,7 +263,7 @@ The agent runs `sfy up --register` in its own Bash tool. sfy stores the address 
 
 ### Design 3. No registration. Move the main terminal with the existing templates
 
-The operator keeps `sfy` as it is. The set's `start`, `show_main` and a tool command that moves the terminal place main where the operator wants it, for example `hc attach main` or `tmux attach -t main`. A short section in `docs/herdr.md` and in the README shows the command for each tool.
+The operator keeps `sfy` as it is. The set's `start`, `show_main` and a tool command that moves the terminal place main where the operator wants it, for example `tmux attach -t main`. A short section in the README shows the command for each tool.
 
 - Core code: none. About 20 lines of documentation.
 - Template sets: no change. A user who wants a different place edits `show_main`.
@@ -283,11 +280,11 @@ The reasons:
 2. Design 1 gives the operator's terminal placement with the full agent. A `show_main` template already places the started agent. The gain over design 3 is small and costs about 230 lines, a new template, and a changed `sfy down`.
 3. The core stays small if each of these changes waits for a user that needs it.
 
-If the operator still wants registration, build design 1 and not design 2. Before that, run the three `whoami` lines inside real terminals, and run the hook reload test from question 2, because that result decides whether design 2 could ever reach parity.
+If the operator still wants registration, build design 1 and not design 2. Before that, run both `whoami` lines inside real terminals, and run the hook reload test from question 2, because that result decides whether design 2 could ever reach parity.
 
 ## Tests to run outside the sandbox
 
-**T1. The `whoami` lines (question 1).** In a tmux pane, a Herdr terminal and a Rex block, run the line from the table. Then run the set's Alive template with the printed value as `{name}`. Pass: Alive exits 0 in each tool.
+**T1. The `whoami` lines (question 1).** In a tmux pane and a Rex block, run the line from the table. Then run the set's Alive template with the printed value as `{name}`. Pass: Alive exits 0 in each tool.
 
 **T2. Hook reload (question 2).**
 

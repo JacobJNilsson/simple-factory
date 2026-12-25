@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/BurntSushi/toml"
 )
 
 func TestFromMapNamesMissingTemplate(t *testing.T) {
@@ -238,54 +236,6 @@ func TestNotifyFillsTemplate(t *testing.T) {
 	}
 }
 
-// herdrSet loads the example config in docs/herdr.md and returns its template set.
-func herdrSet(t *testing.T) Templates {
-	t.Helper()
-	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "herdr.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, rest, ok := strings.Cut(string(doc), "```toml\n")
-	if !ok {
-		t.Fatal("docs/herdr.md has no toml block")
-	}
-	block, _, ok := strings.Cut(rest, "```")
-	if !ok {
-		t.Fatal("docs/herdr.md toml block does not end")
-	}
-	var cfg struct {
-		Multiplexer  string                       `toml:"multiplexer"`
-		Multiplexers map[string]map[string]string `toml:"multiplexers"`
-	}
-	if _, err := toml.Decode(block, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Multiplexer != "herdr" {
-		t.Fatalf("multiplexer = %q, want herdr", cfg.Multiplexer)
-	}
-	set, err := FromMap(cfg.Multiplexers["herdr"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return set
-}
-
-func TestHerdrExampleHidesWorkersAndShowsTheLead(t *testing.T) {
-	set := herdrSet(t)
-	if set.Show != "" || set.ShowLead == "" {
-		t.Fatalf("show %q, show_lead %q", set.Show, set.ShowLead)
-	}
-}
-
-func TestHerdrAliveFailsWhenHcIsMissing(t *testing.T) {
-	set := herdrSet(t)
-	t.Setenv("PATH", t.TempDir())
-	alive, err := Runner(set).Alive("sfy-test-x")
-	if err == nil || alive {
-		t.Fatalf("got %v, %v, want an error", alive, err)
-	}
-}
-
 func TestErrorIncludesStderr(t *testing.T) {
 	m := Runner(Templates{Start: "true", Send: "true", Alive: "true", Stop: "echo boom >&2; exit 2"})
 	err := m.Stop("n")
@@ -374,82 +324,14 @@ func TestShowWithoutTemplateDoesNothing(t *testing.T) {
 	}
 }
 
-func TestHerdrShowPassesTheAddressToHerdrApp(t *testing.T) {
-	set := herdrSet(t)
-	bin := t.TempDir()
-	out := filepath.Join(t.TempDir(), "out")
-	stub := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	stub("hc", `echo '{"address":"t6z","agent":"sleep","name":"main","state":"live","turn":0}'`)
-	stub("herdr-app", `echo "$@" > `+shellQuote(out))
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	if err := Runner(set).ShowLead("lead"); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := os.ReadFile(out)
-	if strings.TrimSpace(string(got)) != "do terminal.keep --terminal t6z" {
-		t.Fatalf("got %q", got)
-	}
-}
+func TestShowLeadFailureCarriesTheTemplateStderr(t *testing.T) {
+	m := Runner(showSet("", "echo 'acme: no such pane' >&2; exit 1"))
 
-// herdrStubs puts an hc that knows the terminal and a herdr-app with the given body on PATH.
-func herdrStubs(t *testing.T, herdrApp string) {
-	t.Helper()
-	bin := t.TempDir()
-	stub := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	stub("hc", `echo '{"address":"t6z","name":"main","state":"live"}'`)
-	stub("herdr-app", herdrApp)
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	t.Setenv("SFY_SHOW_WAIT", "0.01")
-}
+	err := m.ShowLead("lead")
 
-func TestHerdrShowRetriesUntilTheTerminalIsKnown(t *testing.T) {
-	set := herdrSet(t)
-	count := filepath.Join(t.TempDir(), "count")
-	herdrStubs(t, `echo x >> `+shellQuote(count)+`
-if [ $(wc -l < `+shellQuote(count)+`) -le 2 ]; then echo '{"error":"no running terminal"}'; exit 1; fi
-echo '{"pending": true}'`)
-	if err := Runner(set).ShowLead("lead"); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := os.ReadFile(count)
-	if n := strings.Count(string(got), "x"); n != 3 {
-		t.Fatalf("herdr-app ran %d times, want 3", n)
-	}
-}
-
-func TestHerdrShowFailureCarriesHerdrAppOutput(t *testing.T) {
-	set := herdrSet(t)
-	count := filepath.Join(t.TempDir(), "count")
-	herdrStubs(t, `echo x >> `+shellQuote(count)+`
-echo '{"error":"no running terminal \"main\""}'; exit 1`)
-	err := Runner(set).ShowLead("lead")
 	var ce *commandError
-	if !errors.As(err, &ce) || !strings.Contains(ce.stderr, "no running terminal") {
-		t.Fatalf("want herdr-app's message in the error, got %v", err)
-	}
-	got, _ := os.ReadFile(count)
-	if n := strings.Count(string(got), "x"); n != 10 {
-		t.Fatalf("herdr-app ran %d times, want 10", n)
-	}
-}
-
-func TestHerdrShowFailsWithoutAnAddress(t *testing.T) {
-	set := herdrSet(t)
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "hc"), []byte("#!/bin/sh\necho '{\"name\":\"main\"}'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	if err := Runner(set).ShowLead("lead"); err == nil {
-		t.Fatal("want an error")
+	if !errors.As(err, &ce) || ce.stderr != "acme: no such pane" {
+		t.Fatalf("want stderr in the error, got %v", err)
 	}
 }
 
@@ -574,21 +456,6 @@ func TestTmuxSetStartsALongCommandFromAScript(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-}
-
-func TestHerdrSet(t *testing.T) {
-	if _, err := exec.LookPath("hc"); err != nil {
-		t.Skip("hc is not on PATH")
-	}
-	if err := exec.CommandContext(context.Background(), "hc", "server", "status").Run(); err != nil {
-		t.Skip("hc server is not running")
-	}
-	set := herdrSet(t)
-	name := uniqueName()
-	exerciseSet(t, Runner(set), name, func() string {
-		out, _ := exec.CommandContext(context.Background(), "hc", "read", name).Output()
-		return string(out)
-	})
 }
 
 // privateTmux points the built-in tmux templates at a tmux server that only this test uses.

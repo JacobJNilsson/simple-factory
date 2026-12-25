@@ -12,11 +12,11 @@ import (
 )
 
 // terminalTool matches the commands and names of terminal tools as whole words, in any case.
-// The word boundary keeps unrelated words such as "regex" and "index" out.
-var terminalTool = regexp.MustCompile(`(?i)\b(?:hc\s|herdr\b|rex\b)`)
+// The word boundary keeps unrelated words such as "regex" out.
+var terminalTool = regexp.MustCompile(`(?i)\brex\b`)
 
 func TestTerminalToolMatchesTheToolNames(t *testing.T) {
-	for _, line := range []string{"run hc attach now", "the Herdr app", "uses rex new", "herdr-app do x", "HC get"} {
+	for _, line := range []string{"uses rex new", "the Rex app", "REX ls"} {
 		if !terminalTool.MatchString(line) {
 			t.Errorf("want a match in %q", line)
 		}
@@ -24,7 +24,7 @@ func TestTerminalToolMatchesTheToolNames(t *testing.T) {
 }
 
 func TestTerminalToolIgnoresUnrelatedWords(t *testing.T) {
-	for _, line := range []string{"a regex for the index", "which one", "the hcl file", "exec.Command"} {
+	for _, line := range []string{"a regex for the index", "exec.Command"} {
 		if terminalTool.MatchString(line) {
 			t.Errorf("want no match in %q", line)
 		}
@@ -61,7 +61,7 @@ func scanFile(t *testing.T, path string) error {
 	sc := bufio.NewScanner(f)
 	for n := 1; sc.Scan(); n++ {
 		if m := terminalTool.FindString(sc.Text()); m != "" {
-			t.Errorf("%s:%d names a terminal tool (%q). Terminal tool commands belong in a template set in config. See docs/herdr.md.", path, n, strings.TrimSpace(m))
+			t.Errorf("%s:%d names a terminal tool (%q). Terminal tool commands belong in a template set in config. See docs/rex.md.", path, n, strings.TrimSpace(m))
 		}
 	}
 	return sc.Err()

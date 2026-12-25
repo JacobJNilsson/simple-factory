@@ -567,7 +567,7 @@ A process change reaches a running task at its next agent. `sfy restart` refuses
 
 ## Terminal tools
 
-sfy runs each agent in a multiplexer. It ships a set for tmux. Any other terminal tool plugs in through a template set under `[multiplexers.<name>]` in `~/.sfy/config.toml`. `docs/herdr.md` and `docs/rex.md` hold example sets. SPEC.md lists every template.
+sfy runs each agent in a multiplexer. It ships a set for tmux. Any other terminal tool plugs in through a template set under `[multiplexers.<name>]` in `~/.sfy/config.toml`. `docs/rex.md` holds an example set. SPEC.md lists every template.
 
 For an agent, `{command}` is `/bin/sh` and the path of `sessions/<name>/launch.sh` in the factory folder. That script holds the agent's full command, so a long prompt does not reach the terminal tool's command limit. A `start` template must run `{command}` where it can read the factory folder.
 

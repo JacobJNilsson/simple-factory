@@ -1,6 +1,6 @@
 # Running sfy on Rex
 
-This note studies Rex, a terminal app in beta, as a third multiplexer for sfy. It answers six questions from the `rex` help text.
+This note studies Rex, a terminal app in beta, as another multiplexer for sfy. It answers six questions from the `rex` help text.
 
 ## How to read this note
 
@@ -75,7 +75,7 @@ Rex has no `has-session` command. Three candidates exist:
 2. `rex session inspect {name} --json` exits non-zero for a missing session (untested).
 3. `rex ls --json` lists sessions (read in help for the flag, JSON shape untested).
 
-A terminal created without `--keep-open` may vanish when the agent exits. Then the session lookup fails, and "gone" is the right answer. A terminal created with `--keep-open` stays, and only the `process` call reports that the agent ended. The Herdr set solves the same problem by reading `"state":"live"`.
+A terminal created without `--keep-open` may vanish when the agent exits. Then the session lookup fails, and "gone" is the right answer. A terminal created with `--keep-open` stays, and only the `process` call reports that the agent ended.
 
 The Alive template must separate three results: running (exit 0), gone (exit 1), and a Rex failure such as an unreachable server (exit 2). The exit code of `rex` for a missing session is untested. The sketch in the recommendation shows both cases.
 
@@ -109,7 +109,7 @@ Yes, probably. This is read in help, with one untested step.
 
 `rex new` does not take a `--focus` flag (read in help). The help text promises that it shows nothing in the app. Whether the Rex app lists the session in its sidebar, or switches to it, is untested. Test T2 covers this.
 
-The Herdr problem was that the view jumped to each new tab. A session in Rex is not a tab of the operator's session, so the jump should not happen. A second worry is a sidebar that grows with every worker. That is a display matter and not a failure.
+A session in Rex is not a tab of the operator's session, so the view should not jump to each new one. A second worry is a sidebar that grows with every worker. That is a display matter and not a failure.
 
 ## 3. Can Rex read and restore the input line, or hold a send?
 
@@ -125,7 +125,7 @@ What the help text offers:
 
 None of these restores a draft. A restore needs the text of the draft, and `capture` cannot tell the draft from other text on screen. Claude Code's input box is drawn in a full-screen layout, so `capture` shows the whole box and its borders.
 
-Holding a send until the line is empty needs a check of the line, and no such check exists in the help text. Task t25 was cancelled because Herdr lacks one. Rex does not close that gap on the evidence of the help text alone. Test T4 looks for a block method that does.
+Holding a send until the line is empty needs a check of the line, and no such check exists in the help text. Task t25 was cancelled for lack of such a check, and the help text of Rex shows none. Test T4 looks for a block method that does.
 
 ## 4. Starting the lead and finding terminals by name
 
@@ -151,7 +151,7 @@ The operator finds an agent in the Rex app by the session label. sfy finds it wi
 
 - **Binary path.** `rex` is not on the PATH, and the path has spaces and a version folder. See "The rex binary".
 - **Beta CLI.** The usage guide says "Some commands listed in help aren't implemented yet" and names `rex resize` and `rex block new` (read in help). Flags and JSON fields may change between versions. sfy should pin none of them and should keep the templates in the user config, where the operator can edit them.
-- **Output formats.** sfy parses only exit codes today for tmux and the JSON `state` field for Herdr. For Rex, Alive may need `process` output or `ls --json`. The field names are untested. Test T3 records them. A parse with `sed` on JSON is brittle, so prefer a command with a clean exit code if one exists.
+- **Output formats.** sfy parses only exit codes today for tmux. For Rex, Alive may need `process` output or `ls --json`. The field names are untested. Test T3 records them. A parse with `sed` on JSON is brittle, so prefer a command with a clean exit code if one exists.
 - **Timeouts.** The default `--timeout` is 10 seconds for each connection and request (read in help). sfy kills a template after 30 seconds. They fit together.
 - **Autostart.** `--autostart` is true by default and starts a missing local server (read in help). A template that runs when Rex is closed may start a server by surprise. Use `--autostart=false` in Alive and Stop so a missing server reads as "gone".
 - **Remote Control.** Client actions, and so Show, need Remote Control, which is off by default (read in help).

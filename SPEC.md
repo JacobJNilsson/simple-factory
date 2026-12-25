@@ -10,7 +10,7 @@ This spec covers version 0.
 
 - sfy is written in Go and ships as one binary, `sfy`.
 - The agent provider sits behind an adapter. Version 0 has one adapter, for Claude Code. The design allows more providers, and several in one sfy process.
-- A multiplexer is a set of command templates in `config.toml`, with no Go code. Version 0 ships a set for tmux. A new multiplexer needs only a new set. `docs/herdr.md` holds an example set for Herdr.
+- A multiplexer is a set of command templates in `config.toml`, with no Go code. Version 0 ships a set for tmux. A new multiplexer needs only a new set.
 - The core knows nothing about any one kind of work. The extension points below add that.
 - Version 0 has no web console, cost tracking, remote agents or trust rules. sfy integrates nothing itself. The lead integrates an approved branch with plain git. sfy needs no other tool than git for this.
 
@@ -704,7 +704,7 @@ The links let an older sfy read and write the moved files while the lead still r
 
 ## Platforms
 
-sfy runs on Linux and macOS, with tmux, or with another multiplexer that has a template set. See `docs/herdr.md`.
+sfy runs on Linux and macOS, with tmux, or with another multiplexer that has a template set.
 
 docs/rex.md has an example config for Rex.
 
