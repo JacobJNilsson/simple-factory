@@ -368,7 +368,7 @@ func (e *Engine) startFailed(t task.Task, err error) error {
 	return errors.Join(err, e.escalateTask(t, why, true))
 }
 
-// resendNotes gives the late notes to the lead, the workers of active tasks and the reviewers of tasks in review.
+// resendNotes gives the late notes to the lead, the workers of active tasks and the reviewers whose verdict a task awaits.
 func (e *Engine) resendNotes() error {
 	tasks, err := e.st.Tasks()
 	if err != nil {
@@ -379,7 +379,7 @@ func (e *Engine) resendNotes() error {
 		if t.State.Active() {
 			names = append(names, e.workerOf(t))
 		}
-		if t.State == task.Review {
+		if t.State == task.Review && e.waitsForVerdict(t) {
 			names = append(names, e.reviewerOf(t))
 		}
 	}
