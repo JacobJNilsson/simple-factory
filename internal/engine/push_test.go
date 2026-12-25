@@ -234,6 +234,28 @@ func TestStatusListsOnlyTheWorkerWhileTheWorkerPushes(t *testing.T) {
 	}
 }
 
+func TestATickDuringAPushWaitInAListWithoutAReviewerGivesNoError(t *testing.T) {
+	v := newEnv(t)
+	v.setProcess(t, `
+[lists.build]
+agents = ["worker"]
+
+[lists.build.then]
+pass = "judge"
+
+[lists.judge]
+agents = ["reviewer"]
+
+[lists.judge.then]
+fail.reviewer = "build"
+pass = "ship"
+`)
+	v.firstReview(t)
+	mustOK(t, v.run("review-t1-1", "t1", "verdict pass", "Good."))
+
+	v.tick(t)
+}
+
 func TestAPassedReviewOnARepoWithNoRemoteApprovesWithoutAPush(t *testing.T) {
 	v := newEnv(t)
 	v.ws.localOnly = true
