@@ -2082,7 +2082,7 @@ func TestEngineLogsOnceWhenTheAliveCheckOfLeadFails(t *testing.T) {
 	v.e.SetLog(&log)
 	mustOK(t, v.run("", "", "task new", taskFile))
 	v.clock.now = v.clock.now.Add(5 * time.Minute)
-	v.l.aliveErr = errors.New("hc failed")
+	v.l.aliveErr = errors.New("acme failed")
 
 	v.tick(t)
 	v.tick(t)
