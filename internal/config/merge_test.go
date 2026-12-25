@@ -68,7 +68,7 @@ func TestLoadFactoryMergesSessionSettingsAcrossTwoFiles(t *testing.T) {
 
 func TestLoadFactoryMergesMultiplexersAcrossTwoFiles(t *testing.T) {
 	got, err := loadTwo(t,
-		"[multiplexers.tmux]\nstart = \"machine start\"\nkill = \"machine kill\"\n[multiplexers.herdr]\nnotify = \"n\"\n",
+		"[multiplexers.tmux]\nstart = \"machine start\"\nkill = \"machine kill\"\n[multiplexers.acme]\nnotify = \"n\"\n",
 		"[multiplexers.tmux]\nstart = \"factory start\"\n",
 	)
 	if err != nil {
@@ -76,8 +76,8 @@ func TestLoadFactoryMergesMultiplexersAcrossTwoFiles(t *testing.T) {
 	}
 
 	want := map[string]map[string]string{
-		"tmux":  {"start": "factory start", "kill": "machine kill"},
-		"herdr": {"notify": "n"},
+		"tmux": {"start": "factory start", "kill": "machine kill"},
+		"acme": {"notify": "n"},
 	}
 	if !reflect.DeepEqual(got.Multiplexers, want) {
 		t.Fatalf("multiplexers %+v, want %+v", got.Multiplexers, want)

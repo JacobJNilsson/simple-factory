@@ -15,7 +15,7 @@ func isBrew() bool { return true }
 func unknownTemplateEnv(t *testing.T) func(string) string {
 	t.Helper()
 	home := t.TempDir()
-	cfg := "multiplexer = \"herdr\"\n[multiplexers.herdr]\nfuture_template = \"x\"\n"
+	cfg := "multiplexer = \"acme\"\n[multiplexers.acme]\nfuture_template = \"x\"\n"
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}

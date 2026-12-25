@@ -142,7 +142,7 @@ func TestLoadFailsNamingAnUnknownKeyInATable(t *testing.T) {
 }
 
 func TestLoadAcceptsAKeyInAMultiplexerSet(t *testing.T) {
-	home := writeConfig(t, "[multiplexers.herdr]\nnotify = \"x\"\n")
+	home := writeConfig(t, "[multiplexers.acme]\nnotify = \"x\"\n")
 
 	_, err := config.Load(home)
 
