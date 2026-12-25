@@ -218,7 +218,7 @@ func TestAMessageForASessionThatWaitsGoesThroughTheChannelWithItsSenderAndText(t
 
 	r.message(worker, "Please rebase.")
 
-	if want := []string{worker + ": From lead:\nPlease rebase."}; !slices.Equal(r.ch.delivered, want) {
+	if want := []string{worker + ": From lead:\nPlease rebase.\n[sfy-id 000001]"}; !slices.Equal(r.ch.delivered, want) {
 		t.Fatalf("delivered %q, want %q", r.ch.delivered, want)
 	}
 	r.wantNothingTyped()
@@ -235,7 +235,7 @@ func TestADeliveredMessageStaysUnreadUntilTheSessionTakesIt(t *testing.T) {
 		t.Fatalf("unread after delivery: %+v", got)
 	}
 	out, err := r.d.Inbox(worker)
-	if err != nil || out != "From lead:\nPlease rebase.\n\n" {
+	if err != nil || out != "From lead:\nPlease rebase.\n[sfy-id 000001]\n\n" {
 		t.Fatalf("inbox shows %q, %v", out, err)
 	}
 }
@@ -643,7 +643,7 @@ func TestInboxShowsTheMessagesWhenTheDrainFails(t *testing.T) {
 
 	out, err := r.d.Inbox(worker)
 
-	if err != nil || out != "From lead:\nPlease rebase.\n\n" {
+	if err != nil || out != "From lead:\nPlease rebase.\n[sfy-id 000001]\n\n" {
 		t.Fatalf("inbox shows %q, %v", out, err)
 	}
 	if got := r.unread(worker); len(got) != 0 {
@@ -676,7 +676,7 @@ func TestInboxWithoutAChannelShowsTheMessages(t *testing.T) {
 
 	out, err := r.d.Inbox(worker)
 
-	if err != nil || out != "From lead:\nPlease rebase.\n\n" {
+	if err != nil || out != "From lead:\nPlease rebase.\n[sfy-id 000001]\n\n" {
 		t.Fatalf("inbox shows %q, %v", out, err)
 	}
 }
@@ -820,7 +820,7 @@ func TestSeveralUnreadMessagesAreDeliveredOneByOne(t *testing.T) {
 
 	r.turnEnded(worker)
 
-	if want := []string{worker + ": From lead:\none", worker + ": From lead:\ntwo"}; !slices.Equal(r.ch.delivered, want) {
+	if want := []string{worker + ": From lead:\none\n[sfy-id 000001]", worker + ": From lead:\ntwo\n[sfy-id 000002]"}; !slices.Equal(r.ch.delivered, want) {
 		t.Fatalf("delivered %q, want %q", r.ch.delivered, want)
 	}
 }
@@ -869,7 +869,7 @@ func TestABusySessionWithAHookGetsItsMessageQueuedAndNeverTyped(t *testing.T) {
 	r.advance(time.Minute)
 	r.tick(worker)
 
-	if want := []string{worker + ": From lead:\nPlease rebase."}; !slices.Equal(r.ch.delivered, want) {
+	if want := []string{worker + ": From lead:\nPlease rebase.\n[sfy-id 000001]"}; !slices.Equal(r.ch.delivered, want) {
 		t.Fatalf("delivered %q, want %q", r.ch.delivered, want)
 	}
 	r.wantNothingTyped()
@@ -956,7 +956,7 @@ func TestABurstOfMessagesToASessionThatWaitsIsDeliveredOnceEach(t *testing.T) {
 		r.message(worker, body)
 	}
 
-	want := []string{worker + ": From lead:\none", worker + ": From lead:\ntwo", worker + ": From lead:\nthree"}
+	want := []string{worker + ": From lead:\none\n[sfy-id 000001]", worker + ": From lead:\ntwo\n[sfy-id 000002]", worker + ": From lead:\nthree\n[sfy-id 000003]"}
 	if !slices.Equal(r.ch.delivered, want) || len(r.panes.sent) != 0 {
 		t.Fatalf("delivered %q, typed %q", r.ch.delivered, r.panes.sent)
 	}
@@ -974,7 +974,7 @@ func TestABurstOfMessagesToABusySessionIsDeliveredOnceEach(t *testing.T) {
 	r.advance(time.Minute)
 	r.tick(worker)
 
-	want := []string{worker + ": From lead:\none", worker + ": From lead:\ntwo", worker + ": From lead:\nthree"}
+	want := []string{worker + ": From lead:\none\n[sfy-id 000001]", worker + ": From lead:\ntwo\n[sfy-id 000002]", worker + ": From lead:\nthree\n[sfy-id 000003]"}
 	if !slices.Equal(r.ch.delivered, want) || len(r.panes.sent) != 0 {
 		t.Fatalf("delivered %q, typed %q", r.ch.delivered, r.panes.sent)
 	}
