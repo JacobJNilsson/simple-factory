@@ -110,6 +110,10 @@
       "value": "<set>",
       "source": "<home>/.sfy/factories/acme/config.toml"
     },
+    "start_hook": {
+      "value": "",
+      "source": "default"
+    },
     "wake.lead": {
       "value": false,
       "source": "default"

@@ -480,6 +480,12 @@ sfy counts the active tasks of the default factory and of each factory in `~/.sf
 
 Every sfy process on the machine must be new enough to apply the cap. An older one starts its workers without counting the others.
 
+## Ask a program before a task starts
+
+`start_hook` is a command line that sfy runs with `sh -c` before it starts a queued task. The command prints `start` or `wait` on its first line. After `wait`, the task stays queued, and sfy asks again after 10 seconds at the earliest. It is a global setting, so a per-repo `.sfy.toml` file refuses it. Restart sfy after a change.
+
+The command reads one JSON object on stdin, which names the factory, the task and the active tasks on the machine. All calls of one tick share 2 seconds, so the command must answer fast. When it fails or answers too late, sfy starts the task and writes a line to `sfy.log`. SPEC.md holds the fields and the full rules.
+
 ## Run agents behind a prefix
 
 `agent_prefix` in `~/.sfy/config.toml` puts a list of words in front of each worker's and reviewer's command, and in front of each task check. The lead and the sfy process never run behind it. Use it to start agents in a resource group or at a lower priority. This example starts each agent in the systemd user slice `agents.slice`:
