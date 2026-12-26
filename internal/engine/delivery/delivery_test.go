@@ -56,6 +56,9 @@ type fakeChannel struct {
 	stuck      bool
 	drained    string
 	drainErr   error
+	canTell    bool
+	// signs holds the sign of each message id. An id without one gets CannotTell.
+	signs map[string]arrival.Sign
 }
 
 func (f *fakeChannel) Deliver(name, text, messageID string) (bool, error) {
@@ -80,10 +83,14 @@ func (f *fakeChannel) Stuck(string) bool { return f.stuck }
 
 func (f *fakeChannel) Pending(name string) bool { return len(f.pending[name]) > 0 }
 
-func (f *fakeChannel) CanTell(string) (bool, string) { return false, "" }
+func (f *fakeChannel) CanTell(string) (bool, string) { return f.canTell, "" }
 
 func (f *fakeChannel) Signs(_ string, ids []string) []arrival.Sign {
-	return make([]arrival.Sign, len(ids))
+	signs := make([]arrival.Sign, len(ids))
+	for i, id := range ids {
+		signs[i] = f.signs[id]
+	}
+	return signs
 }
 
 func (f *fakeChannel) Drain(string) (string, error) {
@@ -111,6 +118,7 @@ type rig struct {
 	panes  *fakePanes
 	ch     *fakeChannel
 	d      *delivery.Delivery
+	deps   delivery.Deps
 	now    time.Time
 	log    bytes.Buffer
 	seq    int
@@ -130,8 +138,8 @@ func newRigWith(t *testing.T, grace time.Duration, withChannel bool) *rig {
 	t.Helper()
 	st := store.Files(t.TempDir())
 	r := &rig{t: t, st: st, panes: &fakePanes{}, now: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC), norun: map[string]bool{}, held: map[string]bool{}}
-	r.ch = &fakeChannel{mb: st, pending: map[string][]string{}}
-	deps := delivery.Deps{
+	r.ch = &fakeChannel{mb: st, pending: map[string][]string{}, signs: map[string]arrival.Sign{}}
+	r.deps = delivery.Deps{
 		Panes: r.panes, Mailbox: st, Now: func() time.Time { return r.now },
 		Logf:       func(format string, args ...any) { fmt.Fprintf(&r.log, format+"\n", args...) },
 		Registered: func() bool { return r.regist },
@@ -140,11 +148,14 @@ func newRigWith(t *testing.T, grace time.Duration, withChannel bool) *rig {
 		Resend:     5 * time.Minute, Grace: grace,
 	}
 	if withChannel {
-		deps.Channel = r.ch
+		r.deps.Channel = r.ch
 	}
-	r.d = delivery.New(deps)
+	r.restart()
 	return r
 }
+
+// restart builds a new Delivery on the same store and fakes, as a restart of sfy does.
+func (r *rig) restart() { r.d = delivery.New(r.deps) }
 
 func (r *rig) advance(d time.Duration) { r.now = r.now.Add(d) }
 
@@ -1422,5 +1433,394 @@ func TestAHeldSessionGetsNoNewMessageNote(t *testing.T) {
 	r.wantNothingTyped()
 	if got := r.unread(worker); len(got) != 1 {
 		t.Fatalf("unread %+v", got)
+	}
+}
+
+// firstID is the id of the first message that a rig stores.
+const firstID = "000001"
+
+// newSignRig builds a rig whose channel delivers and can tell. The first message has not arrived yet.
+func newSignRig(t *testing.T) *rig {
+	t.Helper()
+	r := newRig(t)
+	r.ch.canDeliver, r.ch.canTell = true, true
+	r.ch.signs[firstID] = arrival.Sign{State: arrival.NotYet}
+	return r
+}
+
+// hookTakes empties the note file of name and reports the take, as the note hook does.
+func (r *rig) hookTakes(name string) {
+	r.t.Helper()
+	ids := r.ch.pending[name]
+	if len(ids) == 0 {
+		return
+	}
+	r.ch.take(r.t, name)
+	r.d.Took(name, "the text of the note file", ids...)
+}
+
+func (r *rig) entries(name string) []store.Text {
+	r.t.Helper()
+	texts, err := r.st.Texts(name)
+	if err != nil {
+		r.t.Fatalf("Texts: %s", err)
+	}
+	return texts
+}
+
+// wantEntry checks that name has one stored text, with this state and count of sends.
+func (r *rig) wantEntry(name, state string, sends int) {
+	r.t.Helper()
+	got := r.entries(name)
+	if len(got) != 1 || got[0].State != state || got[0].Sends != sends {
+		r.t.Fatalf("entries %+v, want one %s with %d sends", got, state, sends)
+	}
+}
+
+func TestATakenTextWithoutASignIsSentAgain(t *testing.T) {
+	cases := []struct {
+		name string
+		// firstSend ends after the hook took the message once.
+		firstSend func(r *rig)
+	}{
+		{name: "busy session", firstSend: func(r *rig) {
+			r.d.Busy(worker)
+			r.message(worker, "Please rebase.")
+			r.hookTakes(worker)
+		}},
+		{name: "take reaches sfy before the turn end", firstSend: func(r *rig) {
+			r.turnEnded(worker)
+			r.message(worker, "Please rebase.")
+			r.hookTakes(worker)
+			r.turnEnded(worker)
+		}},
+		{name: "unrelated turn within a minute", firstSend: func(r *rig) {
+			r.turnEnded(worker)
+			r.message(worker, "Please rebase.")
+			r.hookTakes(worker)
+			r.advance(30 * time.Second)
+			r.d.Busy(worker)
+			r.turnEnded(worker)
+		}},
+		{name: "sfy restarts", firstSend: func(r *rig) {
+			r.turnEnded(worker)
+			r.message(worker, "Please rebase.")
+			r.hookTakes(worker)
+			r.restart()
+		}},
+	}
+	first := worker + ": From lead:\nPlease rebase.\n[sfy-id 000001]"
+	repeat := worker + ": " + arrival.Repeat + "\nFrom lead:\nPlease rebase.\n[sfy-id 000001]"
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+			c.firstSend(r)
+
+			for range 2 {
+				r.advance(arrival.Wait)
+				r.tick(worker)
+				r.hookTakes(worker)
+			}
+			r.advance(arrival.Wait)
+			r.tick(worker)
+
+			if want := []string{first, repeat, repeat}; !slices.Equal(r.ch.delivered, want) {
+				t.Fatalf("delivered %q, want %q", r.ch.delivered, want)
+			}
+			r.wantEntry(worker, "lost", 3)
+			if got := r.unread(worker); len(got) != 1 {
+				t.Fatalf("unread %+v", got)
+			}
+		})
+	}
+}
+
+func TestASignSettlesATakenMessage(t *testing.T) {
+	cases := []struct {
+		name  string
+		state string
+		log   string
+	}{
+		{name: "given", state: "given"},
+		{name: "lost", state: "lost", log: "text 000001 to worker-t1 arrived late\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+			r.store(worker, "Please rebase.")
+			err := r.st.SaveText(store.Text{ID: firstID, To: worker, Kind: "message", State: c.state, Sends: 1, GivenAt: r.now, WaitFrom: r.now, LostAt: r.now})
+			if err != nil {
+				t.Fatalf("SaveText: %s", err)
+			}
+			r.ch.signs[firstID] = arrival.Sign{State: arrival.Arrived}
+
+			r.tick(worker)
+
+			if unread, entries := r.unread(worker), r.entries(worker); len(unread)+len(entries) != 0 {
+				t.Fatalf("unread %+v, entries %+v", unread, entries)
+			}
+			if got := r.log.String(); got != c.log {
+				t.Fatalf("log %q, want %q", got, c.log)
+			}
+		})
+	}
+}
+
+// A text in Claude Code's queue can still arrive, so a second send would repeat it.
+func TestAQueuedTextIsNotSentAgain(t *testing.T) {
+	// inTheQueue lets 50 minutes pass with a tick every 10 minutes.
+	inTheQueue := func(r *rig) {
+		for range 5 {
+			r.advance(10 * time.Minute)
+			r.tick(worker)
+		}
+	}
+	cases := []struct {
+		name string
+		// wait passes time in which sfy must not send the text, and release ends the hold.
+		wait, release func(r *rig)
+	}{
+		{name: "during a turn", wait: inTheQueue, release: func(r *rig) { r.idle(worker) }},
+		{name: "after a restart", wait: func(r *rig) {
+			r.restart()
+			inTheQueue(r)
+		}, release: func(r *rig) { r.turnEnded(worker) }},
+		{name: "1 hour", wait: func(r *rig) {
+			r.advance(59 * time.Minute)
+			r.tick(worker)
+		}, release: func(*rig) {}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+			r.ch.signs[firstID] = arrival.Sign{State: arrival.NotYet, Hold: true}
+			r.d.Busy(worker)
+			r.message(worker, "Please rebase.")
+			r.hookTakes(worker)
+
+			c.wait(r)
+			if len(r.ch.delivered) != 1 {
+				t.Fatalf("delivered while the text is queued: %q", r.ch.delivered)
+			}
+			// A report releases a hold only when it comes after the last check that held the text.
+			r.advance(time.Second)
+			c.release(r)
+			r.advance(arrival.Wait)
+			r.tick(worker)
+
+			if len(r.ch.delivered) != 2 {
+				t.Fatalf("delivered %q, want a repeat", r.ch.delivered)
+			}
+		})
+	}
+}
+
+func TestAProviderThatCannotTellKeepsTodaysTake(t *testing.T) {
+	r := newSignRig(t)
+	r.ch.canTell = false
+	r.turnEnded(worker)
+	r.message(worker, "Please rebase.")
+	r.hookTakes(worker)
+
+	r.advance(time.Hour)
+	r.tick(worker)
+
+	r.wantTyped(worker + ": the text of the note file")
+	if got := r.entries(worker); len(got) != 0 || len(r.ch.delivered) != 1 {
+		t.Fatalf("entries %+v, delivered %q", got, r.ch.delivered)
+	}
+}
+
+func TestARepeatKeepsItsEntry(t *testing.T) {
+	r := newSignRig(t)
+	r.d.Busy(worker)
+	r.message(worker, "Please rebase.")
+	r.hookTakes(worker)
+
+	for range 2 {
+		r.advance(arrival.Wait)
+		r.tick(worker)
+		r.hookTakes(worker)
+	}
+	// A second report of one take counts no send.
+	r.d.Took(worker, "the text of the note file", firstID)
+
+	r.wantEntry(worker, "given", 3)
+	r.advance(arrival.Wait)
+	r.tick(worker)
+	r.wantEntry(worker, "lost", 3)
+}
+
+func TestTheGivesStayAtTheLimit(t *testing.T) {
+	// takenOnce ends after the hook took one message to a busy worker.
+	takenOnce := func(r *rig) {
+		r.d.Busy(worker)
+		r.message(worker, "Please rebase.")
+		r.hookTakes(worker)
+	}
+	// noChannel is takenOnce, after which the channel delivers nothing and the session is as then leaves it.
+	noChannel := func(then func(r *rig)) func(r *rig) {
+		return func(r *rig) {
+			takenOnce(r)
+			r.turnEnded(worker)
+			then(r)
+			r.ch.canDeliver = false
+		}
+	}
+	// A limit is far behind after 3 hours. A repeat that has no way in is tried at each tick, so 10 minutes show that it waits.
+	const long, short = 3 * time.Hour, 10 * time.Minute
+	cases := []struct {
+		name  string
+		to    string
+		setUp func(r *rig)
+		run   time.Duration
+		// delivered counts the texts of the note file, and typed counts the typed new-message notes.
+		delivered, typed int
+		state            string
+		sends            int
+	}{
+		{name: "with a channel", to: worker, setUp: takenOnce, run: long, delivered: 3, state: "lost", sends: 3},
+		{name: "without a channel", to: worker, setUp: noChannel(func(*rig) {}), run: long, delivered: 1, typed: 2, state: "lost", sends: 3},
+		{name: "lead not alive", to: "lead", setUp: func(r *rig) {
+			r.panes.dead = map[string]bool{"lead": true}
+			r.message("lead", "Please rebase.")
+			r.hookTakes("lead")
+		}, run: long, delivered: 3, state: "lost", sends: 3},
+		{name: "open dialog", to: worker, setUp: noChannel(func(r *rig) { r.d.Prompted(worker) }), run: short, delivered: 1, state: "given", sends: 1},
+		{name: "starting session", to: worker, setUp: noChannel(func(r *rig) { r.d.Starting(worker) }), run: short, delivered: 1, state: "given", sends: 1},
+		{name: "busy session", to: worker, setUp: noChannel(func(r *rig) { r.d.Busy(worker) }), run: short, delivered: 1, state: "given", sends: 1},
+		{name: "held notes", to: worker, setUp: func(r *rig) {
+			takenOnce(r)
+			r.held[worker] = true
+		}, run: short, delivered: 1, state: "given", sends: 1},
+		{name: "gone session", to: worker, setUp: func(r *rig) {
+			takenOnce(r)
+			r.panes.dead = map[string]bool{worker: true}
+		}, run: short, delivered: 1, state: "given", sends: 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// Each row writes to its store at many ticks, so the rows run at once.
+			t.Parallel()
+			r := newSignRig(t)
+			c.setUp(r)
+
+			for range c.run / (30 * time.Second) {
+				r.advance(30 * time.Second)
+				r.tick(c.to)
+				r.hookTakes(c.to)
+			}
+
+			typed := slices.Repeat([]string{c.to + ": " + newNote}, c.typed)
+			if !slices.Equal(r.panes.sent, typed) || len(r.ch.delivered) != c.delivered {
+				t.Fatalf("typed %q, delivered %q", r.panes.sent, r.ch.delivered)
+			}
+			r.wantEntry(c.to, c.state, c.sends)
+			lost := 0
+			if c.state == "lost" {
+				lost = 1
+			}
+			if got := strings.Count(r.log.String(), "did not arrive after 3 sends"); got != lost {
+				t.Fatalf("log %q", r.log.String())
+			}
+		})
+	}
+}
+
+// A failed send of a repeat's note counts no send, and a later send makes sfy inbox show the repeat line.
+func TestAFailedSendOfARepeatCountsNoSend(t *testing.T) {
+	r := newSignRig(t)
+	r.d.Busy(worker)
+	r.message(worker, "Please rebase.")
+	r.hookTakes(worker)
+	r.turnEnded(worker)
+	r.ch.canDeliver = false
+	r.panes.sendErr = errors.New("no pane")
+	r.advance(arrival.Wait)
+	err := r.d.Tick([]string{worker})
+	if err == nil {
+		t.Fatal("Tick hides the failed send")
+	}
+	r.wantEntry(worker, "given", 1)
+	r.panes.sendErr = nil
+
+	r.tick(worker)
+
+	r.wantTyped(worker + ": " + newNote)
+	r.wantEntry(worker, "given", 2)
+	out, err := r.d.Inbox(worker)
+	if err != nil {
+		t.Fatalf("Inbox: %s", err)
+	}
+	if want := arrival.Repeat + "\nFrom lead:\nPlease rebase.\n[sfy-id 000001]\n\n"; out != want {
+		t.Fatalf("inbox %q, want %q", out, want)
+	}
+}
+
+// The hook prints only unread messages, so a repeat that waits in the note file must stay unread.
+func TestAQueuedRepeatThatSfyCannotTellAboutStaysUnread(t *testing.T) {
+	r := newSignRig(t)
+	r.d.Busy(worker)
+	r.message(worker, "Please rebase.")
+	r.hookTakes(worker)
+	r.advance(arrival.Wait)
+	r.tick(worker)
+	r.ch.signs[firstID] = arrival.Sign{State: arrival.CannotTell, Why: "no transcript"}
+
+	r.advance(arrival.Wait)
+	r.tick(worker)
+
+	r.wantEntry(worker, "queued", 1)
+	if got := r.unread(worker); len(got) != 1 || !r.ch.Pending(worker) {
+		t.Fatalf("unread %+v, pending %v", got, r.ch.Pending(worker))
+	}
+}
+
+func TestAGivenTextThatSfyCannotTellAboutCountsAsDelivered(t *testing.T) {
+	r := newSignRig(t)
+	r.d.Busy(worker)
+	r.store(worker, "one")
+	r.store(worker, "two")
+	// No mark of the take reaches the inbox, so only the fallback can mark the messages read.
+	r.d.Took(worker, "both", "000001", "000002")
+	r.ch.signs[firstID] = arrival.Sign{State: arrival.CannotTell, Why: "no transcript"}
+	r.ch.signs["000002"] = arrival.Sign{State: arrival.CannotTell, Why: "no transcript"}
+
+	r.tick(worker)
+
+	if unread, entries := r.unread(worker), r.entries(worker); len(unread)+len(entries) != 0 {
+		t.Fatalf("unread %+v, entries %+v", unread, entries)
+	}
+	want := "sfy cannot tell whether texts reach worker-t1: no transcript. It counts each given text as delivered.\n"
+	if got := r.log.String(); got != want {
+		t.Fatalf("log %q, want %q", got, want)
+	}
+}
+
+// A lost message stays unread, and a new message must not bring it along.
+func TestANewMessageLeavesOutALostOne(t *testing.T) {
+	cases := []struct {
+		name string
+		turn func(r *rig)
+	}{
+		{name: "session that waits", turn: func(r *rig) { r.turnEnded(worker) }},
+		{name: "busy session", turn: func(r *rig) { r.d.Busy(worker) }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+			r.store(worker, "lost")
+			err := r.st.SaveText(store.Text{ID: firstID, To: worker, Kind: "message", State: "lost", Sends: 3, LostAt: r.now})
+			if err != nil {
+				t.Fatalf("SaveText: %s", err)
+			}
+			c.turn(r)
+
+			r.message(worker, "new")
+
+			if want := []string{worker + ": From lead:\nnew\n[sfy-id 000002]"}; !slices.Equal(r.ch.delivered, want) {
+				t.Fatalf("delivered %q, want %q", r.ch.delivered, want)
+			}
+		})
 	}
 }
