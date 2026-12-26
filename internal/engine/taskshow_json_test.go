@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
@@ -91,5 +92,34 @@ func TestTaskShowJSONWithoutResultsHoldsAnEmptyList(t *testing.T) {
 	}
 	if got.Results == nil || len(got.Results) != 0 {
 		t.Fatalf("results %v in %s, want an empty list", got.Results, a.Text)
+	}
+}
+
+func TestTaskShowJSONNamesTheOpenBlockedQuestionInFull(t *testing.T) {
+	v := withListedTasks(t)
+	question := strings.Repeat("é", 750) + "\n" + strings.Repeat("x", 749)
+	mustOK(t, v.run("worker-t1", "t1", "report blocked", question))
+	var got struct {
+		Task struct {
+			Blocked *struct {
+				Agent    string `json:"agent"`
+				Question string `json:"question"`
+			} `json:"blocked"`
+		} `json:"task"`
+	}
+	a := v.showJSON("t1")
+	mustOK(t, a)
+	if err := json.Unmarshal([]byte(a.Text), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if b := got.Task.Blocked; b == nil || b.Agent != "worker-t1" || b.Question != question {
+		t.Errorf("got blocked %+v, want worker-t1 with the whole question", b)
+	}
+	if other := v.showJSON("t3"); strings.Contains(other.Text, `"blocked"`) {
+		t.Errorf("t3 has no block, got %s", other.Text)
+	}
+	if list := v.listJSON(); strings.Contains(list.Text, `"blocked"`) {
+		t.Errorf("the list holds a blocked key: %s", list.Text)
 	}
 }

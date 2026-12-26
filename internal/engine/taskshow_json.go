@@ -20,16 +20,31 @@ type taskResult struct {
 	Text  string `json:"text"`
 }
 
+// blockedFacts is the open blocked report of a task, with the whole question.
+type blockedFacts struct {
+	Agent    string `json:"agent"`
+	Question string `json:"question"`
+}
+
+// taskShowTask is the task of the sfy task show --json document. Blocked is nil when no blocked report is open.
+type taskShowTask struct {
+	taskFacts
+	Blocked *blockedFacts `json:"blocked,omitempty"`
+}
+
 type taskShowFile struct {
 	Version  int          `json:"version"`
-	Task     taskFacts    `json:"task"`
+	Task     taskShowTask `json:"task"`
 	Markdown string       `json:"markdown"`
 	Results  []taskResult `json:"results"`
 }
 
 // taskShowJSON renders t with its task file and its verdicts, in the order that the text output uses.
 func (e *Engine) taskShowJSON(t task.Task, all []task.Task, verdicts []store.Verdict) (string, error) {
-	file := taskShowFile{Version: taskShowVersion, Task: e.factsOfTask(t, all), Markdown: t.Markdown(), Results: []taskResult{}}
+	file := taskShowFile{Version: taskShowVersion, Task: taskShowTask{taskFacts: e.factsOfTask(t, all)}, Markdown: t.Markdown(), Results: []taskResult{}}
+	if b, ok := e.openBlock(t); ok {
+		file.Task.Blocked = &blockedFacts{Agent: b.Agent, Question: b.Text}
+	}
 	for _, v := range verdicts {
 		r := taskResult{Kind: "verdict", Round: v.Round, Pass: v.Pass, Text: v.Body}
 		if v.Feedback {
