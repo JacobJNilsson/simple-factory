@@ -93,6 +93,19 @@ func (d *Delivery) checkSigns(name string, s *session, down bool) error {
 	return errors.Join(errs...)
 }
 
+// dropTrackedTakes drops each due take when the provider can tell about every message of it.
+// Each of those messages arrived or gets sent again by the arrival wait, so sfy does not type the take.
+func (d *Delivery) dropTrackedTakes(name string, s *session) {
+	s.due = slices.DeleteFunc(s.due, func(t take) bool {
+		if d.d.Channel == nil || len(t.ids) == 0 {
+			return false
+		}
+		return !slices.ContainsFunc(d.d.Channel.Signs(name, t.ids), func(sign arrival.Sign) bool {
+			return sign.State == arrival.CannotTell
+		})
+	})
+}
+
 // doStep does the step that arrival.Next named for t, whose sign is sign.
 func (d *Delivery) doStep(s *session, down bool, t store.Text, sign arrival.Sign, step arrival.Step) error {
 	switch step {
