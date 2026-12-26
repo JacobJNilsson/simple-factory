@@ -251,6 +251,50 @@ func TestOwnerSkipsTheLinkOfTheOldFolderName(t *testing.T) {
 	}
 }
 
+func TestAuthenticateRefusesTheNameOfALinkToTheOwner(t *testing.T) {
+	f := authFolder(t)
+	if err := os.Symlink("lead", filepath.Join(f.Home, "sessions", "other")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := f.Authenticate(protocol.Caller{Agent: "other", Token: f.Token("lead")})
+
+	if !errors.Is(err, errBadToken) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAuthenticateRefusesANameThatLeavesTheSessionsFolder(t *testing.T) {
+	f := authFolder(t)
+	outside := filepath.Join(f.Home, "x")
+	if err := os.Mkdir(outside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"token", "legacy-token"} {
+		if err := os.WriteFile(filepath.Join(outside, file), []byte(f.Token("lead")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err := f.Authenticate(protocol.Caller{Agent: "../x", Token: f.Token("lead")})
+
+	if !errors.Is(err, errBadToken) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestOwnsTokenLeavesANameWithACapitalLetterToTheScan(t *testing.T) {
+	f := Folder{Home: t.TempDir()}
+	token, err := f.Issue("Worker-t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if f.ownsToken("Worker-t1", token) {
+		t.Error("the fast path answered for a name with a capital letter")
+	}
+}
+
 func TestAuthenticateRefusesANameWithoutAToken(t *testing.T) {
 	f := authFolder(t)
 
