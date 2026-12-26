@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -114,6 +115,56 @@ func TestRunsIsFalseForASibling(t *testing.T) {
 
 	if runs(t, record(t, cmd.Process.Pid)) {
 		t.Error("a child of the test process runs the caller")
+	}
+}
+
+// On Linux the ticks and the boot id name a start, because the text of ps moves when the clock is corrected.
+func TestTheTicksAndTheBootNameAStartOnLinux(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux records ticks and a boot id")
+	}
+	self := record(t, os.Getpid())
+	tests := []struct {
+		name   string
+		record Record
+		same   bool
+	}{
+		{name: "other start text", record: Record{Pid: self.Pid, Start: "moved", Ticks: self.Ticks, Boot: self.Boot}, same: true},
+		{name: "other ticks", record: Record{Pid: self.Pid, Start: self.Start, Ticks: self.Ticks + 1, Boot: self.Boot}},
+		{name: "other boot", record: Record{Pid: self.Pid, Start: self.Start, Ticks: self.Ticks, Boot: "earlier boot"}},
+		{name: "no ticks", record: Record{Pid: self.Pid, Start: self.Start}, same: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writeRecord(t, tc.record)
+
+			isGone := gone(t, path)
+			isRunning := runs(t, tc.record)
+
+			if isGone == tc.same || isRunning != tc.same {
+				t.Errorf("Gone %v and Runs %v for %+v", isGone, isRunning, tc.record)
+			}
+		})
+	}
+}
+
+func TestStatTicksCountsFieldsAfterTheCommandName(t *testing.T) {
+	const rest = " S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 987654 23 24\n"
+	tests := []struct {
+		name    string
+		command string
+	}{
+		{name: "plain", command: "(sfy)"},
+		{name: "spaces and brackets", command: "(a) b) (c)"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := statTicks("42 " + tc.command + rest)
+
+			if err != nil || got != 987654 {
+				t.Errorf("statTicks: %d, %v, want 987654", got, err)
+			}
+		})
 	}
 }
 
