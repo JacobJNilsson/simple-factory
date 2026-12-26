@@ -24,6 +24,20 @@ func TestDefaultValidates(t *testing.T) {
 	}
 }
 
+func TestIsDefaultTellsTheDefaultFromAProcessWithAGateAgent(t *testing.T) {
+	gated := load(t, `
+[agents.gate]
+harness = "shell"
+run = ["true"]
+[lists.build]
+agents = ["worker", "gate", "check", "reviewer"]
+`)
+	isDefault, isGated := process.IsDefault(process.Default()), process.IsDefault(gated)
+	if !isDefault || isGated {
+		t.Fatalf("IsDefault(default) = %v, IsDefault(gated) = %v, want true and false", isDefault, isGated)
+	}
+}
+
 func TestDefaultPushCopiesTheWorker(t *testing.T) {
 	push := process.Default().Agents["push"]
 	if push.Harness != process.Claude || push.SessionName != "worker" || push.Prompt != "worker" || !push.Permissions.Push || push.Ends != process.EndsPushed {
