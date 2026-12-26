@@ -143,11 +143,26 @@ type stateFile struct {
 	// Lease is the task's field of the same name.
 	Lease string `json:"lease,omitempty"`
 	// PushURL is the task's field of the same name. A file from before the field has none, and the task then has an empty PushURL.
-	PushURL string    `json:"push_url,omitempty"`
-	Updated time.Time `json:"updated"`
+	PushURL string `json:"push_url,omitempty"`
+	// Claim is nil when the task's Claim field is zero, so the file leaves it out.
+	Claim   *claimFile `json:"claim,omitempty"`
+	Updated time.Time  `json:"updated"`
 	// List and Agent hold a position that the state fields cannot give. They stay empty for each position of the default process.
 	List  string `json:"list,omitempty"`
 	Agent string `json:"agent,omitempty"`
+}
+
+// claimFile is a task.Claim in state.json.
+type claimFile struct {
+	Ref string `json:"ref"`
+	Seq int    `json:"seq"`
+}
+
+func claimOf(t task.Task) *claimFile {
+	if t.Claim == (task.Claim{}) {
+		return nil
+	}
+	return &claimFile{Ref: t.Claim.Ref, Seq: t.Claim.Seq}
 }
 
 // blockFile is a task.Block in state.json.
@@ -418,7 +433,7 @@ func writeTask(dir string, t task.Task) error {
 	b, err := json.MarshalIndent(stateFile{
 		State: t.State, Before: t.Before, Round: t.Round, Archived: t.Archived, Source: t.Source, SourceID: t.SourceID, Progress: t.Progress,
 		Note: t.Note, Pushed: t.Pushed, Blocked: blockOf(t), SlotWait: slotWaitOf(t), Gone: t.Gone, Reason: t.Reason,
-		Dir: t.Dir, Pending: t.Pending, Reopened: t.Reopened, Pushing: t.Pushing, Released: t.Released, Branch: t.Branch, Lease: t.Lease, PushURL: t.PushURL, Updated: t.Updated,
+		Dir: t.Dir, Pending: t.Pending, Reopened: t.Reopened, Pushing: t.Pushing, Released: t.Released, Branch: t.Branch, Lease: t.Lease, PushURL: t.PushURL, Claim: claimOf(t), Updated: t.Updated,
 		List: at.List, Agent: at.Agent,
 	}, "", "  ")
 	if err != nil {
@@ -466,6 +481,9 @@ func (st stateFile) apply(t *task.Task) {
 	}
 	t.Progress, t.Dir, t.Pending, t.Reopened, t.Pushing, t.Released, t.Branch, t.Lease, t.Updated = st.Progress, st.Dir, st.Pending, st.Reopened, st.Pushing, st.Released, st.Branch, st.Lease, st.Updated
 	t.PushURL = st.PushURL
+	if st.Claim != nil {
+		t.Claim = task.Claim{Ref: st.Claim.Ref, Seq: st.Claim.Seq}
+	}
 	if st.List != "" && st.Agent != "" {
 		t.At = process.Position{List: st.List, Agent: st.Agent}
 	}
