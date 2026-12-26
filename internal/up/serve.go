@@ -31,6 +31,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
 	"github.com/JacobJNilsson/simple-factory/internal/safegit"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
+	"github.com/JacobJNilsson/simple-factory/internal/starthook"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/taskcheck"
 	"github.com/JacobJNilsson/simple-factory/internal/workspace"
@@ -336,6 +337,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 	eng.SetAuth(identity.Folder{Home: p.home})
 	eng.SetFactories(machine{home: p.home, env: env})
 	eng.SetMachineSlots(machine{home: p.home, env: env})
+	eng.SetStartHook(startHook(p, env))
 	if err := startDrops(eng, drop.Folder{Home: p.home}, log); err != nil {
 		return err
 	}
@@ -345,6 +347,16 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 	serveErr := server.Serve(ctx, lock, socket(p.home), eng, tickEvery, log, release)
 	// No request or tick runs now, so the held texts of the lead are final.
 	return errors.Join(serveErr, eng.HandOverTexts())
+}
+
+// startHook returns the hook of start_hook, or nil without the setting.
+// CONTRACT: engine.Engine.SetStartHook takes an engine.StartHook.
+func startHook(p parts, env func(string) string) engine.StartHook {
+	if p.cfg.StartHook == "" {
+		return nil
+	}
+	name, _ := config.Describe(p.home, env)
+	return starthook.Hook{Command: p.cfg.StartHook, Factory: name, Home: p.home}
 }
 
 // startDrops creates the folders that senders write, removes old records, and takes the drops that arrived while sfy was down.

@@ -66,6 +66,8 @@ type Config struct {
 	PassEnv []string `toml:"pass_env"`
 	// AgentPrefix holds the words that go in front of each worker's and reviewer's command. An empty list runs the command as it is.
 	AgentPrefix []string `toml:"agent_prefix"`
+	// StartHook is the command line that sfy asks before it starts the first worker of a queued task. It is empty without a hook.
+	StartHook string `toml:"start_hook"`
 	// Multiplexers holds the raw template sets by name. A later package validates and fills them.
 	Multiplexers map[string]map[string]string `toml:"multiplexers"`
 	// SessionSettings holds one table of provider settings for each session kind. The provider decides what its keys mean.
