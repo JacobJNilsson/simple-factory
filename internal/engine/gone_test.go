@@ -5,7 +5,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -65,9 +68,9 @@ func TestAReviewerThatRunsAgainIsToldAgainWhenItIsGone(t *testing.T) {
 	v.tickThrice(t)
 
 	v.l.dead = nil
-	v.tick(t)
+	v.after(t, 20*time.Second)
 	v.l.dead = map[string]bool{"review-t1-1": true}
-	v.tick(t)
+	v.after(t, 20*time.Second)
 
 	if got := v.goneNotes(t); len(got) != 2 {
 		t.Fatalf("the lead got %q", got)
@@ -118,10 +121,84 @@ func TestAGoneWorkerThatRunsAgainClearsGone(t *testing.T) {
 	v.tick(t)
 
 	v.l.dead = nil
-	v.tick(t)
+	v.after(t, 20*time.Second)
 
 	if got := v.state(t, "t1").Gone; got != "" {
 		t.Errorf("t1 has Gone %q, want none", got)
+	}
+}
+
+func TestAWorkerThatEndsIsFoundGone20SecondsAfterItsLastCheck(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 1)
+	v.tick(t)
+	v.l.dead = map[string]bool{"worker-t1": true}
+
+	v.after(t, 18*time.Second)
+
+	if got := v.goneNotes(t); len(got) != 0 {
+		t.Fatalf("after 18 seconds the lead got %q", got)
+	}
+
+	v.after(t, 2*time.Second)
+
+	if got := v.goneNotes(t); len(got) != 1 {
+		t.Fatalf("after 20 seconds the lead got %q", got)
+	}
+}
+
+// The wake cap stops the wake, so only the answer of the check before the wake can tell the lead.
+func TestAWorkerThatAWakeCheckFindsGoneIsToldInTheSameTick(t *testing.T) {
+	v := newWakeEnv(t, config.Wake{Worker: true, MaxPerHour: 1})
+	v.startedWorker(t)
+	v.l.onStart = func(session.Spec) { v.l.dead = nil }
+	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "first"))
+	v.tick(t)
+	v.l.dead = map[string]bool{"worker-t1": true}
+	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "second"))
+
+	v.after(t, 10*time.Second)
+
+	if got := v.resumes(); len(got) != 1 {
+		t.Fatalf("resumes %+v", got)
+	}
+	if got := v.goneNotes(t); len(got) != 1 {
+		t.Fatalf("the lead got %q", got)
+	}
+}
+
+// The send command checks the worker of a kind that does not wake, between two ticks.
+func TestAFailedCheckIsRepeatedAtTheNextTick(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 1)
+	v.tick(t)
+	v.l.aliveErrOf = map[string]error{"worker-t1": errors.New("no answer")}
+	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hello"))
+	v.l.aliveErrOf, v.l.dead = nil, map[string]bool{"worker-t1": true}
+
+	v.after(t, 2*time.Second)
+
+	if got := v.goneNotes(t); len(got) != 1 {
+		t.Fatalf("the lead got %q", got)
+	}
+}
+
+// The successful check of the send command ends the run of failures, so the third failure is not the third in a row.
+func TestAnAnswerBetweenTicksResetsTheCountOfFailedChecks(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 1)
+	failing := map[string]error{"worker-t1": errors.New("no answer")}
+	v.l.aliveErrOf = failing
+	v.tick(t)
+	v.tick(t)
+	v.l.aliveErrOf = nil
+	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "hello"))
+	v.l.aliveErrOf = failing
+
+	v.after(t, 20*time.Second)
+
+	if got := v.leadNotes(t, "cannot tell"); len(got) != 0 {
+		t.Fatalf("the lead got %q", got)
 	}
 }
 
