@@ -23,7 +23,9 @@ import (
 )
 
 type fakeLauncher struct {
-	sent     []string
+	sent []string
+	// checked lists the sessions of the alive checks.
+	checked  []string
 	dead     map[string]bool
 	sendErr  error
 	aliveErr error
@@ -114,6 +116,7 @@ func (f *fakeLauncher) Send(name, text string) error {
 	return nil
 }
 func (f *fakeLauncher) Alive(name string) (bool, error) {
+	f.checked = append(f.checked, name)
 	if err := f.aliveErrOf[name]; err != nil {
 		return false, err
 	}

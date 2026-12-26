@@ -21,6 +21,8 @@ func (e *Engine) Tick() error {
 	if e.down.Load() {
 		return nil
 	}
+	e.inTick = true
+	defer func() { e.inTick, e.tickList = false, nil }()
 	var errs []error
 	for _, step := range []func() error{e.pickUpDrops, e.wakeSessions, e.startQueued, e.noteBlocks, e.resendNotes, e.retryCleanup, e.checkWorkers, e.archiveDone} {
 		// A step can be slow, so a report that arrived during it takes effect before the next one.
@@ -30,12 +32,25 @@ func (e *Engine) Tick() error {
 	return errors.Join(errs...)
 }
 
+// tickTasks returns the tasks, and in a tick it loads them at most once between two task writes.
+// Callers must not change the returned slice in place.
+func (e *Engine) tickTasks() ([]task.Task, error) {
+	if e.tickList != nil {
+		return e.tickList, nil
+	}
+	tasks, err := e.st.Tasks()
+	if e.inTick && err == nil {
+		e.tickList = tasks
+	}
+	return tasks, err
+}
+
 // archiveDone archives the done and cancelled tasks that ended archive_after ago or earlier. A zero Updated counts as old enough.
 func (e *Engine) archiveDone() error {
 	if e.cfg.ArchiveAfter == 0 {
 		return nil
 	}
-	tasks, err := e.st.Tasks()
+	tasks, err := e.tickTasks()
 	if err != nil {
 		return err
 	}
@@ -53,7 +68,7 @@ func (e *Engine) archiveDone() error {
 // A task that the start hook holds back does not start and does not wait for a slot.
 // It counts the machine only when a task could go on or start. When it cannot count, it starts nothing and keeps the slot waits as they are.
 func (e *Engine) startQueued() error {
-	tasks, err := e.st.Tasks()
+	tasks, err := e.tickTasks()
 	if err != nil {
 		return err
 	}
@@ -378,7 +393,7 @@ func (e *Engine) startFailed(t task.Task, err error) error {
 
 // resendNotes gives the late notes to the lead, the workers of active tasks and the reviewers whose verdict a task awaits.
 func (e *Engine) resendNotes() error {
-	tasks, err := e.st.Tasks()
+	tasks, err := e.tickTasks()
 	if err != nil {
 		return err
 	}
@@ -447,7 +462,7 @@ func (e *Engine) workerRestartText(t task.Task) (string, error) {
 // retryCleanup repeats the cleanup of done and cancelled tasks that still have a workspace.
 // It also ends the sessions of an approved task until they all ended once, in case the stop after the pass failed.
 func (e *Engine) retryCleanup() error {
-	tasks, err := e.st.Tasks()
+	tasks, err := e.tickTasks()
 	if err != nil {
 		return err
 	}

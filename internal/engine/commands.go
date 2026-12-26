@@ -79,6 +79,7 @@ func (e *Engine) createTask(t task.Task, source string) (task.Task, error) {
 		return t, err
 	}
 	t.Updated = e.c.Now()
+	e.tickList = nil
 	if err := e.st.Create(t); err != nil {
 		return t, err
 	}
@@ -619,6 +620,7 @@ func (e *Engine) archive(tasks []task.Task, old func(task.Task) bool) ([]string,
 			continue
 		}
 		t.Archive()
+		e.tickList = nil
 		if err = e.st.Save(t); err != nil {
 			break
 		}

@@ -93,6 +93,10 @@ type Engine struct {
 	auth    Authenticator
 	mu      sync.Mutex
 	counter int
+	// inTick is true while Tick runs.
+	inTick bool
+	// tickList holds what the last load of the running tick read, until a task write.
+	tickList []task.Task
 	// sess starts, stops and checks sessions, and holds what sfy knows of each one.
 	sess *sessions
 	// notes gives notes to sessions and tracks when they may take one.
