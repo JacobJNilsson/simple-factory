@@ -1800,6 +1800,75 @@ func TestAGivenTextThatSfyCannotTellAboutCountsAsDelivered(t *testing.T) {
 	}
 }
 
+func TestAStartKeepsTheOpenMessages(t *testing.T) {
+	// taken ends after the hook took the message once and reported it, so the message is given.
+	taken := func(r *rig) {
+		r.turnEnded(worker)
+		r.message(worker, "Please rebase.")
+		r.hookTakes(worker)
+	}
+	cases := []struct {
+		name string
+		// run starts the session anew somewhere on the way.
+		run func(r *rig)
+		// delivered counts the texts of the note file.
+		delivered, unread int
+		// state is empty when sfy keeps no entry.
+		state string
+		sends int
+	}{
+		{name: "new conversation", run: func(r *rig) {
+			taken(r)
+			r.d.Forget(worker)
+			r.advance(arrival.Wait)
+			r.tick(worker)
+			r.hookTakes(worker)
+		}, delivered: 2, state: "given", sends: 1},
+		{name: "resume", run: func(r *rig) {
+			taken(r)
+			r.d.Forget(worker)
+			r.ch.signs[firstID] = arrival.Sign{State: arrival.Arrived}
+			r.advance(arrival.Wait)
+			r.tick(worker)
+		}, delivered: 1},
+		{name: "lost before the start", run: func(r *rig) {
+			r.store(worker, "Please rebase.")
+			err := r.st.SaveText(store.Text{ID: firstID, To: worker, Kind: "message", State: "lost", Sends: 3, GivenAt: r.now, WaitFrom: r.now, LostAt: r.now})
+			if err != nil {
+				r.t.Fatalf("SaveText: %s", err)
+			}
+			r.d.Forget(worker)
+			r.tick(worker)
+		}, delivered: 1, unread: 1, state: "queued"},
+		{name: "died, then woken", run: func(r *rig) {
+			r.turnEnded(worker)
+			r.message(worker, "Please rebase.")
+			// The hook reports the take and leaves the message unread.
+			r.d.Took(worker, "the text of the note file", firstID)
+			r.panes.dead = map[string]bool{worker: true}
+			r.advance(arrival.Wait)
+			r.tick(worker)
+			r.d.Forget(worker)
+		}, delivered: 1, unread: 1, state: "given"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+
+			c.run(r)
+
+			if unread := r.unread(worker); len(r.ch.delivered) != c.delivered || len(unread) != c.unread {
+				t.Fatalf("delivered %q, unread %+v", r.ch.delivered, unread)
+			}
+			if c.state != "" {
+				r.wantEntry(worker, c.state, c.sends)
+			} else if got := r.entries(worker); len(got) != 0 {
+				t.Fatalf("entries %+v", got)
+			}
+		})
+	}
+}
+
 func TestATrackedTakeIsNotTyped(t *testing.T) {
 	cases := []struct {
 		name string
