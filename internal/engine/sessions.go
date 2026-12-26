@@ -372,7 +372,7 @@ func (e *Engine) checkWorkers() error {
 	}
 	var errs []error
 	for _, t := range tasks {
-		if t.State.Active() {
+		if t.State.Active() && t.Claim.Ref == "" {
 			errs = append(errs, e.checkTask(t))
 		}
 	}

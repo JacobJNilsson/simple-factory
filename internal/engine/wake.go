@@ -99,7 +99,8 @@ func (e *Engine) admitGone(name string) (bool, error) {
 // taskNeeds reports whether the session's task still runs it and may go on now.
 // A session of a task that waits for a slot stays closed until the tick grants the slot.
 func (e *Engine) taskNeeds(name string) bool {
-	return e.live(name) == nil && e.needsReviewer(name) && !e.holdsNotes(name)
+	_, claimed := e.claimed(name)
+	return !claimed && e.live(name) == nil && e.needsReviewer(name) && !e.holdsNotes(name)
 }
 
 // needsReviewer reports whether a session is no reviewer, or the reviewer that its task waits for.

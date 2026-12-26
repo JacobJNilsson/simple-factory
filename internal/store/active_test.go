@@ -61,7 +61,9 @@ func TestActiveLeavesOutATaskThatHoldsNoSlot(t *testing.T) {
 	pushing.Pushing = true
 	gone := sample("t6", task.Working)
 	gone.Gone = "worker-t6"
-	for _, tk := range []task.Task{waiter, sample("t2", task.Working), blockedWorker, blockedReviewer, pushing, gone} {
+	claimed := sample("t7", task.Working)
+	claimed.Claim = task.Claim{Ref: "r1"}
+	for _, tk := range []task.Task{waiter, sample("t2", task.Working), blockedWorker, blockedReviewer, pushing, gone, claimed} {
 		if err := s.Create(tk); err != nil {
 			t.Fatal(err)
 		}

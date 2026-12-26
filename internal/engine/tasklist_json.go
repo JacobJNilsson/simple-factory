@@ -25,6 +25,8 @@ type taskFacts struct {
 	Repo     string   `json:"repo"`
 	Branch   string   `json:"branch"`
 	Push     string   `json:"push"`
+	// Claim is the ref of a claimed task, and the key is absent otherwise.
+	Claim string `json:"claim,omitempty"`
 }
 
 type taskListFile struct {
@@ -37,7 +39,7 @@ func (e *Engine) factsOfTask(t task.Task, all []task.Task) taskFacts {
 	s := e.statusTask(t, all)
 	return taskFacts{
 		ID: s.ID, Title: s.Title, State: s.State, Label: s.Label, Round: s.Round, Agents: s.Agents, Updated: s.UpdatedText(),
-		Archived: t.Archived, Repo: t.Repo, Branch: e.w.BranchOf(t), Push: string(t.Push),
+		Archived: t.Archived, Repo: t.Repo, Branch: e.w.BranchOf(t), Push: string(t.Push), Claim: t.Claim.Ref,
 	}
 }
 
