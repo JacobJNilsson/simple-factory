@@ -1,0 +1,207 @@
+package delivery
+
+import (
+	"errors"
+	"slices"
+
+	"github.com/JacobJNilsson/simple-factory/internal/arrival"
+	"github.com/JacobJNilsson/simple-factory/internal/store"
+)
+
+// entries returns the stored texts of a session by id.
+func (d *Delivery) entries(name string) (map[string]store.Text, error) {
+	texts, err := d.d.Mailbox.Texts(name)
+	byID := make(map[string]store.Text, len(texts))
+	for _, t := range texts {
+		byID[t.ID] = t
+	}
+	return byID, err
+}
+
+// untracked returns the unread messages that sfy has not given yet, or waits to give again from the note file.
+// Only the arrival wait may send the other unread messages again.
+func (d *Delivery) untracked(name string) ([]store.Message, error) {
+	unread, err := d.d.Mailbox.Unread(name)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := d.entries(name)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(unread, func(m store.Message) bool {
+		state := entries[m.ID].State
+		return state == "given" || state == "lost"
+	}), nil
+}
+
+// giveTaken records that the hook took the messages with ids, so each one now waits for its sign of arrival.
+func (d *Delivery) giveTaken(name string, ids []string) {
+	entries, err := d.entries(name)
+	if err != nil {
+		d.logf("reading the texts of %s failed: %v", name, err)
+		return
+	}
+	for _, id := range ids {
+		t, found := entries[id]
+		if !found {
+			t = store.Text{ID: id, To: name, Kind: "message", State: "queued", Created: d.d.Now()}
+		}
+		// A second report of one give must not count twice.
+		if t.State != "queued" {
+			continue
+		}
+		t.Repeat = false
+		d.give(&t)
+		if err := d.d.Mailbox.SaveText(t); err != nil {
+			d.logf("storing the text %s of %s failed: %v", id, name, err)
+		}
+	}
+}
+
+// give counts one send of t and starts the wait for its sign.
+func (d *Delivery) give(t *store.Text) {
+	t.State, t.Sends = "given", t.Sends+1
+	t.GivenAt, t.WaitFrom = d.d.Now(), d.d.Now()
+}
+
+// checkSigns asks the provider which texts of the session arrived, and takes the next step for each.
+// down is true for a lead that is not alive.
+func (d *Delivery) checkSigns(name string, s *session, down bool) error {
+	if d.d.Channel == nil {
+		return nil
+	}
+	texts, err := d.d.Mailbox.Texts(name)
+	if err != nil || len(texts) == 0 {
+		return err
+	}
+	unread, err := d.d.Mailbox.Unread(name)
+	if err != nil {
+		return err
+	}
+	ids := make([]string, len(texts))
+	for i, t := range texts {
+		ids[i] = t.ID
+	}
+	signs := d.d.Channel.Signs(name, ids)
+	var errs []error
+	for i, t := range texts {
+		isUnread := slices.ContainsFunc(unread, func(m store.Message) bool { return m.ID == t.ID })
+		step := arrival.Next(t, signs[i], isUnread, s.waitedAt, d.d.Now())
+		errs = append(errs, d.doStep(s, down, t, signs[i], step))
+	}
+	return errors.Join(errs...)
+}
+
+// doStep does the step that arrival.Next named for t, whose sign is sign.
+func (d *Delivery) doStep(s *session, down bool, t store.Text, sign arrival.Sign, step arrival.Step) error {
+	switch step {
+	case arrival.Settle:
+		return d.settle(t)
+	case arrival.Fallback:
+		return d.fallback(s, t, sign.Why)
+	case arrival.Drop:
+		return d.d.Mailbox.DropTexts(t.To, []string{t.ID})
+	case arrival.Hold:
+		t.WaitFrom = d.d.Now()
+		return d.d.Mailbox.SaveText(t)
+	case arrival.Resend:
+		return d.resendMessage(s, down, t)
+	case arrival.GiveUp:
+		return d.giveUp(t)
+	}
+	return nil
+}
+
+// fallback counts t as delivered, because the provider cannot tell, and says so once in the log.
+func (d *Delivery) fallback(s *session, t store.Text, why string) error {
+	if !s.cannotTellLogged {
+		d.logf("sfy cannot tell whether texts reach %s: %s. It counts each given text as delivered.", t.To, why)
+		s.cannotTellLogged = true
+	}
+	return d.settle(t)
+}
+
+// settle counts the message of t as delivered and removes t.
+func (d *Delivery) settle(t store.Text) error {
+	if t.State == "lost" {
+		d.logf("text %s to %s arrived late", t.ID, t.To)
+	}
+	if err := d.d.Mailbox.MarkRead(t.To, []string{t.ID}); err != nil {
+		return err
+	}
+	return d.d.Mailbox.DropTexts(t.To, []string{t.ID})
+}
+
+// resendMessage sends the message of t again, on the same entry.
+// It puts the message in the note file, or else types the new-message note when the pane can take it.
+// When neither works, the entry stays given, so a later tick tries again.
+func (d *Delivery) resendMessage(s *session, down bool, t store.Text) error {
+	name := t.To
+	if d.d.Holds(name) || (!down && !d.reachable(name)) {
+		return nil
+	}
+	msgs, err := d.unreadAgain(name, t.ID)
+	if err != nil {
+		return err
+	}
+	if len(msgs) == 0 {
+		return d.d.Mailbox.DropTexts(name, []string{t.ID})
+	}
+	// The entry says that this is a repeat before the hook can print it.
+	t.State, t.Repeat = "queued", true
+	if err := d.d.Mailbox.SaveText(t); err != nil {
+		return err
+	}
+	if d.deliverMessages(name, msgs) {
+		if s.hookedAt.IsZero() {
+			s.hookedAt = d.d.Now()
+		}
+		d.logf("message %s queued again in the note file of %s: no sign that it arrived", t.ID, name)
+		return nil
+	}
+	t.State = "given"
+	sendErr := d.typeRepeatNote(s, down, &t)
+	return errors.Join(sendErr, d.d.Mailbox.SaveText(t))
+}
+
+// unreadAgain marks the message with id unread and returns it, because the hook prints only unread messages.
+// The result is empty when no such message is left.
+func (d *Delivery) unreadAgain(name, id string) ([]store.Message, error) {
+	if err := d.d.Mailbox.MarkUnread(name, []string{id}); err != nil {
+		return nil, err
+	}
+	unread, err := d.d.Mailbox.Unread(name)
+	return slices.DeleteFunc(unread, func(m store.Message) bool { return m.ID != id }), err
+}
+
+// typeRepeatNote types the new-message note for the repeat of t, and counts it as a give when the send succeeds.
+// It types nothing into the pane of a session that cannot take the note now.
+func (d *Delivery) typeRepeatNote(s *session, down bool, t *store.Text) error {
+	if down || s.holdReason() != "" || !s.takesTypedNote() {
+		return nil
+	}
+	s.waiting, s.hookSince = false, false
+	if err := d.d.Panes.Send(t.To, newMessageNote); err != nil {
+		return d.ignoreGone(t.To, err)
+	}
+	d.give(t)
+	d.logf("note typed to %s: no sign that message %s arrived", t.To, t.ID)
+	return nil
+}
+
+// giveUp makes t lost, so sfy sends it nothing more. Its message stays unread.
+func (d *Delivery) giveUp(t store.Text) error {
+	if err := d.d.Mailbox.MarkUnread(t.To, []string{t.ID}); err != nil {
+		return err
+	}
+	t.State, t.LostAt = "lost", d.d.Now()
+	if err := d.d.Mailbox.SaveText(t); err != nil {
+		return err
+	}
+	d.logf("text %s to %s did not arrive after %d sends", t.ID, t.To, t.Sends)
+	if d.d.GaveUp != nil {
+		d.d.GaveUp(t)
+	}
+	return nil
+}

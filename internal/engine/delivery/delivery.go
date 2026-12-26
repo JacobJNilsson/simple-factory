@@ -4,6 +4,8 @@
 // It types the text that a note hook took, when no other hook reports within signWait or the session reports that it is idle.
 // A later tick can send that text even when the session then runs a turn.
 // It types nothing else into a session that runs a turn as far as sfy knows.
+// When the provider can tell, a message that the hook took waits for a sign that it arrived.
+// Without a sign, sfy sends the message again, arrival.MaxSends times in all.
 package delivery
 
 import (
@@ -72,6 +74,9 @@ type Mailbox interface {
 	Unread(agent string) ([]store.Message, error)
 	MarkRead(agent string, ids []string) error
 	MarkUnread(agent string, ids []string) error
+	Texts(agent string) ([]store.Text, error)
+	SaveText(store.Text) error
+	DropTexts(agent string, ids []string) error
 }
 
 // Deps holds what a Delivery needs. The callbacks run while the caller holds its lock, so they must take no lock.
@@ -97,6 +102,8 @@ type Deps struct {
 	Resend time.Duration
 	// Grace is how long the hook has to take queued messages before sfy types the note.
 	Grace time.Duration
+	// GaveUp gets each text that became lost. It may be nil.
+	GaveUp func(store.Text)
 }
 
 // session is what sfy knows of the delivery state of one session. It lives in memory only.
@@ -136,6 +143,10 @@ type session struct {
 	heldAt time.Time
 	// queued lists held commands and texts, oldest first. A command waits until the session waits for input, and a text waits as holdReason says.
 	queued []typed
+	// waitedAt is when the session last reported a turn end or an idle state. It is zero until such a report comes.
+	waitedAt time.Time
+	// cannotTellLogged is true after the log said that sfy cannot tell whether texts reach the session.
+	cannotTellLogged bool
 }
 
 // typed is one line of input that sfy types into a pane. A private line never reaches the log.
@@ -154,6 +165,9 @@ func (s *session) holdReason() string {
 	}
 	return ""
 }
+
+// takesTypedNote reports whether the session waits, or no hook reported anything of it since the last note or a turn.
+func (s *session) takesTypedNote() bool { return s.waiting || (!s.hookSince && !s.busy) }
 
 // take is one text that the hook took from the note file, with the ids of the messages that the text carries.
 type take struct {
@@ -463,6 +477,7 @@ func (d *Delivery) TurnEnded(name, reminder string) error {
 	// The pane waits even when the task does not run. A later message must find that out.
 	s.waiting, s.hookSince, s.busy, s.dialog = true, true, false, false
 	s.turnReported(d.d.Now())
+	s.waitedAt = d.d.Now()
 	if !d.d.Runs(name) {
 		return nil
 	}
@@ -482,6 +497,7 @@ func (d *Delivery) Idle(name string) error {
 	s.waiting, s.hookSince, s.busy, s.dialog = true, true, false, false
 	// The session waits for input, so no taken text started a turn.
 	s.due, s.taken = append(s.due, s.taken...), nil
+	s.waitedAt = d.d.Now()
 	if !d.d.Runs(name) {
 		return nil
 	}
@@ -498,7 +514,7 @@ func (d *Delivery) noteUnreadAfterWait(name string, s *session, why string) erro
 	if d.d.Holds(name) {
 		return nil
 	}
-	unread, err := d.d.Mailbox.Unread(name)
+	unread, err := d.untracked(name)
 	if err != nil || len(unread) == 0 || !d.noteDue(name, unread) {
 		return err
 	}
@@ -533,6 +549,7 @@ func (d *Delivery) releaseTexts(name string, s *session) {
 // Took records the text that the session's hook took from its note file, and marks the session busy.
 // The text may start no turn, so this report is no sign that one runs.
 // For a session that was not busy, Tick types the text when no other hook reports within signWait.
+// When the provider can tell whether texts arrive, each message in ids also waits for its sign.
 func (d *Delivery) Took(name, text string, ids ...string) {
 	s := d.hookSession(name)
 	// A session with text already taken is busy only because of the earlier take.
@@ -540,6 +557,11 @@ func (d *Delivery) Took(name, text string, ids ...string) {
 		s.taken = append(s.taken, take{text: text, ids: ids, at: d.d.Now()})
 	}
 	s.waiting, s.hookSince, s.busy = false, false, true
+	if d.d.Channel != nil {
+		if ok, _ := d.d.Channel.CanTell(name); ok {
+			d.giveTaken(name, ids)
+		}
+	}
 	d.releaseTexts(name, s)
 }
 
@@ -622,14 +644,14 @@ func (d *Delivery) tickOne(name string) error {
 			s.skipLogged = false
 		}
 	}
-	var errs []error
+	errs := []error{d.checkSigns(name, s, down)}
 	// No hook reports that sfy's own interrupt closed a dialog, so a tick types the texts that waited for it.
 	if len(s.queued) > 0 && d.reachable(name) {
 		_, err := d.typeTexts(name, s)
 		errs = append(errs, err)
 	}
 	// A pane that no hook reported busy may take a held note after the resend wait, as it may take a new-message note.
-	if len(s.held) > 0 && !down && d.d.Now().Sub(s.heldAt) >= d.d.Resend && (s.waiting || (!s.hookSince && !s.busy)) {
+	if len(s.held) > 0 && !down && d.d.Now().Sub(s.heldAt) >= d.d.Resend && s.takesTypedNote() {
 		errs = append(errs, d.typeHeld(name))
 	}
 	if d.d.Holds(name) {
@@ -638,7 +660,7 @@ func (d *Delivery) tickOne(name string) error {
 	if len(s.taken)+len(s.due) > 0 && !s.dialog && d.reachable(name) {
 		errs = append(errs, d.typeDue(name, s))
 	}
-	unread, err := d.d.Mailbox.Unread(name)
+	unread, err := d.untracked(name)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
@@ -717,7 +739,11 @@ func (d *Delivery) Inbox(name string) (string, error) {
 			d.logf("draining the stuck notes of %s failed: %v", name, derr)
 		}
 	}
-	out := formatMessages(name, msgs)
+	entries, err := d.entries(name)
+	if err != nil {
+		return "", err
+	}
+	out := formatMessages(name, msgs, entries)
 	if stuck != "" {
 		out += stuck + "\n"
 	}
@@ -737,7 +763,7 @@ func (d *Delivery) noteOrQueue(name, why string) error {
 	if !d.reachable(name) {
 		return nil
 	}
-	unread, err := d.d.Mailbox.Unread(name)
+	unread, err := d.untracked(name)
 	if err != nil {
 		return err
 	}
@@ -764,12 +790,16 @@ func (d *Delivery) noteMessages(name, why string) error {
 		return nil
 	}
 	s := d.session(name)
+	unread, err := d.untracked(name)
+	// Every unread message waits for its sign or is lost, so there is nothing to tell.
+	if err == nil && len(unread) == 0 {
+		return nil
+	}
 	s.lastNote, s.hookedAt = d.d.Now(), time.Time{}
-	unread, err := d.d.Mailbox.Unread(name)
 	if err == nil {
 		s.notedID = newestID(unread)
 	}
-	if err == nil && len(unread) > 0 && d.deliverMessages(name, unread) {
+	if err == nil && d.deliverMessages(name, unread) {
 		// The session may stay idle, so it keeps waiting until the hook takes the text.
 		s.hookedAt = d.d.Now()
 		d.logf("messages queued in the note file of %s: %s", name, why)
@@ -783,7 +813,7 @@ func (d *Delivery) noteMessages(name, why string) error {
 // queueForLeadNotAlive puts the unread messages of a lead that sfy counts as not alive in its note file, and types nothing.
 // sfy's record may point at another session while the lead runs, and then the lead's hook still takes the messages.
 func (d *Delivery) queueForLeadNotAlive(s *session) error {
-	unread, err := d.d.Mailbox.Unread(lead)
+	unread, err := d.untracked(lead)
 	if err != nil || len(unread) == 0 {
 		return err
 	}
@@ -820,8 +850,13 @@ func (d *Delivery) logEmptied(name string, s *session) {
 
 // deliverMessages hands each message to the channel and reports whether all of them went through.
 func (d *Delivery) deliverMessages(name string, msgs []store.Message) bool {
+	entries, err := d.entries(name)
+	// Without the entries a repeat goes out without its first line, which is better than no text.
+	if err != nil {
+		d.logf("reading the texts of %s failed: %v", name, err)
+	}
 	for _, m := range msgs {
-		delivered, err := d.deliver(name, strings.TrimRight(formatMessages(name, []store.Message{m}), "\n"), m.ID)
+		delivered, err := d.deliver(name, strings.TrimRight(formatMessages(name, []store.Message{m}, entries), "\n"), m.ID)
 		if err != nil {
 			d.logf("delivery to %s failed, so sfy types the note: %v", name, err)
 		}
@@ -927,9 +962,13 @@ func (d *Delivery) reachable(name string) bool {
 // The lead gets each message from a sender other than the operator and sfy as a block of data.
 // An end line closes each operator message, so a reader of joined notes finds where the message ends.
 // Each message ends with its mark, by which sfy finds the message in the receiver's transcript.
-func formatMessages(receiver string, msgs []store.Message) string {
+// entries holds the stored texts of receiver by id. A message whose entry is a repeat starts with arrival.Repeat.
+func formatMessages(receiver string, msgs []store.Message, entries map[string]store.Text) string {
 	var b strings.Builder
 	for _, m := range msgs {
+		if entries[m.ID].Repeat {
+			fmt.Fprintln(&b, arrival.Repeat)
+		}
 		if receiver == lead && !trusted(m.From) {
 			b.WriteString(block(m))
 		} else {

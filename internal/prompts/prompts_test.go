@@ -26,7 +26,7 @@ func TestEveryRolePromptSaysThatSfyDeliversNotesAsHookFeedback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"hook feedback", "not from the operator", "typed note"} {
+		for _, want := range []string{"hook feedback", "not from the operator", "typed note", "is a repeat"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s prompt lacks %q", kind, want)
 			}
