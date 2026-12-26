@@ -883,6 +883,92 @@ func TestTaskKeepsTheArchivedFlag(t *testing.T) {
 	}
 }
 
+func TestTasksKeepsAnArchivedTaskUntilTheStoreSavesIt(t *testing.T) {
+	dir := t.TempDir()
+	s := store.Files(dir)
+	in := sample("t1", task.Done)
+
+	err := s.Create(in)
+	if err != nil {
+		t.Fatalf("Create: %s", err)
+	}
+	in.Archived = true
+	err = s.Save(in)
+	if err != nil {
+		t.Fatalf("Save: %s", err)
+	}
+	_, err = s.Tasks()
+	if err != nil {
+		t.Fatalf("Tasks: %s", err)
+	}
+	changed := in
+	changed.Progress = "changed on disk"
+	saveAsAnotherProgram(t, dir, changed)
+
+	kept, err := s.Tasks()
+	if err != nil {
+		t.Fatalf("Tasks: %s", err)
+	}
+	want := []task.Task{in}
+	same := reflect.DeepEqual(want, kept)
+	if !same {
+		t.Fatalf("got %+v, want %+v", kept, want)
+	}
+
+	in.Progress = "saved"
+	err = s.Save(in)
+	if err != nil {
+		t.Fatalf("Save: %s", err)
+	}
+
+	saved, err := s.Tasks()
+	if err != nil {
+		t.Fatalf("Tasks: %s", err)
+	}
+	want = []task.Task{in}
+	same = reflect.DeepEqual(want, saved)
+	if !same {
+		t.Fatalf("got %+v, want %+v", saved, want)
+	}
+}
+
+// saveAsAnotherProgram changes the task's files in dir through a second store, which the first store does not see.
+func saveAsAnotherProgram(t *testing.T, dir string, changed task.Task) {
+	t.Helper()
+	other := store.Files(dir)
+	err := other.Save(changed)
+	if err != nil {
+		t.Fatalf("Save: %s", err)
+	}
+}
+
+func TestTasksReadsATaskThatIsNotArchivedFromDiskAtEachCall(t *testing.T) {
+	dir := t.TempDir()
+	s := store.Files(dir)
+	in := sample("t1", task.Done)
+
+	err := s.Create(in)
+	if err != nil {
+		t.Fatalf("Create: %s", err)
+	}
+	_, err = s.Tasks()
+	if err != nil {
+		t.Fatalf("Tasks: %s", err)
+	}
+	in.Progress = "changed on disk"
+	saveAsAnotherProgram(t, dir, in)
+
+	got, err := s.Tasks()
+	if err != nil {
+		t.Fatalf("Tasks: %s", err)
+	}
+	want := []task.Task{in}
+	same := reflect.DeepEqual(want, got)
+	if !same {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
 func TestTheQueueNoteSurvivesASaveAndLoad(t *testing.T) {
 	s := store.Files(t.TempDir())
 	want := store.QueueNote{Sent: true, First: "t3", Blocked: []string{"t1", "t2"}}

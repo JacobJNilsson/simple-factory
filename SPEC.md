@@ -212,7 +212,7 @@ sfy runs every task through a process of agents, lists and branches. The rules a
 
 ## State
 
-- One long-running sfy process is the only writer of sfy state. The CLI sends each command to that process over a Unix socket. Agents never write state files.
+- One long-running sfy process is the only writer of sfy state. The sfy process reads an archived task from disk once and keeps it in memory until it saves that task. A change by another program to an archived task's files takes effect at the next start of the sfy process. The CLI sends each command to that process over a Unix socket. Agents never write state files.
 - Each factory has a factory folder, which holds its definition and its state. The factory folder is `~/.sfy` by default. `SFY_HOME` overrides it.
 - Several factory folders can run side by side, each with its own tasks, notes, sfy process and lead. `SFY_HOME=<folder> sfy up` starts the factory in `<folder>`.
 - A factory belongs to a working folder, the folder that the operator works in and the lead runs in. sfy writes no file in the working folder. The factory folder of a factory that sfy creates is `~/.sfy/factories/<name>/`. `<name>` is the name prefix, then the base name of the working folder in lower case, with each character outside `a-z0-9-` replaced by `-`. The whole name is cut to 32 characters. A second working folder with the same base name gets a suffix, as in `web-2`. The file `folder` in the factory folder records the absolute path of the working folder.
