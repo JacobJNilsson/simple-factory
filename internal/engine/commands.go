@@ -157,6 +157,9 @@ func (e *Engine) taskShow(req protocol.Request) (string, error) {
 	if branch := e.w.BranchOf(t); branch != "" {
 		fmt.Fprintf(&b, "Branch: %s\n", branch)
 	}
+	if t.Claim.Ref != "" {
+		fmt.Fprintf(&b, "Claim: %s\n", t.Claim.Ref)
+	}
 	if t.Model != "" {
 		fmt.Fprintf(&b, "Worker model: %s\n", t.Model)
 	}
@@ -193,7 +196,7 @@ func (e *Engine) taskEdit(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := t.Allows(task.ActEdit); err != nil {
+	if err := cmp.Or(t.Allows(task.ActEdit), refuseClaimed(t)); err != nil {
 		return "", err
 	}
 	edited, err := task.Parse(req.Body)
@@ -636,7 +639,7 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := t.Allows(task.ActResume); err != nil {
+	if err := cmp.Or(t.Allows(task.ActResume), refuseClaimed(t)); err != nil {
 		return "", err
 	}
 	if t.Before == "" {
@@ -715,7 +718,7 @@ func (e *Engine) RenewPushNotes() error {
 	}
 	var errs []error
 	for _, t := range tasks {
-		if !t.State.Active() || pushRefusal(e.proc, t) != nil {
+		if !t.State.Active() || t.Claim.Ref != "" || pushRefusal(e.proc, t) != nil {
 			continue
 		}
 		note := fmt.Sprintf("Task %s waits for your push. sfy push no longer exists, and your settings now allow git push. %s", t.ID, e.pushRequest(t))
@@ -1180,7 +1183,7 @@ func (e *Engine) escalate(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := t.Allows(task.ActEscalate); err != nil {
+	if err := cmp.Or(t.Allows(task.ActEscalate), refuseClaimed(t)); err != nil {
 		return "", err
 	}
 	return "", e.escalateTask(t, text(req, req.Args[1:]), false)

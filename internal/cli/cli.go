@@ -68,6 +68,10 @@ const usage = `usage:
                        archive one done or cancelled task, or all of them with --done (operator and lead)
   sfy task remote <id> <url>
                        record the URL that a task pushes to (operator and lead)
+  sfy claim take <id> <ref>
+                       claim a queued task for a program that works on it outside sfy (operator only)
+  sfy claim return <id> <ref>
+                       give a claimed task back to this factory's queue (operator and lead)
   sfy send <agent> <text...>
   sfy report done|blocked|progress|pushed <text...>
   sfy verdict pass|fail <text...|->

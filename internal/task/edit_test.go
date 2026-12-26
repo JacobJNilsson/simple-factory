@@ -84,6 +84,7 @@ type taskFields struct {
 	Branch   string
 	Lease    string
 	PushURL  string
+	Claim    task.Claim
 	Dir      string
 	Updated  time.Time
 	Checking bool

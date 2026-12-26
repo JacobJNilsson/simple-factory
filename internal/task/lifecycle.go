@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/JacobJNilsson/simple-factory/internal/process"
 )
 
 // Active reports whether a task in this state is active: a worker or a reviewer works on the task.
@@ -19,6 +21,7 @@ import (
 //  7. Blocked is zero in escalated and cancelled.
 //  8. SlotWait is zero outside working, review and feedback.
 //  9. StartWork and Cancel empty Gone. Escalate and Resume keep it, so a resumed task with a gone session counts only after its wake.
+//  10. Claim is zero outside working, review, feedback and escalated.
 //
 // The methods do no I/O and do not check the source state. The engine guards each command before it calls one.
 // Allows checks a command against the state before the engine calls a transition.
@@ -29,7 +32,7 @@ func (s State) Active() bool {
 // HoldsSlot reports whether the task counts toward max_workers and max_workers_machine.
 // State.Active decides everything else about an active task.
 func (t Task) HoldsSlot() bool {
-	return t.State.Active() && t.SlotWait.IsZero() && !t.Blocked.Worker && !t.Pushing && t.Gone == ""
+	return t.State.Active() && t.Claim.Ref == "" && t.SlotWait.IsZero() && !t.Blocked.Worker && !t.Pushing && t.Gone == ""
 }
 
 // AwaitsPush reports whether the task is in review and waits for its worker to report a push.
@@ -107,6 +110,22 @@ func (t *Task) StartWork(dir string) {
 	t.State, t.Dir, t.Pending, t.SlotWait, t.Gone = Working, dir, nil, time.Time{}, ""
 }
 
+// TakeClaim moves a queued task to working at the agent at, with a claim of ref. It keeps Pending for the worker after a return.
+func (t *Task) TakeClaim(ref string, at process.Position) {
+	t.State, t.Claim, t.SlotWait, t.Gone = Working, Claim{Ref: ref}, time.Time{}, ""
+	t.MoveTo(at)
+}
+
+// ReturnClaim ends the claim of a task. An active task moves to queued, and an escalated task returns to queued at its resume.
+func (t *Task) ReturnClaim() {
+	if t.State == Escalated {
+		t.Before = Queued
+	} else {
+		t.State = Queued
+	}
+	t.Claim, t.Blocked, t.Pushing, t.SlotWait, t.Gone = Claim{}, Block{}, false, time.Time{}, ""
+}
+
 // RequeueAfterFailedStart moves a task whose worker did not start back to queued, with the feedback that the worker did not read.
 // It also forgets the workspace when removed is true. It keeps Branch, Lease and PushURL.
 func (t *Task) RequeueAfterFailedStart(pending []string, removed bool) {
@@ -166,7 +185,7 @@ func (t *Task) Complete() { t.State = Done }
 // Cancel moves any task that is not done or cancelled to cancelled.
 func (t *Task) Cancel() {
 	t.State, t.Before, t.Pushing, t.Released = Cancelled, "", false, false
-	t.Reason, t.Blocked, t.SlotWait, t.Gone = "", Block{}, time.Time{}, ""
+	t.Reason, t.Blocked, t.SlotWait, t.Gone, t.Claim = "", Block{}, time.Time{}, "", Claim{}
 }
 
 // Archivable reports whether the task is done or cancelled and not yet archived.

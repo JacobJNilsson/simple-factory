@@ -48,6 +48,8 @@ type Workspaces interface {
 	// Prepare fixes the branch and lease of a task and makes its folder when Dir is empty.
 	// It returns the branch and lease it fixed even on an error, so that the engine can record them.
 	Prepare(task.Task) (task.Prepared, error)
+	// Reserve fixes the branch, lease and push URL as Prepare does, and creates a new branch but no folder.
+	Reserve(task.Task) (task.Prepared, error)
 	// BranchOf returns the recorded branch, or the legacy name of a started task with a repo, or "".
 	BranchOf(task.Task) string
 	Remove(task.Task) error
@@ -355,6 +357,8 @@ var handlers = map[string]handler{
 	"task push":               (*Engine).taskRelease,
 	"task archive":            (*Engine).taskArchive,
 	"task remote":             (*Engine).taskRemote,
+	"claim take":              (*Engine).claimTake,
+	"claim return":            (*Engine).claimReturn,
 	"down":                    (*Engine).downCommand,
 	"send":                    (*Engine).send,
 	"lead command":            (*Engine).leadCommand,

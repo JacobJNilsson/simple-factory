@@ -384,6 +384,9 @@ func (e *Engine) resendNotes() error {
 	}
 	names := []string{"lead"}
 	for _, t := range tasks {
+		if t.Claim.Ref != "" {
+			continue
+		}
 		if t.State.Active() {
 			names = append(names, e.workerOf(t))
 		}
@@ -414,6 +417,8 @@ func (e *Engine) typeRestartLines(tasks []task.Task) error {
 	}
 	for _, t := range tasks {
 		switch {
+		case t.Claim.Ref != "":
+			// A claimed task has no session to type into.
 		case t.Updated.After(e.started):
 			// A task that changed since the restart has sent its agents a message of its own.
 		case t.State == task.Feedback:

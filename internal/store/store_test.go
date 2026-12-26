@@ -59,6 +59,7 @@ func TestTheBranchTheTypeAndThePushURLSurviveASaveAndLoad(t *testing.T) {
 	in := sample("t1", task.Working)
 	in.Repo, in.Type, in.Branch = "some/repo", "fix", "fix/refuse-packaging-writes"
 	in.PushURL = "git@example.com:o/r.git"
+	in.Claim = task.Claim{Ref: "r1", Seq: 2}
 
 	if err := s.Create(in); err != nil {
 		t.Fatal(err)
