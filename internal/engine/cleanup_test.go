@@ -198,7 +198,7 @@ func TestCleanupStopsAWorkerThatAnAliveCheckFoundRunningAgain(t *testing.T) {
 	v.l.dead = map[string]bool{"worker-t1": true}
 	v.tick(t)
 	v.l.dead = nil
-	v.tick(t)
+	v.after(t, 20*time.Second)
 
 	mustOK(t, v.run("lead", "", "task cancel", "", "t1"))
 

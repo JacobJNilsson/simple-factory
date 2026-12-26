@@ -191,6 +191,8 @@ func (e *Engine) leadWoke(err error) {
 // A failure stores no message, because no session can hear it. A failed notify goes to the log only.
 func (e *Engine) leadStarted(err error) {
 	e.leadStarting = false
+	// A check during the start can answer gone, because the lead is not up yet.
+	e.sess.dropAnswer(protocol.Lead)
 	text := leadWokeNote
 	if err != nil {
 		e.logf("could not wake lead: %v", err)

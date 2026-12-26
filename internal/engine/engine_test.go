@@ -1438,10 +1438,10 @@ func TestTickTellsLeadAgainWhenAWorkerDiesAfterRunningAgain(t *testing.T) {
 	v.l.dead = map[string]bool{"worker-t1": true}
 	v.tick(t)
 	v.l.dead = nil
-	v.tick(t)
+	v.after(t, 20*time.Second)
 	v.l.dead = map[string]bool{"worker-t1": true}
 
-	v.tick(t)
+	v.after(t, 20*time.Second)
 
 	if n := len(v.inbox(t, "lead")); n != 2 {
 		t.Fatalf("got %d messages", n)
@@ -2076,10 +2076,10 @@ func TestEngineLogsAgainForASecondPeriodInWhichLeadIsNotAlive(t *testing.T) {
 	v.l.dead = map[string]bool{"lead": true}
 	v.tick(t)
 	v.l.dead = nil
-	v.tick(t)
+	v.after(t, 20*time.Second)
 	v.l.dead = map[string]bool{"lead": true}
 
-	v.tick(t)
+	v.after(t, 20*time.Second)
 
 	if lines := strings.Count(log.String(), "\n"); lines != 2 {
 		t.Fatalf("log %q", log.String())
