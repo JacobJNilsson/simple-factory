@@ -2,6 +2,8 @@ package workspace_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/task"
@@ -76,7 +78,7 @@ func TestRemoteBranchRefusesARepoWithoutOrigin(t *testing.T) {
 	}
 }
 
-func TestCreateChecksOutTheExistingBranchTrackingOrigin(t *testing.T) {
+func TestCreateChecksOutTheExistingBranchAtOriginWithoutUpstream(t *testing.T) {
 	repo, remote := remoteRepo(t)
 
 	dir, err := create(workspace.New(t.TempDir()), existingTask(repo, "chore/pr"))
@@ -87,24 +89,62 @@ func TestCreateChecksOutTheExistingBranchTrackingOrigin(t *testing.T) {
 	if got := git(t, dir, "rev-parse", "--abbrev-ref", "HEAD"); got != "chore/pr" {
 		t.Errorf("branch = %s", got)
 	}
-	if got := git(t, dir, "rev-parse", "--abbrev-ref", "chore/pr@{upstream}"); got != "origin/chore/pr" {
-		t.Errorf("upstream = %s", got)
+	if got := git(t, dir, "for-each-ref", "--format=%(upstream)", "refs/heads/chore/pr"); got != "" {
+		t.Errorf("upstream = %s, want none", got)
 	}
 	if got, want := git(t, dir, "rev-parse", "HEAD"), git(t, remote, "rev-parse", "chore/pr"); got != want {
 		t.Errorf("HEAD = %s, want %s", got, want)
 	}
 }
 
-func TestCreateMovesALeftoverLocalBranchToTheRemoteOne(t *testing.T) {
+// git refuses every write to a repo's config while .git/config.lock exists, and a sandbox of another session may hold that file.
+func TestCreateChecksOutAnExistingBranchWhileTheConfigIsLocked(t *testing.T) {
+	tests := []struct {
+		name     string
+		leftover bool
+		reopened bool
+		want     string
+	}{
+		{name: "no local branch", want: "origin/chore/pr"},
+		{name: "leftover branch behind origin", leftover: true, want: "origin/chore/pr"},
+		{name: "kept branch", leftover: true, reopened: true, want: "HEAD"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, _ := remoteRepo(t)
+			if tc.leftover {
+				git(t, repo, "branch", "chore/pr", "HEAD")
+			}
+			if err := os.WriteFile(filepath.Join(repo, ".git", "config.lock"), nil, 0o444); err != nil {
+				t.Fatal(err)
+			}
+			tk := existingTask(repo, "chore/pr")
+			tk.Reopened = tc.reopened
+
+			dir, err := create(workspace.New(t.TempDir()), tk)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := git(t, dir, "rev-parse", "HEAD"), git(t, repo, "rev-parse", tc.want); got != want {
+				t.Errorf("HEAD = %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+func TestTheExistingBranchTakesAForcePushWithLease(t *testing.T) {
 	repo, remote := remoteRepo(t)
-	git(t, repo, "branch", "chore/pr", "HEAD")
-
 	dir, err := create(workspace.New(t.TempDir()), existingTask(repo, "chore/pr"))
-
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := git(t, dir, "rev-parse", "HEAD"), git(t, remote, "rev-parse", "chore/pr"); got != want {
-		t.Errorf("HEAD = %s, want %s", got, want)
+	git(t, dir, "commit", "--amend", "-m", "rewritten")
+
+	git(t, dir, "fetch", "origin")
+	git(t, dir, "push", "--force-with-lease", "origin", "chore/pr")
+
+	if got, want := git(t, remote, "rev-parse", "chore/pr"), git(t, dir, "rev-parse", "HEAD"); got != want {
+		t.Errorf("remote branch = %s, want %s", got, want)
 	}
 }

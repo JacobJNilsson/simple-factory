@@ -310,14 +310,20 @@ func addWorktree(g *safegit.Runner, repo safegit.Repo, dir, branch, base string,
 	if err != nil {
 		return err
 	}
+	return checkOutBranch(g, repo, dir, branch, baseCommit, keep)
+}
+
+// checkOutBranch checks out branch in dir, and creates it at start with no upstream when the repo lacks it.
+// A leftover branch moves to start as resetLeftover says.
+func checkOutBranch(g *safegit.Runner, repo safegit.Repo, dir, branch, start string, keep bool) error {
 	if _, err := g.Shared(repo, safegit.Offline, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
-		_, err := g.Shared(repo, safegit.Offline, "worktree", "add", "--no-track", "-b", branch, dir, baseCommit)
+		_, err := g.Shared(repo, safegit.Offline, "worktree", "add", "--no-track", "-b", branch, dir, start)
 		return err
 	}
-	if err := resetLeftover(g, repo, branch, baseCommit, keep); err != nil {
+	if err := resetLeftover(g, repo, branch, start, keep); err != nil {
 		return err
 	}
-	_, err = g.Shared(repo, safegit.Offline, "worktree", "add", dir, branch)
+	_, err := g.Shared(repo, safegit.Offline, "worktree", "add", dir, branch)
 	return err
 }
 
@@ -341,11 +347,13 @@ func resetLeftover(g *safegit.Runner, repo safegit.Repo, branch, start string, k
 	if ahead != "0" {
 		return &BranchHasWorkError{Branch: branch}
 	}
-	_, err = g.Shared(repo, safegit.Offline, "branch", "-f", branch, start)
+	// Without --no-track, git writes an upstream to .git/config when start is a remote branch.
+	_, err = g.Shared(repo, safegit.Offline, "branch", "--no-track", "-f", branch, start)
 	return err
 }
 
-// addExistingWorktree checks out branch of origin in dir, as a local branch that tracks origin/<branch>.
+// addExistingWorktree checks out a local branch of the name branch in dir, at origin/<branch> and with no upstream.
+// An upstream is a write to .git/config, which git refuses while .git/config.lock exists, as it does under some sandboxes.
 // A leftover local branch that holds no work beyond origin/<branch> moves to it. With keep, a leftover branch stays as it is.
 func addExistingWorktree(g *safegit.Runner, repo safegit.Repo, dir, branch string, keep bool) error {
 	if _, err := g.Shared(repo, safegit.Offline, "worktree", "prune"); err != nil {
@@ -355,18 +363,7 @@ func addExistingWorktree(g *safegit.Runner, repo safegit.Repo, dir, branch strin
 	if _, err := fromRemote(g, repo, "origin", "fetch", "origin", "+refs/heads/"+branch+":"+remoteRef); err != nil {
 		return err
 	}
-	if _, err := g.Shared(repo, safegit.Offline, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
-		_, err := g.Shared(repo, safegit.Offline, "worktree", "add", "--track", "-b", branch, dir, remoteRef)
-		return err
-	}
-	if err := resetLeftover(g, repo, branch, remoteRef, keep); err != nil {
-		return err
-	}
-	if _, err := g.Shared(repo, safegit.Offline, "branch", "--set-upstream-to="+remoteRef, branch); err != nil {
-		return err
-	}
-	_, err := g.Shared(repo, safegit.Offline, "worktree", "add", dir, branch)
-	return err
+	return checkOutBranch(g, repo, dir, branch, remoteRef, keep)
 }
 
 // fromRemote runs a git call that reads from remote. It may read a local path only when the remote's fetch URL is one.
