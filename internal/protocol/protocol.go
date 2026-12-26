@@ -58,6 +58,8 @@ type Answer struct {
 	Warning string
 	// JSON is true when Text holds one JSON document.
 	JSON bool
+	// Retry is true when the command failed and changed nothing, so the caller sends it again later.
+	Retry bool
 }
 
 // Lead is the session name of the agent that leads a factory.
