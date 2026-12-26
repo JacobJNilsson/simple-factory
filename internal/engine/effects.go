@@ -25,8 +25,18 @@ func (e *Engine) saveUnstamped(t task.Task) error {
 	if err := e.st.Save(t); err != nil {
 		return err
 	}
-	return e.refreshStatus()
+	if err := e.refreshStatus(); err != nil {
+		return &savedError{err}
+	}
+	return nil
 }
+
+// savedError is a failure after the save of a task, so the change of the task stands.
+type savedError struct{ err error }
+
+func (e *savedError) Error() string { return e.err.Error() }
+
+func (e *savedError) Unwrap() error { return e.err }
 
 // refreshStatus rewrites status.json and then status.md. A reader detects an older sfy when status.md is newer than status.json.
 // It tries both writes and returns both errors.
