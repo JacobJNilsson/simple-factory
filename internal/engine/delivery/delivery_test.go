@@ -88,7 +88,10 @@ func (f *fakeChannel) CanTell(string) (bool, string) { return f.canTell, "" }
 func (f *fakeChannel) Signs(_ string, ids []string) []arrival.Sign {
 	signs := make([]arrival.Sign, len(ids))
 	for i, id := range ids {
-		signs[i] = f.signs[id]
+		// A provider that cannot tell gives each text the zero sign, which is CannotTell.
+		if f.canTell {
+			signs[i] = f.signs[id]
+		}
 	}
 	return signs
 }
@@ -1794,6 +1797,82 @@ func TestAGivenTextThatSfyCannotTellAboutCountsAsDelivered(t *testing.T) {
 	want := "sfy cannot tell whether texts reach worker-t1: no transcript. It counts each given text as delivered.\n"
 	if got := r.log.String(); got != want {
 		t.Fatalf("log %q, want %q", got, want)
+	}
+}
+
+func TestATrackedTakeIsNotTyped(t *testing.T) {
+	cases := []struct {
+		name string
+		sign arrival.State
+		// delivered counts the texts of the note file.
+		delivered int
+	}{
+		{name: "not yet arrived", sign: arrival.NotYet, delivered: 2},
+		// The first tick settles the message, so no stored text is left when the take gets due.
+		{name: "arrived before the take is due", sign: arrival.Arrived, delivered: 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+			r.ch.signs[firstID] = arrival.Sign{State: c.sign}
+			r.turnEnded(worker)
+			r.message(worker, "Please rebase.")
+			r.hookTakes(worker)
+
+			r.advance(5 * time.Second)
+			r.tick(worker)
+			r.advance(time.Minute)
+			r.tick(worker)
+
+			r.wantNothingTyped()
+			// The take started no turn, so the session does not count as running one.
+			if r.d.RunsTurn(worker) {
+				t.Fatal("the session still runs a turn")
+			}
+			r.advance(arrival.Wait - time.Minute)
+			r.tick(worker)
+			if len(r.ch.delivered) != c.delivered {
+				t.Fatalf("delivered %q, want %d texts", r.ch.delivered, c.delivered)
+			}
+		})
+	}
+}
+
+func TestACannotTellSignKeepsTheTypedFallback(t *testing.T) {
+	cases := []struct {
+		name string
+		// signs holds one sign for each message of the take.
+		signs []arrival.State
+		// unread counts the messages that stay unread.
+		unread int
+	}{
+		{name: "one message", signs: []arrival.State{arrival.CannotTell}},
+		{name: "one of two messages", signs: []arrival.State{arrival.NotYet, arrival.CannotTell}, unread: 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+			r.turnEnded(worker)
+			var ids []string
+			for i, state := range c.signs {
+				r.store(worker, "Please rebase.")
+				id := fmt.Sprintf("%06d", i+1)
+				ids = append(ids, id)
+				r.ch.signs[id] = arrival.Sign{State: state}
+			}
+			// The messages stay unread at the take, so only the fallback marks them read.
+			r.d.Took(worker, "the taken text", ids...)
+
+			r.tick(worker)
+			if unread := r.unread(worker); len(unread) != c.unread {
+				t.Fatalf("unread %+v", unread)
+			}
+			r.advance(time.Minute)
+			r.tick(worker)
+			r.tick(worker)
+
+			r.wantTyped(worker + ": the taken text")
+		})
 	}
 }
 

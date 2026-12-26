@@ -4,7 +4,7 @@
 // It types the text that a note hook took, when no other hook reports within signWait or the session reports that it is idle.
 // A later tick can send that text even when the session then runs a turn.
 // It types nothing else into a session that runs a turn as far as sfy knows.
-// When the provider can tell, a message that the hook took waits for a sign that it arrived.
+// When the provider can tell, a message that the hook took waits for a sign that it arrived, and sfy does not type its text.
 // Without a sign, sfy sends the message again, arrival.MaxSends times in all.
 package delivery
 
@@ -549,7 +549,7 @@ func (d *Delivery) releaseTexts(name string, s *session) {
 // Took records the text that the session's hook took from its note file, and marks the session busy.
 // The text may start no turn, so this report is no sign that one runs.
 // For a session that was not busy, Tick types the text when no other hook reports within signWait.
-// When the provider can tell whether texts arrive, each message in ids also waits for its sign.
+// When the provider can tell whether texts arrive, each message in ids waits for its sign, and Tick does not type the text.
 func (d *Delivery) Took(name, text string, ids ...string) {
 	s := d.hookSession(name)
 	// A session with text already taken is busy only because of the earlier take.
@@ -565,13 +565,14 @@ func (d *Delivery) Took(name, text string, ids ...string) {
 	d.releaseTexts(name, s)
 }
 
-// typeDue types the due takes, each in its own send.
+// typeDue types the due takes that no arrival wait tracks, each in its own send.
 // A take stays due until its send succeeds, so the next tick tries again.
 func (d *Delivery) typeDue(name string, s *session) error {
 	if s.expireTakes(d.d.Now()) {
 		// No turn started, so a later take of this session waits for a report too.
 		s.busy = false
 	}
+	d.dropTrackedTakes(name, s)
 	if len(s.due) == 0 {
 		return nil
 	}
