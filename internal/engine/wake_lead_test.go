@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
@@ -82,6 +84,21 @@ func TestAMessageWakesTheGoneLead(t *testing.T) {
 	}
 	if want := []string{"lead: sfy woke the lead, because a message arrived for it."}; !reflect.DeepEqual(v.l.notified, want) {
 		t.Errorf("notified %q", v.l.notified)
+	}
+}
+
+// The tick that wakes the lead also checks it, before the start in the background brings it up.
+func TestTheWokenLeadIsCheckedAtTheFirstTickAfterItsStart(t *testing.T) {
+	v := goneLead(t, true, true)
+	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
+	v.tick(t)
+	v.startLead()
+	v.l.dead, v.l.checked = nil, nil
+
+	v.after(t, 2*time.Second)
+
+	if !slices.Contains(v.l.checked, "lead") {
+		t.Fatalf("checked %q, want the lead", v.l.checked)
 	}
 }
 

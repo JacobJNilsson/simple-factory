@@ -125,6 +125,26 @@ func TestWorkersAndReviewersMayNotSend(t *testing.T) {
 	mustFail(t, v.run("review-t1-1", "t1", "send", "", "lead", "hi"), "verdict pass")
 }
 
+func TestTheLeadWithNoTextIsCheckedEvery20Seconds(t *testing.T) {
+	v := newEnv(t)
+	v.tick(t)
+	v.l.dead = map[string]bool{"lead": true}
+
+	for range 9 {
+		v.after(t, 2*time.Second)
+	}
+
+	if got := v.l.checked; !slices.Equal(got, []string{"lead"}) {
+		t.Fatalf("checks after 18 seconds: %q", got)
+	}
+
+	v.after(t, 2*time.Second)
+
+	if got := v.l.checked; !slices.Equal(got, []string{"lead", "lead"}) {
+		t.Fatalf("checks after 20 seconds: %q", got)
+	}
+}
+
 // A config without note_fallback_after, as tests build it, gets the default of five minutes.
 func TestTheNoteFallbackDefaultIsFiveMinutes(t *testing.T) {
 	cases := []struct {

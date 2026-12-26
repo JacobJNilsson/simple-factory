@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/hookqueue"
@@ -31,8 +32,16 @@ var errAliveUnknown = errors.New("cannot tell whether the session runs")
 // aliveErrTicks is how many ticks in a row an alive check may fail before sfy tells the lead.
 const aliveErrTicks = 3
 
-// probeState is what the counted alive checks of one session know. Only sessions.probe and sessions.watch touch it.
+// aliveEvery is how long the answer of an alive check counts for timedProbe.
+// It keeps the alive checks few, and a tick still notices a gone session within 30 seconds.
+const aliveEvery = 20 * time.Second
+
+// probeState is what the alive checks of one session know.
 type probeState struct {
+	// checkedAt is the time of answer. It is zero before the first answer and after a failed check.
+	checkedAt time.Time
+	// answer is what the latest alive check that did not fail answered.
+	answer liveness
 	// goneTold is true after sfy told the lead that the session no longer runs.
 	goneTold bool
 	// errs counts the alive checks in a row that failed. A check that answers resets it.
@@ -51,7 +60,7 @@ type agentState struct {
 	reminders int
 	// waitNoted is true when the worker got the wait note since its last report, so the review it waits for gives no second one.
 	waitNoted bool
-	// probe holds what the counted alive checks know.
+	// probe holds what the alive checks know.
 	probe probeState
 }
 
@@ -79,6 +88,8 @@ type sessions struct {
 	logf       func(format string, args ...any)
 	// hooks holds the hook reports that wait for the engine.
 	hooks *hookqueue.Queue
+	// now is the engine's clock.
+	now func() time.Time
 	// forgetNotes drops the delivery state of a session.
 	forgetNotes func(name string)
 	// endNotes drops the stored texts of a session that ended.
@@ -111,19 +122,29 @@ func (s *sessions) forget(name string, before uint64) {
 	}
 }
 
-// alive runs one alive check and records whether the session is gone. The error is set only for sessionUnknown.
+// alive runs one alive check, stores its answer and records whether the session is gone. The error is set only for sessionUnknown.
+// A failed check drops the stored answer, so the next tick checks again.
 func (s *sessions) alive(name string) (liveness, error) {
+	st := &s.agent(name).probe
 	alive, err := s.l.Alive(name)
-	switch {
-	case err != nil:
+	if err != nil {
+		st.checkedAt = time.Time{}
 		return sessionUnknown, err
-	case alive:
-		delete(s.gone, name)
-		return sessionRuns, nil
 	}
-	s.gone[name] = true
-	return sessionGone, nil
+	// timedProbe gives this answer in place of a check, so it ends a run of failed checks.
+	st.errs, st.lastErr, st.errTold = 0, nil, false
+	st.answer, st.checkedAt = sessionRuns, s.now()
+	if alive {
+		delete(s.gone, name)
+	} else {
+		st.answer = sessionGone
+		s.gone[name] = true
+	}
+	return st.answer, nil
 }
+
+// dropAnswer drops the stored answer of a session, so the next tick checks it again.
+func (s *sessions) dropAnswer(name string) { s.agent(name).probe.checkedAt = time.Time{} }
 
 // isGone reports whether the check answered gone. A check that failed is never gone.
 func (s *sessions) isGone(name string) bool {
@@ -133,12 +154,11 @@ func (s *sessions) isGone(name string) bool {
 
 // probe runs the alive check of a session and counts its failures. It logs the first failure of a run.
 func (s *sessions) probe(name string) liveness {
-	st := &s.agent(name).probe
 	l, err := s.alive(name)
 	if l != sessionUnknown {
-		st.errs, st.lastErr, st.errTold = 0, nil, false
 		return l
 	}
+	st := &s.agent(name).probe
 	st.errs++
 	st.lastErr = err
 	if st.errs == 1 {
@@ -147,13 +167,23 @@ func (s *sessions) probe(name string) liveness {
 	return l
 }
 
-// probeGone is probe for a caller that needs to know only whether the session is gone.
-func (s *sessions) probeGone(name string) bool { return s.probe(name) == sessionGone }
+// timedProbe returns the stored answer of a session while it is younger than aliveEvery. Otherwise it probes the session.
+// The tick uses it, because a tick runs far more often than a session ends.
+func (s *sessions) timedProbe(name string) liveness {
+	st := &s.agent(name).probe
+	if s.now().Sub(st.checkedAt) < aliveEvery {
+		return st.answer
+	}
+	return s.probe(name)
+}
 
-// watch probes a session, returns the answer of the check, and reports a change that the lead has not heard of.
+// probeGone is timedProbe for a caller that needs to know only whether the session is gone.
+func (s *sessions) probeGone(name string) bool { return s.timedProbe(name) == sessionGone }
+
+// watch runs timedProbe on a session, returns its answer, and reports a change that the lead has not heard of.
 // A session that is gone is told once, until it runs again. A failed check is told once after aliveErrTicks in a row, and then err holds its error.
 func (s *sessions) watch(name string) (l liveness, ev sessionEvent, err error) {
-	l = s.probe(name)
+	l = s.timedProbe(name)
 	st := &s.agent(name).probe
 	switch l {
 	case sessionUnknown:
