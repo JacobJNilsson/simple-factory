@@ -46,7 +46,7 @@ func blockNote(t task.Task, b task.Block, waited time.Duration) string {
 // noteBlocks reminds the lead of the open blocked reports that are due, in one message with a line for each task.
 // A failed send keeps the recorded counts, so the next tick tries again.
 func (e *Engine) noteBlocks() error {
-	tasks, err := e.st.Tasks()
+	tasks, err := e.tickTasks()
 	if err != nil {
 		return err
 	}

@@ -13,11 +13,12 @@ import (
 // It answers false and sets t.SlotWait when another task waits for a slot, when max_workers is reached, or when the machine is full.
 // A machine claim that another factory holds, or a count that fails, counts as a full machine.
 func (e *Engine) admit(t *task.Task) (bool, error) {
-	tasks, err := e.st.Tasks()
+	tasks, err := e.tickTasks()
 	if err != nil {
 		return false, err
 	}
-	others := slices.DeleteFunc(tasks, func(other task.Task) bool { return other.ID == t.ID })
+	// DeleteFunc changes its slice in place, and the tick shares the list.
+	others := slices.DeleteFunc(slices.Clone(tasks), func(other task.Task) bool { return other.ID == t.ID })
 	holders, _ := slots.Count(others)
 	if len(slots.Waiters(others)) > 0 || holders >= e.cfg.MaxWorkers {
 		t.SlotWait = e.c.Now()
