@@ -105,6 +105,8 @@ type Task struct {
 	// PushURL is the push URL of the repo's origin when sfy first prepared the workspace, or the URL that sfy task remote confirmed.
 	// It is empty for a task with no repo, for a repo without origin, and for a task that started before sfy kept the record.
 	PushURL string
+	// Claim is set while a program works on the task outside sfy, and is zero otherwise.
+	Claim Claim
 	// Dir is the task's workspace folder, empty until sfy creates it.
 	Dir     string
 	Updated time.Time
@@ -112,6 +114,14 @@ type Task struct {
 	Checking bool
 	// At is the position that sfy moved the task to, or zero for a task whose state fields give its position.
 	At process.Position
+}
+
+// Claim is the mark of a program that works on a task.
+type Claim struct {
+	// Ref is the name that the program picked for its claim.
+	Ref string
+	// Seq is the number of the last event of the program that sfy applied, and 0 after the claim starts.
+	Seq int
 }
 
 // Block is an agent's blocked report that waits for an answer by the lead or the operator.
@@ -427,6 +437,9 @@ func (t Task) Label(all []Task) string {
 	}
 	if t.Checking {
 		return fmt.Sprintf("%s (check runs)", t.State)
+	}
+	if t.Claim.Ref != "" {
+		return fmt.Sprintf("%s (claimed)", t.State)
 	}
 	return string(t.State)
 }

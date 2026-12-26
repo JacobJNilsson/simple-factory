@@ -224,6 +224,13 @@ func (f *fakeWorkspaces) Prepare(t task.Task) (task.Prepared, error) {
 	return p, nil
 }
 
+// Reserve is Prepare without the folder.
+func (f *fakeWorkspaces) Reserve(t task.Task) (task.Prepared, error) {
+	p, err := f.Prepare(t)
+	p.Dir = ""
+	return p, err
+}
+
 // chooseBranch fixes the branch and lease of a task with a repo in p, as the real Prepare does.
 func (f *fakeWorkspaces) chooseBranch(t task.Task, p *task.Prepared) error {
 	switch {

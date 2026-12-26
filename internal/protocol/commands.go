@@ -63,6 +63,8 @@ var Commands = []Command{
 	{"task push", &Form{Words: 2, IDs: 1}, []Kind{KindOperator, KindLead}},
 	{"task archive", &Form{Words: 2, IDs: 1}, []Kind{KindOperator, KindLead}},
 	{"task remote", &Form{Words: 2, IDs: 2}, []Kind{KindOperator, KindLead}},
+	{"claim take", &Form{Words: 2, IDs: 2}, []Kind{KindOperator}},
+	{"claim return", &Form{Words: 2, IDs: 2}, []Kind{KindOperator, KindLead}},
 	{"down", &Form{Words: 1}, []Kind{KindOperator}},
 	{"send", &Form{Words: 1, IDs: 1, Text: true}, []Kind{KindOperator, KindLead}},
 	{"lead command", &Form{Words: 2, Text: true, Flags: []string{"--cancel"}}, []Kind{KindOperator}},
