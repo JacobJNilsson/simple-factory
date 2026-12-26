@@ -81,6 +81,8 @@ type sessions struct {
 	hooks *hookqueue.Queue
 	// forgetNotes drops the delivery state of a session.
 	forgetNotes func(name string)
+	// endNotes drops the stored texts of a session that ended.
+	endNotes func(name string)
 	// startingNotes records that a session starts anew.
 	startingNotes func(name string)
 	// dropEnvToken removes the env token of a session that ended, so old tokens do not stay on disk.
@@ -358,6 +360,7 @@ func (s *sessions) end(name string) error {
 	}
 	// The mark comes after the stop, for the same reason as in resetLead.
 	s.forget(name, s.hooks.Mark())
+	s.endNotes(name)
 	s.dropEnvToken(name)
 	return nil
 }

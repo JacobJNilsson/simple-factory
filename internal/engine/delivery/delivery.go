@@ -252,6 +252,18 @@ func (d *Delivery) Forget(name string) {
 	d.restartSends(name)
 }
 
+// Ended drops the stored texts of a session that ended for good. Its messages stay in its inbox.
+func (d *Delivery) Ended(name string) {
+	texts, err := d.d.Mailbox.Texts(name)
+	ids := make([]string, len(texts))
+	for i, t := range texts {
+		ids[i] = t.ID
+	}
+	if err := errors.Join(err, d.d.Mailbox.DropTexts(name, ids)); err != nil {
+		d.logf("dropping the texts of %s failed: %v", name, err)
+	}
+}
+
 // Starting records that sfy starts the session anew, so no dialog is open and the operator's text waits for the first hook.
 func (d *Delivery) Starting(name string) {
 	s := d.session(name)

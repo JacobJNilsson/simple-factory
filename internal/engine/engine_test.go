@@ -873,6 +873,25 @@ func TestStatusAndTaskListShowTheTasks(t *testing.T) {
 	}
 }
 
+func TestAnEndDropsTheOpenTexts(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 1)
+	err := v.st.SaveText(store.Text{ID: "000001", To: "worker-t1", Kind: "message", State: "given", Sends: 1})
+	if err != nil {
+		t.Fatalf("SaveText: %s", err)
+	}
+
+	mustOK(t, v.run("lead", "", "task cancel", "", "t1"))
+
+	texts, err := v.st.Texts("worker-t1")
+	if err != nil {
+		t.Fatalf("Texts: %s", err)
+	}
+	if len(texts) != 0 {
+		t.Fatalf("texts %+v", texts)
+	}
+}
+
 func TestTaskCancelOfATaskWithoutAWorkspaceStopsNothing(t *testing.T) {
 	v := newEnv(t)
 	v.seed(t, task.Queued, 0)
