@@ -50,21 +50,8 @@ func (w *Workspaces) dir(id string) string {
 // It runs git and may block up to the git timeout, and a reopened task keeps a folder or branch that holds its work.
 func (w *Workspaces) Prepare(t task.Task) (task.Prepared, error) {
 	p := task.Prepared{Dir: t.Dir, Branch: t.Branch, Lease: t.Lease, PushURL: t.PushURL}
-	if t.Repo != "" {
-		if err := w.chooseBranch(t, &p); err != nil {
-			return p, fmt.Errorf("choose branch: %w", err)
-		}
-	}
-	if p.Dir != "" {
-		return p, nil
-	}
-	// Agents of a reopened task ran before, and they may have changed the repo's config. The lead confirms its URL instead.
-	if t.Repo != "" && p.PushURL == "" && !t.Reopened {
-		url, err := w.originPushURL(t.Repo)
-		if err != nil {
-			return p, fmt.Errorf("record push URL: %w", err)
-		}
-		p.PushURL = url
+	if err := w.fixBranchAndURL(t, &p); err != nil || p.Dir != "" {
+		return p, err
 	}
 	t.Branch, t.Lease = p.Branch, p.Lease
 	dir, err := w.create(t, t.Reopened)
@@ -73,6 +60,98 @@ func (w *Workspaces) Prepare(t task.Task) (task.Prepared, error) {
 	}
 	p.Dir = dir
 	return p, nil
+}
+
+// fixBranchAndURL records the branch and lease of a task with a repo in p.
+// Unless p.Dir is set, it also records the push URL of origin at the first start, and never replaces a recorded URL.
+func (w *Workspaces) fixBranchAndURL(t task.Task, p *task.Prepared) error {
+	if t.Repo != "" {
+		if err := w.chooseBranch(t, p); err != nil {
+			return fmt.Errorf("choose branch: %w", err)
+		}
+	}
+	if p.Dir != "" {
+		return nil
+	}
+	// Agents of a reopened task ran before, and they may have changed the repo's config. The lead confirms its URL instead.
+	if t.Repo != "" && p.PushURL == "" && !t.Reopened {
+		url, err := w.originPushURL(t.Repo)
+		if err != nil {
+			return fmt.Errorf("record push URL: %w", err)
+		}
+		p.PushURL = url
+	}
+	return nil
+}
+
+// Reserve fixes the branch, lease and push URL of a task as Prepare does, and creates a new branch but no folder.
+// It returns p even on an error, such as *BranchBusyError for a checked out branch or *BranchHasWorkError for unpushed commits.
+func (w *Workspaces) Reserve(t task.Task) (task.Prepared, error) {
+	p := task.Prepared{Branch: t.Branch, Lease: t.Lease, PushURL: t.PushURL}
+	if t.Repo == "" {
+		return p, errors.New("reserve a branch: the task has no repo")
+	}
+	if err := w.fixBranchAndURL(t, &p); err != nil {
+		return p, err
+	}
+	repo, base, err := w.source(t.Repo)
+	if err != nil {
+		return p, err
+	}
+	if _, err := w.git.Shared(repo, safegit.Offline, "worktree", "prune"); err != nil {
+		return p, err
+	}
+	holder, err := worktreeHolding(w.git, repo, p.Branch)
+	if err != nil {
+		return p, err
+	}
+	if holder != "" {
+		return p, &BranchBusyError{Branch: p.Branch, Worktree: holder}
+	}
+	baseCommit, err := w.git.Shared(repo, safegit.Offline, "rev-parse", "--verify", base+"^{commit}")
+	if err != nil {
+		return p, err
+	}
+	tip, err := branchTip(w.git, repo, p.Branch)
+	if err != nil {
+		return p, err
+	}
+	switch {
+	case tip != "":
+		return p, w.requireNoLocalWork(t, p, repo, baseCommit)
+	case t.Existing == "":
+		_, err = w.git.Shared(repo, safegit.Offline, "branch", "--no-track", p.Branch, baseCommit)
+	}
+	return p, err
+}
+
+// requireNoLocalWork fails with *BranchHasWorkError when the local task branch has commits that neither base nor the branch at the push URL holds.
+// It fetches that branch only when the URL has it.
+func (w *Workspaces) requireNoLocalWork(t task.Task, p task.Prepared, repo safegit.Repo, base string) error {
+	t.Branch = p.Branch
+	remoteTip, err := w.ConfirmRemote(t, p.PushURL)
+	if err != nil {
+		return err
+	}
+	counted := []string{"rev-list", "--count", "refs/heads/" + p.Branch, "^" + base}
+	if remoteTip != "" {
+		network := safegit.Remote
+		if safegit.LocalURL(p.PushURL) {
+			network = safegit.LocalRemote
+		}
+		if _, err := w.git.Shared(repo, network, "fetch", "--no-tags", "--", p.PushURL, "refs/heads/"+p.Branch); err != nil {
+			return err
+		}
+		counted = append(counted, "^"+remoteTip)
+	}
+	ahead, err := w.git.Shared(repo, safegit.Offline, counted...)
+	if err != nil {
+		return err
+	}
+	if ahead != "0" {
+		return &BranchHasWorkError{Branch: p.Branch}
+	}
+	return nil
 }
 
 // chooseBranch fixes the branch of a task with a repo in p.

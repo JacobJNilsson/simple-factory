@@ -1,6 +1,8 @@
 package process
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -100,6 +102,14 @@ func Default() Process {
 		panic(fmt.Sprintf("process: the embedded default does not load: %v", err))
 	}
 	return p
+}
+
+// IsDefault reports whether p equals the embedded default process.
+// It compares the JSON form, which writes maps in key order and follows pointers.
+func IsDefault(p Process) bool {
+	got, err := json.Marshal(p)
+	want, wantErr := json.Marshal(Default())
+	return err == nil && wantErr == nil && bytes.Equal(got, want)
 }
 
 // Parse merges the agents, lists and start keys of each TOML text onto the embedded default, in order, and decodes the result.
