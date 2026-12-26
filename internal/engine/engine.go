@@ -296,7 +296,9 @@ func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg conf
 		branchOf:      func(t task.Task) string { return e.w.BranchOf(t) },
 		repoFolder:    func(repo string) string { return e.w.RepoFolder(repo) },
 		startingNotes: func(name string) { e.notes.Starting(name) },
-		forgetNotes:   func(name string) { e.notes.Forget(name) }, dropEnvToken: e.dropEnvToken, agents: map[string]*agentState{}, ended: map[string]bool{}, gone: map[string]bool{},
+		forgetNotes:   func(name string) { e.notes.Forget(name) },
+		endNotes:      func(name string) { e.notes.Ended(name) },
+		dropEnvToken:  e.dropEnvToken, agents: map[string]*agentState{}, ended: map[string]bool{}, gone: map[string]bool{},
 	}
 	grace := cfg.NoteFallbackAfter
 	// A config without the setting, as tests build it, gets the default.
