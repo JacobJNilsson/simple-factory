@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/process"
@@ -108,11 +109,24 @@ type Result struct {
 	Body        string
 }
 
-type files struct{ dir string }
+type files struct {
+	dir      string
+	archived *archivedTasks
+}
+
+// archivedTasks holds the archived tasks that a store read from disk, by id.
+type archivedTasks struct {
+	// mu also keeps Tasks from reading a task while Save or Create writes it, so byID never keeps the old files.
+	mu   sync.Mutex
+	byID map[string]task.Task
+}
 
 // Files returns a Store that keeps its files under dir.
+// Its Tasks method reads an archived task from disk once and keeps it until the store saves that task.
 // CONTRACT: SPEC.md keeps the store behind one Go interface so another store can replace it.
-func Files(dir string) Store { return files{dir: dir} }
+func Files(dir string) Store {
+	return files{dir: dir, archived: &archivedTasks{byID: map[string]task.Task{}}}
+}
 
 type stateFile struct {
 	State    task.State `json:"state"`
@@ -350,6 +364,10 @@ func (f files) NextID() (string, error) {
 // Create builds the folder under a temporary name and renames it into place,
 // so a crash never leaves a task folder with missing files.
 func (f files) Create(t task.Task) error {
+	f.archived.mu.Lock()
+	defer f.archived.mu.Unlock()
+	delete(f.archived.byID, t.ID)
+
 	d, err := f.taskDir(t.ID)
 	if err != nil {
 		return fmt.Errorf("store: invalid task id %q", t.ID)
@@ -376,6 +394,10 @@ func (f files) Create(t task.Task) error {
 }
 
 func (f files) Save(t task.Task) error {
+	f.archived.mu.Lock()
+	defer f.archived.mu.Unlock()
+	delete(f.archived.byID, t.ID)
+
 	d, err := f.existingTaskDir(t.ID)
 	if err != nil {
 		return err
@@ -496,17 +518,25 @@ func (f files) Tasks() ([]task.Task, error) {
 	} else if err != nil {
 		return nil, err
 	}
+	f.archived.mu.Lock()
+	defer f.archived.mu.Unlock()
 	var out []task.Task
 	for _, e := range entries {
 		if !e.IsDir() || !taskID.MatchString(e.Name()) {
 			continue
 		}
-		t, err := f.Task(e.Name())
-		if errors.Is(err, ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
+		t, kept := f.archived.byID[e.Name()]
+		if !kept {
+			t, err = f.Task(e.Name())
+			if errors.Is(err, ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if t.Archived {
+				f.archived.byID[t.ID] = t
+			}
 		}
 		out = append(out, t)
 	}
