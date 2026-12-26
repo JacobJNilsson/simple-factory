@@ -21,6 +21,7 @@ func (e *Engine) saveUnstamped(t task.Task) error {
 	if t.Pushing && !e.atPushAgent(t) {
 		t.LeavePush()
 	}
+	e.tickList = nil
 	if err := e.st.Save(t); err != nil {
 		return err
 	}
