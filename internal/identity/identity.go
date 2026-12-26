@@ -236,12 +236,37 @@ func (f Folder) Authenticate(c protocol.Caller) (string, error) {
 		}
 		return "", nil
 	}
+	// The folder of the named session answers most requests without a scan of every session folder.
+	if name := protocol.AgentName(c.Agent); f.ownsToken(name, c.Token) {
+		return name, nil
+	}
 	name, ok := f.owner(c.Token)
 	// A lead that started before the rename still claims the old name, and the token of the lead proves it.
 	if !ok || (c.Agent != "" && protocol.AgentName(c.Agent) != name) {
 		return "", errBadToken
 	}
 	return name, nil
+}
+
+// ownsToken reports whether the folder of the named session holds token, and a false answer leaves the decision to owner.
+// The name comes from the client, so it must pass sessionName before it becomes a path, and a link never counts.
+// A name with a capital letter never counts, because a file system that ignores case opens the folder of another spelling.
+func (f Folder) ownsToken(name, token string) bool {
+	if !sessionName.MatchString(name) || name != strings.ToLower(name) {
+		return false
+	}
+	info, err := os.Lstat(filepath.Join(f.Home, "sessions", name))
+	return err == nil && info.IsDir() && f.holds(name, token)
+}
+
+// holds reports whether token is the token or the legacy token in the folder of the session.
+func (f Folder) holds(name, token string) bool {
+	for _, stored := range []string{f.Token(name), readFile(f.legacyPath(name))} {
+		if stored != "" && subtle.ConstantTimeCompare([]byte(stored), []byte(token)) == 1 {
+			return true
+		}
+	}
+	return false
 }
 
 // owner returns the session that owns token. It reports false for an empty or unknown token.
@@ -256,13 +281,8 @@ func (f Folder) owner(token string) (string, bool) {
 	}
 	found := ""
 	for _, e := range entries {
-		if e.Type()&os.ModeSymlink != 0 {
-			continue
-		}
-		for _, stored := range []string{f.Token(e.Name()), readFile(f.legacyPath(e.Name()))} {
-			if stored != "" && subtle.ConstantTimeCompare([]byte(stored), []byte(token)) == 1 {
-				found = e.Name()
-			}
+		if e.Type()&os.ModeSymlink == 0 && f.holds(e.Name(), token) {
+			found = e.Name()
 		}
 	}
 	return found, found != ""
