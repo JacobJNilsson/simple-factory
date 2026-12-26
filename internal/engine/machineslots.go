@@ -93,9 +93,9 @@ func (e *Engine) waitedSince(held []task.Task) time.Time {
 	return since
 }
 
-// stillWaiting returns the tasks that still wait for a slot after some starts: the waiters, then the ready tasks that did not start.
-func stillWaiting(waiters, ready []task.Task, started map[string]bool) []task.Task {
-	return slices.Concat(waiters, slices.DeleteFunc(slices.Clone(ready), func(t task.Task) bool { return started[t.ID] }))
+// stillWaiting returns the tasks that wait for a slot: the waiters, then the ready tasks that notWaiting does not name.
+func stillWaiting(waiters, ready []task.Task, notWaiting map[string]bool) []task.Task {
+	return slices.Concat(waiters, slices.DeleteFunc(slices.Clone(ready), func(t task.Task) bool { return notWaiting[t.ID] }))
 }
 
 // tellCountFailed tells the lead once that sfy cannot count the machine's active tasks. A count that works allows the next message.

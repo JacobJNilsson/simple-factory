@@ -50,6 +50,7 @@ func (e *Engine) archiveDone() error {
 // startQueued gives the free slots under max_workers and max_workers_machine to the tasks that wait for a slot, oldest wait first.
 // It then starts workers for the oldest ready queued tasks while a slot stays free.
 // A free machine slot that another waiting factory with fewer active tasks gets first counts as no free slot.
+// A task that the start hook holds back does not start and does not wait for a slot.
 // It counts the machine only when a task could go on or start. When it cannot count, it starts nothing and keeps the slot waits as they are.
 func (e *Engine) startQueued() error {
 	tasks, err := e.st.Tasks()
@@ -58,47 +59,54 @@ func (e *Engine) startQueued() error {
 	}
 	running, ready := slots.Count(tasks)
 	waiters := slots.Waiters(tasks)
+	// notWaiting names the ready tasks that wait for no slot: first those that the start hook holds back, later also those that started.
+	notWaiting := e.heldByHook(ready)
+	queued := stillWaiting(nil, ready, notWaiting)
 	errs := []error{e.noteCancelledDeps(tasks)}
-	claim, ok, err := e.claimMachine(len(waiters)+len(ready) > 0 && running < e.cfg.MaxWorkers)
+	claim, ok, err := e.claimMachine(len(waiters)+len(queued) > 0 && running < e.cfg.MaxWorkers)
 	if !ok {
 		if err == nil {
-			// Another factory holds the lock, so the machine holds the ready tasks back.
+			// Another factory holds the lock, so the machine holds the queued tasks back.
 			now := e.c.Now()
-			for _, t := range ready {
+			for _, t := range queued {
 				if _, ok := e.slotWait[t.ID]; !ok {
 					e.slotWait[t.ID] = now
 				}
 			}
-			err = e.showWait(slices.Concat(waiters, ready))
+			err = e.showWait(slices.Concat(waiters, queued))
 		}
 		return errors.Join(append(errs, err)...)
 	}
 	if claim != nil {
 		defer claim.Release()
 	}
-	running, waiters, err = e.grantSlots(waiters, ready, claim, running)
+	running, waiters, err = e.grantSlots(waiters, queued, claim, running)
 	errs = append(errs, err)
-	started := map[string]bool{}
-	for _, t := range ready {
-		if running >= e.cfg.MaxWorkers || e.machineHolds(claim, running, e.waitedSince(stillWaiting(waiters, ready, started))) != nil {
+	budget := hookBudget
+	for _, t := range queued {
+		if running >= e.cfg.MaxWorkers || e.machineHolds(claim, running, e.waitedSince(stillWaiting(waiters, ready, notWaiting))) != nil {
 			break
+		}
+		if !e.askStart(t, running, claim, &budget) {
+			notWaiting[t.ID] = true
+			continue
 		}
 		if err := e.startWorker(t); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		started[t.ID] = true
+		notWaiting[t.ID] = true
 		running++
 	}
 	localFull := running >= e.cfg.MaxWorkers
 	var machine *slots.Load
 	if !localFull {
-		machine = e.machineHolds(claim, running, e.waitedSince(stillWaiting(waiters, ready, started)))
+		machine = e.machineHolds(claim, running, e.waitedSince(stillWaiting(waiters, ready, notWaiting)))
 	}
-	errs = append(errs, e.noteSlotWaits(tasks, waiters, started, localFull, machine))
+	errs = append(errs, e.noteSlotWaits(tasks, waiters, notWaiting, localFull, machine))
 	var held []task.Task
 	if machine != nil {
-		held = stillWaiting(waiters, ready, started)
+		held = stillWaiting(waiters, ready, notWaiting)
 	}
 	errs = append(errs, e.showWait(held))
 	return errors.Join(errs...)
@@ -106,9 +114,9 @@ func (e *Engine) startQueued() error {
 
 // noteSlotWaits sends the lead one note for the ready queued tasks without a slot, and again when another blocked agent holds a slot.
 // While every slot holds running work and no task waits to go on, only a max_workers_machine hold gets a note.
-func (e *Engine) noteSlotWaits(tasks, waiters []task.Task, started map[string]bool, localFull bool, machine *slots.Load) error {
+func (e *Engine) noteSlotWaits(tasks, waiters []task.Task, notWaiting map[string]bool, localFull bool, machine *slots.Load) error {
 	now := e.c.Now()
-	e.trackQueue(tasks, started, localFull || machine != nil, now)
+	e.trackQueue(tasks, notWaiting, localFull || machine != nil, now)
 	if !e.queueChecked {
 		e.queueChecked = true
 		e.loadQueueNote()
@@ -171,10 +179,10 @@ func (e *Engine) keepQueueNote(note store.QueueNote) {
 }
 
 // trackQueue keeps in slotWait when each task of the queue began to wait. full is true when no queued task can take a slot.
-func (e *Engine) trackQueue(tasks []task.Task, started map[string]bool, full bool, now time.Time) {
+func (e *Engine) trackQueue(tasks []task.Task, notWaiting map[string]bool, full bool, now time.Time) {
 	ready := map[string]bool{}
 	for _, t := range tasks {
-		if full && t.State == task.Queued && len(t.WaitingOn(tasks)) == 0 && !started[t.ID] {
+		if full && t.State == task.Queued && len(t.WaitingOn(tasks)) == 0 && !notWaiting[t.ID] {
 			ready[t.ID] = true
 		}
 	}
