@@ -31,6 +31,8 @@ type Form struct {
 	Verdict bool
 	// Paths is true when the words after the fixed arguments are file paths, at least one.
 	Paths bool
+	// Stdin is true when a last word "-" reads the Body from standard input.
+	Stdin bool
 }
 
 // Command is one command that the sfy process takes on its socket.
@@ -64,6 +66,7 @@ var Commands = []Command{
 	{"task archive", &Form{Words: 2, IDs: 1}, []Kind{KindOperator, KindLead}},
 	{"task remote", &Form{Words: 2, IDs: 2}, []Kind{KindOperator, KindLead}},
 	{"claim take", &Form{Words: 2, IDs: 2}, []Kind{KindOperator}},
+	{"claim report", &Form{Words: 2, IDs: 4, Text: true, Stdin: true}, []Kind{KindOperator}},
 	{"claim return", &Form{Words: 2, IDs: 2}, []Kind{KindOperator, KindLead}},
 	{"down", &Form{Words: 1}, []Kind{KindOperator}},
 	{"send", &Form{Words: 1, IDs: 1, Text: true}, []Kind{KindOperator, KindLead}},

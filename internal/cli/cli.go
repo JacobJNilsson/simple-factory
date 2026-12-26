@@ -70,6 +70,9 @@ const usage = `usage:
                        record the URL that a task pushes to (operator and lead)
   sfy claim take <id> <ref>
                        claim a queued task for a program that works on it outside sfy (operator only)
+  sfy claim report <id> <ref> <seq> <event> [<arg>] -
+                       apply one event of the program that claimed a task, with its text on stdin
+                       (operator only). Exit 3 means that sfy changed nothing, so send the event again.
   sfy claim return <id> <ref>
                        give a claimed task back to this factory's queue (operator and lead)
   sfy send <agent> <text...>
@@ -201,6 +204,13 @@ func parse(args []string, env func(string) string, stdin io.Reader) (protocol.Re
 		return req, &usageError{fmt.Sprintf("wrong arguments for %q", name)}
 	}
 	req.Command = name
+	if f.Stdin && rest[len(rest)-1] == "-" {
+		body, err := readFile("-", stdin)
+		if err != nil {
+			return req, err
+		}
+		req.Body, rest = body, rest[:len(rest)-1]
+	}
 	restricted := req.Caller.Agent != "" && protocol.AgentName(req.Caller.Agent) != protocol.Lead
 	if f.Paths {
 		if restricted {
@@ -365,6 +375,10 @@ func sendTo(home string, req protocol.Request, env func(string) string, stdout, 
 	}
 	if !ans.OK {
 		_, _ = fmt.Fprintln(stderr, strings.TrimRight(ans.Error, "\n"))
+		// The same code as for a process that does not run tells the caller to send the request again.
+		if ans.Retry {
+			return exitNotRunning
+		}
 		return exitFailed
 	}
 	if req.JSON && !ans.JSON {

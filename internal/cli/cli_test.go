@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -65,6 +67,7 @@ func TestParse(t *testing.T) {
 		{"verdict pass words", []string{"verdict", "pass", "looks", "good"}, protocol.Request{Command: "verdict pass", Body: "looks good"}},
 		{"verdict fail multi-line", []string{"verdict", "fail", "fix a\n\nfix b"}, protocol.Request{Command: "verdict fail", Body: "fix a\n\nfix b"}},
 		{"verdict stdin", []string{"verdict", "pass", "-"}, protocol.Request{Command: "verdict pass", Body: "IN"}},
+		{"claim report", []string{"claim", "report", "t1", "r1", "2", "done", "-"}, protocol.Request{Command: "claim report", Args: []string{"t1", "r1", "2", "done"}, Body: "IN"}},
 		{"inbox", []string{"inbox"}, protocol.Request{Command: "inbox"}},
 		{"escalate", []string{"escalate", "t1", "needs", "you"}, protocol.Request{Command: "escalate", Args: []string{"t1", "needs", "you"}}},
 		{"unstick", []string{"unstick", "worker-t1"}, protocol.Request{Command: "unstick", Args: []string{"worker-t1"}}},
@@ -286,6 +289,35 @@ func TestRunPrintsTheWarningOfAnAnswerOnStderr(t *testing.T) {
 
 	if code != exitOK || out.Len() != 0 || errb.String() != "sfy: main is now lead. Run: sfy send lead <text>.\n" {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out.String(), errb.String())
+	}
+}
+
+func TestRunExitsThreeForAnAnswerThatAsksForAResend(t *testing.T) {
+	home, err := os.MkdirTemp("", "fc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	l, err := net.Listen("unix", filepath.Join(home, "sfy.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = bufio.NewReader(conn).ReadString('\n')
+		_ = json.NewEncoder(conn).Encode(protocol.Answer{Error: "disk full", Retry: true})
+	}()
+	var out, errb bytes.Buffer
+
+	code := Run([]string{"claim", "report", "t1", "r1", "1", "done", "-"}, envOf(map[string]string{"SFY_HOME": home}), strings.NewReader("Done"), &out, &errb)
+
+	if code != exitNotRunning || errb.String() != "disk full\n" {
+		t.Fatalf("code %d, stderr %q", code, errb.String())
 	}
 }
 
