@@ -892,18 +892,25 @@ func (e *Engine) reportBlocked(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	question := text(req, req.Args)
+	return "", e.block(t, req.Caller.Agent, text(req, req.Args))
+}
+
+// block records the question of a blocked agent on task t and sends it to the lead.
+func (e *Engine) block(t task.Task, agent, question string) error {
 	// A repeat by the same agent keeps the time, so the wait counts from the first report.
-	if t.Blocked.Agent != req.Caller.Agent {
+	if t.Blocked.Agent != agent {
 		t.Blocked.Since = e.c.Now()
 	}
-	t.Blocked.Agent, t.Blocked.Text = req.Caller.Agent, question
-	t.Blocked.Worker = req.Caller.Agent == e.workerOf(t)
+	t.Blocked.Agent, t.Blocked.Text = agent, question
+	t.Blocked.Worker = agent == e.workerOf(t)
 	// The block is saved before the message, so an agent whose message failed sees the error and reports again.
 	if err := e.saveUnstamped(t); err != nil {
-		return "", err
+		return err
 	}
-	return "", e.message("lead", req.Caller.Agent, fmt.Sprintf("Task %s is blocked: %s", t.ID, question))
+	if err := e.message("lead", agent, fmt.Sprintf("Task %s is blocked: %s", t.ID, question)); err != nil {
+		return &savedError{err}
+	}
+	return nil
 }
 
 func (e *Engine) reportProgress(req protocol.Request) (string, error) {
@@ -1201,10 +1208,13 @@ func (e *Engine) escalateTask(t task.Task, why string, tellLead bool) error {
 	e.replyEnd(t)
 	if tellLead {
 		if err := e.message("lead", "sfy", fmt.Sprintf("Task %s is escalated. %s", t.ID, why)); err != nil {
-			return err
+			return &savedError{err}
 		}
 	}
-	return e.l.Notify("lead", fmt.Sprintf("Task %s needs the operator. %s", t.ID, why))
+	if err := e.l.Notify("lead", fmt.Sprintf("Task %s needs the operator. %s", t.ID, why)); err != nil {
+		return &savedError{err}
+	}
+	return nil
 }
 
 func (e *Engine) status(protocol.Request) (string, error) {

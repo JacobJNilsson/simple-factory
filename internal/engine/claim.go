@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -98,6 +100,144 @@ func (e *Engine) claimReturn(req protocol.Request) (string, error) {
 	}
 	t.ReturnClaim()
 	return "", e.save(t)
+}
+
+// maxEventText is the most bytes of text that one event of a program may carry.
+const maxEventText = 1 << 20
+
+// retryError is a failure that changed nothing, so the caller sends the request again.
+type retryError struct{ error }
+
+// appliedError is a failure after a command took effect, which the answer gives as a warning.
+type appliedError struct{ error }
+
+// claimEvents maps each event of the program that claimed a task to the check of the state that the event needs.
+var claimEvents = map[string]func(task.Task) error{
+	"progress":         allowsWork,
+	"done":             allowsWork,
+	"blocked worker":   func(t task.Task) error { return t.Allows(task.ActReportBlocked) },
+	"blocked reviewer": needsVerdict,
+	"check-failed":     needsVerdict,
+	"verdict pass":     allowsPass,
+	"verdict fail":     needsVerdict,
+	"escalated":        needsActive,
+}
+
+func allowsWork(t task.Task) error { return t.Allows(task.ActReportWork) }
+
+func needsVerdict(t task.Task) error {
+	if !t.AwaitsVerdict() {
+		return fmt.Errorf("task %s is %s, and this event needs a review that waits for its verdict", t.ID, t.State)
+	}
+	return nil
+}
+
+func allowsPass(t task.Task) error {
+	if t.Push == task.PushHold {
+		return fmt.Errorf("task %s holds its push, so no program may pass its review", t.ID)
+	}
+	return needsVerdict(t)
+}
+
+func needsActive(t task.Task) error {
+	if !t.State.Active() {
+		return fmt.Errorf("task %s is %s, and this event needs working, review or feedback", t.ID, t.State)
+	}
+	return nil
+}
+
+// claimReport applies one event of the program that claimed a task. It starts no session and runs no check.
+func (e *Engine) claimReport(req protocol.Request) (string, error) {
+	if len(req.Args) < 4 {
+		return "", errors.New("claim report needs a task id, a ref, a number and an event")
+	}
+	t, err := e.st.Task(req.Args[0])
+	if errors.Is(err, store.ErrNotFound) {
+		return "", fmt.Errorf("no task %q", req.Args[0])
+	}
+	if err != nil {
+		return "", &retryError{err}
+	}
+	if ref := req.Args[1]; t.Claim.Ref == "" || t.Claim.Ref != ref {
+		return "", fmt.Errorf("task %s has no claim %q", t.ID, ref)
+	}
+	seq, err := strconv.Atoi(req.Args[2])
+	if err != nil || seq < 1 {
+		return "", fmt.Errorf("%q is no event number. It is a whole number of 1 or more", req.Args[2])
+	}
+	// The program sends an event again when it got no answer, so an applied number changes nothing.
+	if seq <= t.Claim.Seq {
+		return "", nil
+	}
+	name := strings.Join(req.Args[3:], " ")
+	allows, ok := claimEvents[name]
+	if !ok {
+		return "", fmt.Errorf("%q is no event of a claimed task", name)
+	}
+	if err := allows(t); err != nil {
+		return "", err
+	}
+	if len(req.Body) > maxEventText {
+		return "", fmt.Errorf("the text of an event has at most %d bytes", maxEventText)
+	}
+	t.Claim.Seq = seq
+	err = e.applyEvent(t, name, strings.TrimSpace(req.Body))
+	var saved *savedError
+	switch {
+	case errors.As(err, &saved):
+		e.logf("event %q of task %s applied, but: %v", name, t.ID, err)
+		return "", &appliedError{err}
+	case err != nil:
+		return "", &retryError{err}
+	}
+	return "", nil
+}
+
+// endBlock forgets the open blocked report of agent, which an event of that agent answers. A block of another agent stays.
+func endBlock(t *task.Task, agent string) {
+	if t.Blocked.Agent == agent {
+		t.Blocked = task.Block{}
+	}
+}
+
+// applyEvent writes the files of an event, saves the task and then tells the lead.
+// Only done counts a round, and no event escalates at a limit of rounds, because the program applies its own.
+func (e *Engine) applyEvent(t task.Task, name, text string) error {
+	var err error
+	switch name {
+	case "blocked worker":
+		return e.block(t, e.workerOf(t), text)
+	case "blocked reviewer":
+		return e.block(t, e.reviewerOf(t), text)
+	case "escalated":
+		return e.escalateTask(t, text, true)
+	case "progress":
+		t.Progress = text
+		keepNote(&t, text)
+		endBlock(&t, e.workerOf(t))
+	case "done":
+		_, err = e.st.AddResult(t.ID, "worker", text)
+		keepNote(&t, text)
+		endBlock(&t, e.workerOf(t))
+		t.StartReview()
+	case "check-failed":
+		_, err = e.st.AddResult(t.ID, "check", text)
+		t.Blocked = task.Block{}
+		t.FailReview()
+	case "verdict pass":
+		err = e.st.AddVerdict(t.ID, t.Round, true, text)
+		endBlock(&t, e.reviewerOf(t))
+		t.AwaitPush()
+	case "verdict fail":
+		err = e.st.AddVerdict(t.ID, t.Round, false, text)
+		endBlock(&t, e.reviewerOf(t))
+		t.FailReview()
+	}
+	if err != nil {
+		return err
+	}
+	t.MoveTo(t.StatePosition())
+	return e.save(t)
 }
 
 // claimed returns the claimed task of a session name, and false for any other name.

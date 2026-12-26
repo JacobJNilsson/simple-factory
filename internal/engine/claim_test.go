@@ -2,10 +2,14 @@ package engine_test
 
 import (
 	"errors"
+	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -34,6 +38,153 @@ func (v env) change(t *testing.T, f func(*task.Task)) {
 	f(&tk)
 	if err := v.st.Save(tk); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// claimedIn returns an environment whose t1 is claimed and is in state at round, with the push wait when pushing.
+func claimedIn(t *testing.T, state task.State, round int, pushing bool) env {
+	t.Helper()
+	v := claimEnv(t, claimable)
+	mustOK(t, v.claim("claim take", "r1"))
+	v.change(t, func(tk *task.Task) {
+		tk.State, tk.Round, tk.Pushing = state, round, pushing
+		tk.MoveTo(tk.StatePosition())
+	})
+	return v
+}
+
+// event sends one event of the claim r1 of t1.
+func (v env) event(seq, name, text string) protocol.Answer {
+	return v.run("", "", "claim report", text, append([]string{"t1", "r1", seq}, strings.Fields(name)...)...)
+}
+
+// outcome describes what an event may change.
+func (v env) outcome(t *testing.T) string {
+	t.Helper()
+	tk := v.state(t, "t1")
+	var notes []string
+	for _, m := range v.inbox(t, "lead") {
+		notes = append(notes, m.From+": "+m.Body)
+	}
+	return fmt.Sprintf("%s round %d pushing %t block %q %q note %q seq %d notes %q",
+		tk.State, tk.Round, tk.Pushing, tk.Blocked.Agent, tk.Blocked.Text, tk.Note, tk.Claim.Seq, notes)
+}
+
+func TestEachEventOfAClaimedTaskChangesTheTask(t *testing.T) {
+	cases := []struct {
+		event   string
+		state   task.State
+		pushing bool
+		want    string
+	}{
+		{"verdict fail", task.Review, false, `feedback round 1 pushing false block "" "" note "" seq 1 notes []`},
+		{"progress", task.Working, false, `working round 1 pushing false block "" "" note "Text" seq 1 notes []`},
+		{"done", task.Feedback, false, `review round 2 pushing false block "" "" note "Text" seq 1 notes []`},
+		{"blocked worker", task.Working, false, `working round 1 pushing false block "worker-t1" "Text" note "" seq 1 notes ["worker-t1: Task t1 is blocked: Text"]`},
+		{"blocked worker", task.Review, true, `review round 1 pushing true block "worker-t1" "Text" note "" seq 1 notes ["worker-t1: Task t1 is blocked: Text"]`},
+		{"blocked reviewer", task.Review, false, `review round 1 pushing false block "review-t1-1" "Text" note "" seq 1 notes ["review-t1-1: Task t1 is blocked: Text"]`},
+		{"check-failed", task.Review, false, `feedback round 1 pushing false block "" "" note "" seq 1 notes []`},
+		{"verdict pass", task.Review, false, `review round 1 pushing true block "" "" note "" seq 1 notes []`},
+		{"escalated", task.Working, false, `escalated round 1 pushing false block "" "" note "" seq 1 notes ["sfy: Task t1 is escalated. Text"]`},
+	}
+	for _, c := range cases {
+		t.Run(c.event+" in "+string(c.state), func(t *testing.T) {
+			v := claimedIn(t, c.state, 1, c.pushing)
+
+			mustOK(t, v.event("1", c.event, "Text\n"))
+
+			if got := v.outcome(t); got != c.want || len(v.l.started) != 0 {
+				t.Fatalf("got  %s\nwant %s\nstarted %+v", got, c.want, v.l.started)
+			}
+		})
+	}
+}
+
+func TestARepeatedEventChangesNothingAndARefusedOneFails(t *testing.T) {
+	v := claimedIn(t, task.Working, 0, false)
+	mustOK(t, v.event("2", "done", "Done."))
+	want := v.outcome(t)
+
+	mustOK(t, v.event("2", "done", "Again."))
+	mustOK(t, v.event("1", "verdict fail", "Late."))
+	for _, c := range []struct{ seq, event, mention string }{
+		{"3", "done", "needs working or feedback"},
+		{"3", "blocked worker", "needs working or feedback"},
+		{"3", "pushed", "no event"},
+		{"3", "progress now", "no event"},
+		{"0", "escalated", "no event number"},
+	} {
+		if a := v.event(c.seq, c.event, "Text"); a.Retry {
+			t.Errorf("%s: %+v asks for a resend", c.event, a)
+		} else {
+			mustFail(t, a, c.mention)
+		}
+	}
+	mustFail(t, v.run("", "", "claim report", "", "t1", "r2", "3", "escalated"), `no claim "r2"`)
+	mustFail(t, v.run("", "", "claim report", "", "t9", "r1", "3", "escalated"), "no task")
+	mustFail(t, v.event("3", "escalated", strings.Repeat("x", 1<<20+1)), "at most")
+
+	if got := v.outcome(t); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestAtTheLastRoundAHeldPushRefusesAPassAndAFailKeepsFeedback(t *testing.T) {
+	v := claimedIn(t, task.Review, 3, false)
+	v.change(t, func(tk *task.Task) { tk.Push = task.PushHold })
+	mustFail(t, v.event("1", "verdict pass", "Good."), "holds its push")
+
+	mustOK(t, v.event("1", "verdict fail", "Wrong."))
+
+	if got := v.state(t, "t1"); got.State != task.Feedback || got.Round != 3 {
+		t.Fatalf("t1 = %+v", got)
+	}
+}
+
+func TestADoneAfterAFailedCheckCountsANewRound(t *testing.T) {
+	v := claimedIn(t, task.Working, 0, false)
+	var got []string
+
+	for i, event := range []string{"done", "check-failed", "done"} {
+		mustOK(t, v.event(strconv.Itoa(i+1), event, "Text"))
+		tk := v.state(t, "t1")
+		got = append(got, fmt.Sprintf("%s %d", tk.State, tk.Round))
+	}
+
+	if want := []string{"review 1", "feedback 1", "review 2"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// unsavingStore fails each Save.
+type unsavingStore struct{ store.Store }
+
+func (unsavingStore) Save(task.Task) error { return errors.New("disk full") }
+
+func TestAFailedSaveAsksForTheEventAgain(t *testing.T) {
+	v := claimedIn(t, task.Working, 0, false)
+	want := v.outcome(t)
+	v.restart(unsavingStore{v.st})
+
+	a := v.event("1", "blocked worker", "Which branch?")
+
+	if a.OK || !a.Retry || v.outcome(t) != want {
+		t.Fatalf("answer %+v, t1 %s", a, v.outcome(t))
+	}
+}
+
+func TestAFailureAfterTheSaveAnswersWithAWarning(t *testing.T) {
+	v := claimedIn(t, task.Working, 0, false)
+	logged := v.logLines()
+	v.l.notifyErr = errors.New("no pane")
+
+	a := v.event("1", "escalated", "Stuck.")
+
+	if !a.OK || !strings.Contains(a.Warning, "no pane") || v.state(t, "t1").State != task.Escalated {
+		t.Fatalf("answer %+v", a)
+	}
+	if got := strings.Join(logged(), "\n"); !strings.Contains(got, "applied, but: no pane") {
+		t.Errorf("log %q", got)
 	}
 }
 

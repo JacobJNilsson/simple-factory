@@ -4,6 +4,7 @@ package engine
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -360,6 +361,7 @@ var handlers = map[string]handler{
 	"task archive":            (*Engine).taskArchive,
 	"task remote":             (*Engine).taskRemote,
 	"claim take":              (*Engine).claimTake,
+	"claim report":            (*Engine).claimReport,
 	"claim return":            (*Engine).claimReturn,
 	"down":                    (*Engine).downCommand,
 	"send":                    (*Engine).send,
@@ -526,8 +528,12 @@ func (e *Engine) handleLocal(req protocol.Request, cmd protocol.Command) (protoc
 	}
 	req, warning := oldTarget(req)
 	text, err := handlers[cmd.Name](e, req)
-	if err != nil {
-		return protocol.Answer{Error: err.Error(), Warning: warning}, nil
+	var applied *appliedError
+	if errors.As(err, &applied) {
+		warning = "sfy: " + strings.ReplaceAll(applied.Error(), "\n", ". ")
+	} else if err != nil {
+		var retry *retryError
+		return protocol.Answer{Error: err.Error(), Warning: warning, Retry: errors.As(err, &retry)}, nil
 	}
 	e.noteCommand(req)
 	return protocol.Answer{OK: true, Text: text, Warning: warning}, nil
