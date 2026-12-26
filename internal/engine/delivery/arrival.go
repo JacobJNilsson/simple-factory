@@ -3,6 +3,7 @@ package delivery
 import (
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/arrival"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
@@ -63,6 +64,29 @@ func (d *Delivery) giveTaken(name string, ids []string) {
 func (d *Delivery) give(t *store.Text) {
 	t.State, t.Sends = "given", t.Sends+1
 	t.GivenAt, t.WaitFrom = d.d.Now(), d.d.Now()
+}
+
+// restartSends gives each stored message of the session arrival.MaxSends gives again, also a lost one.
+// A new conversation does not hold an earlier message, so sfy needs the sends again.
+// A resumed one may hold it, and then the sign of the message settles it.
+func (d *Delivery) restartSends(name string) {
+	texts, err := d.d.Mailbox.Texts(name)
+	if err != nil {
+		d.logf("reading the texts of %s failed: %v", name, err)
+		return
+	}
+	for _, t := range texts {
+		if t.Kind != "message" {
+			continue
+		}
+		t.Sends = 0
+		if t.State == "lost" {
+			t.State, t.WaitFrom, t.LostAt = "given", time.Time{}, time.Time{}
+		}
+		if err := d.d.Mailbox.SaveText(t); err != nil {
+			d.logf("storing the text %s of %s failed: %v", t.ID, name, err)
+		}
+	}
 }
 
 // checkSigns asks the provider which texts of the session arrived, and takes the next step for each.

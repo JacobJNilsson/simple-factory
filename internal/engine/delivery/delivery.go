@@ -245,9 +245,11 @@ func (d *Delivery) session(name string) *session {
 
 // Forget drops the state of a session that ended or starts again, and with it any held note and command.
 // It keeps the held texts of the operator, because nobody else holds a copy of them.
+// Each stored message gets a new count of sends.
 func (d *Delivery) Forget(name string) {
 	s := d.session(name)
 	*s = session{heard: true, queued: slices.DeleteFunc(s.queued, isCommand)}
+	d.restartSends(name)
 }
 
 // Starting records that sfy starts the session anew, so no dialog is open and the operator's text waits for the first hook.
