@@ -19,14 +19,6 @@ const (
 	typedRepeat = "lead: " + arrival.Repeat + "\nWeb: x\n[sfy-id note-1]"
 )
 
-// wantSent checks what sfy typed, with every mark line.
-func (r *rig) wantSent(want ...string) {
-	r.t.Helper()
-	if !slices.Equal(r.panes.sent, want) {
-		r.t.Fatalf("typed %q, want %q", r.panes.sent, want)
-	}
-}
-
 func (r *rig) sendText() {
 	r.t.Helper()
 	_, err := r.d.Text("lead", "Web: x")
@@ -50,12 +42,13 @@ func TestLossOfTypedText(t *testing.T) {
 
 func TestATypedTextWithoutASignIsTypedAgain(t *testing.T) {
 	r := newSignRig(t)
+	r.idle("lead")
 	r.sendText()
 
 	r.advance(arrival.Wait)
 	r.tick("lead")
 
-	r.wantSent(typedFirst, typedRepeat)
+	r.wantTyped(typedFirst, typedRepeat)
 	r.wantEntry("lead", "given", 2)
 	r.advance(arrival.Wait)
 	r.tick("lead")
@@ -64,16 +57,50 @@ func TestATypedTextWithoutASignIsTypedAgain(t *testing.T) {
 	r.wantEntry("lead", "lost", 3)
 }
 
-func TestAHeldTextSurvivesAKill(t *testing.T) {
-	r := newSignRig(t)
-	r.d.Prompted("lead")
-	r.sendText()
-	r.wantNothingTyped()
+// A mark line in the body could stand for another text, so sfy types it with a leading backslash.
+func TestATypedTextEndsWithItsMark(t *testing.T) {
+	cases := []struct{ name, body, typed string }{
+		{name: "a plain line", body: "Web: x", typed: typedFirst},
+		{name: "a body line that reads as a mark", body: "Web: x\n[sfy-id t9]", typed: "lead: Web: x\n\\[sfy-id t9]\n[sfy-id note-1]"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
 
-	r.restart()
-	r.d.ToolDone("lead")
+			_, err := r.d.Text("lead", c.body)
 
-	r.wantSent(typedFirst)
+			if err != nil {
+				t.Fatalf("Text: %s", err)
+			}
+			r.wantTyped(c.typed)
+		})
+	}
+}
+
+// The take can hold a text of the operator that sfy handed over as a message, so it waits as that text does.
+func TestATakeOfTheLeadIsTypedOnlyOnceTheDialogStateIsKnown(t *testing.T) {
+	cases := []struct {
+		name   string
+		report func(r *rig)
+	}{
+		{"the turn ended", func(r *rig) { r.turnEnded("lead") }},
+		{"the session is idle", func(r *rig) { r.idle("lead") }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			r.ch.canDeliver = true
+			r.d.Took("lead", "From operator:\nWeb: held")
+			r.advance(time.Minute)
+			r.tick("lead")
+			r.wantNothingTyped()
+
+			c.report(r)
+			r.tick("lead")
+
+			r.wantTyped("lead: From operator:\nWeb: held")
+		})
+	}
 }
 
 func TestAStartKeepsTheOpenTexts(t *testing.T) {
@@ -93,12 +120,14 @@ func TestAStartKeepsTheOpenTexts(t *testing.T) {
 			r := newSignRig(t)
 			r.sendText()
 			r.d.Forget("lead")
+			r.d.Starting("lead")
+			r.idle("lead")
 			r.ch.signs["note-1"] = arrival.Sign{State: c.sign}
 
 			r.advance(arrival.Wait)
 			r.tick("lead")
 
-			r.wantSent(c.typed...)
+			r.wantTyped(c.typed...)
 			r.wantEntry("lead", c.state, c.sends)
 		})
 	}

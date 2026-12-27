@@ -60,6 +60,10 @@ func TestAHookReportAnswersWhileAMultiplexerCallHoldsTheLock(t *testing.T) {
 		}
 	}
 	nothing := func(*testing.T, env) {}
+	// sfy types the take of the lead only once a report showed that no dialog is open.
+	reportsIdle := func(t *testing.T, v env) {
+		mustOK(t, v.run("lead", "", "hook idle", ""))
+	}
 	tests := []struct {
 		agent, task, command, body string
 		before, check              func(t *testing.T, v env)
@@ -68,7 +72,7 @@ func TestAHookReportAnswersWhileAMultiplexerCallHoldsTheLock(t *testing.T) {
 		{"lead", "", "hook busy", "", nothing, typesIntoTurn, ""},
 		{"lead", "", "hook tool-done", "", nothing, typesIntoTurn, ""},
 		{"lead", "", "hook working", "", nothing, typesIntoTurn, ""},
-		{"lead", "", "hook took", "From operator:\nPlease rebase.", nothing, typesTheTakenText, ""},
+		{"lead", "", "hook took", "From operator:\nPlease rebase.", reportsIdle, typesTheTakenText, ""},
 		{"worker-t1", "t1", "hook turn-ended", "", nothing, remindsTheWorker, ""},
 		{"lead", "", "hook idle", "", holdsACommand, typesTheHeldCommand, ""},
 		{"worker-t1", "t1", "hook permission", "Bash: ls", nothing, nothing, "sfy denied this tool call."},

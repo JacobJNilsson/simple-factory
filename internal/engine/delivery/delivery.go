@@ -7,7 +7,9 @@
 // When the provider can tell, a message or plain note that left the note file, or that sfy inbox printed, waits for a sign that it arrived.
 // sfy does not type the take of such a text.
 // Without a sign, sfy sends it again, arrival.MaxSends times in all.
-// The operator's text is stored until its sign, so it survives a restart, and sfy types it again in the same way.
+// The operator's text is stored until its sign, and sfy types it again in the same way.
+// sfy types no stored text of the operator while it does not know whether a dialog is open. The caller then sends it as a message.
+// The take of a note hook for the lead can hold such a message, so it waits until sfy knows.
 package delivery
 
 import (
@@ -31,6 +33,8 @@ const (
 	cutNote = "\nThe text is cut here. Report blocked and ask the lead for the rest."
 	// maxSend is the most bytes of a long text in one send, because a multiplexer refuses a command of about 16 KiB.
 	maxSend = 12 * 1024
+	// maxTyped is the most bytes of a typed text of the operator. tmux 3.4 takes 16200 bytes in one send and refuses 16384.
+	maxTyped = 15 * 1024
 	// signWait is how long a text that the hook took waits for a hook report.
 	// It is short because a turn that starts reports busy at once, and a longer wait lets an unrelated turn hide the loss.
 	signWait = time.Minute
@@ -124,6 +128,10 @@ type session struct {
 	busy bool
 	// dialog is true after a permission prompt or a question menu opened, until a hook reports that it closed.
 	dialog bool
+	// dialogKnown is true when dialog tells what the session shows. It is false until a start of the session,
+	// or a report of a prompt, a finished tool call, a turn end, an idle state or a dialog. Until then sfy types no stored text,
+	// because the Enter after it could approve a tool call that the operator never saw.
+	dialogKnown bool
 	// starting is true after sfy started the session, until a hook reports from it. Typed input could land in a startup screen.
 	starting bool
 	lastNote time.Time
@@ -275,7 +283,7 @@ func (d *Delivery) Ended(name string) {
 // Starting records that sfy starts the session anew, so no dialog is open and the operator's text waits for the first hook.
 func (d *Delivery) Starting(name string) {
 	s := d.session(name)
-	s.starting, s.dialog = true, false
+	s.starting, s.dialog, s.dialogKnown = true, false, true
 }
 
 // Restarted types text into a session that may still wait since before sfy started, because no hook reported from it.
@@ -327,6 +335,8 @@ const (
 	TypedIntoTurn
 	// Skipped means that the session is not alive, so the note went nowhere.
 	Skipped
+	// TooLong means that the operator's text is too long to type, so sfy typed and stored nothing.
+	TooLong
 )
 
 // Note tells a session a line of text. The channel delivers it when it can.
@@ -433,6 +443,7 @@ func (d *Delivery) Command(name, text string) (Outcome, error) {
 }
 
 // Text types plain text of the operator at once, behind any held text, unless HoldReason names why it must wait.
+// While sfy does not know whether a dialog is open, it types this text only, and no older held text.
 // A held command does not delay it. The log holds no part of the text.
 func (d *Delivery) Text(name, text string) (Outcome, error) {
 	if !d.reachable(name) {
@@ -440,6 +451,12 @@ func (d *Delivery) Text(name, text string) (Outcome, error) {
 	}
 	s := d.session(name)
 	held := store.Text{ID: d.d.NewID(), To: name, Kind: "typed", Body: text, State: "held", Private: true, Created: d.d.Now()}
+	// The check counts the repeat line, so that each later send of the text fits too.
+	repeat := held
+	repeat.Repeat = true
+	if len(typedForm(repeat)) > maxTyped {
+		return TooLong, nil
+	}
 	if err := d.d.Mailbox.SaveText(held); err != nil {
 		return Given, err
 	}
@@ -451,6 +468,9 @@ func (d *Delivery) Text(name, text string) (Outcome, error) {
 	if s.busy {
 		outcome = TypedIntoTurn
 	}
+	if !s.dialogKnown {
+		return outcome, d.typeText(s, held)
+	}
 	_, err := d.typeTexts(name, s)
 	return outcome, err
 }
@@ -458,10 +478,15 @@ func (d *Delivery) Text(name, text string) (Outcome, error) {
 // HoldReason says why sfy holds the operator's text for the session. It is empty when sfy types a text at once.
 func (d *Delivery) HoldReason(name string) string { return d.session(name).holdReason() }
 
+// TextsNeedHandOver reports whether sfy holds texts of the operator that it must not type, because it does not know whether a dialog is open.
+func (d *Delivery) TextsNeedHandOver(name string) bool {
+	return !d.session(name).dialogKnown && d.TextCount(name) > 0
+}
+
 // typeTexts types every held text, oldest first, unless the session must not get one now. It reports whether it tried to type any.
 // A text stays held until its send succeeds. A failed send ends the run, so no later text overtakes it.
 func (d *Delivery) typeTexts(name string, s *session) (bool, error) {
-	if s.holdReason() != "" {
+	if s.holdReason() != "" || !s.dialogKnown {
 		return false, nil
 	}
 	held, err := d.heldTexts(name)
@@ -484,17 +509,22 @@ func (d *Delivery) typeText(s *session, t store.Text) error {
 	} else {
 		d.logf("text typed to %s", t.To)
 	}
-	line := arrival.EscapeMarks(t.Body) + "\n" + arrival.Mark(t.ID)
-	if t.Repeat {
-		line = arrival.Repeat + "\n" + line
-	}
-	if err := d.typeInput(t.To, s, line); err != nil {
+	if err := d.typeInput(t.To, s, typedForm(t)); err != nil {
 		return err
 	}
 	if !d.canTell(t.To) {
 		return d.d.Mailbox.DropTexts(t.To, []string{t.ID})
 	}
 	return d.saveGive(&t)
+}
+
+// typedForm returns what sfy types for the text t of the operator.
+func typedForm(t store.Text) string {
+	line := arrival.EscapeMarks(t.Body) + "\n" + arrival.Mark(t.ID)
+	if t.Repeat {
+		return arrival.Repeat + "\n" + line
+	}
+	return line
 }
 
 // typeInput types a line that the session takes as the operator's input. The session then counts as busy until its next hook,
@@ -578,7 +608,7 @@ func (d *Delivery) typeQueued(name string, s *session) (bool, error) {
 func (d *Delivery) TurnEnded(name, reminder string) error {
 	s := d.hookSession(name)
 	// The pane waits even when the task does not run. A later message must find that out.
-	s.waiting, s.hookSince, s.busy, s.dialog = true, true, false, false
+	s.waiting, s.hookSince, s.busy, s.dialog, s.dialogKnown = true, true, false, false, true
 	s.turnReported(d.d.Now())
 	s.waitedAt = d.d.Now()
 	if !d.d.Runs(name) {
@@ -598,7 +628,7 @@ func (d *Delivery) TurnEnded(name, reminder string) error {
 // Idle records that a session waits for input and no turn just ended. Held texts and commands go to the session as TurnEnded gives them.
 func (d *Delivery) Idle(name string) error {
 	s := d.hookSession(name)
-	s.waiting, s.hookSince, s.busy, s.dialog = true, true, false, false
+	s.waiting, s.hookSince, s.busy, s.dialog, s.dialogKnown = true, true, false, false, true
 	// The session waits for input, so no taken text started a turn.
 	s.due, s.taken = append(s.due, s.taken...), nil
 	s.waitedAt = d.d.Now()
@@ -627,7 +657,8 @@ func (d *Delivery) noteUnreadAfterWait(name string, s *session, why string) erro
 
 // Busy records that a prompt reached the session, so a turn starts and no dialog is open.
 func (d *Delivery) Busy(name string) {
-	d.session(name).dialog = false
+	s := d.session(name)
+	s.dialog, s.dialogKnown = false, true
 	d.Working(name)
 }
 
@@ -678,6 +709,10 @@ func (d *Delivery) typeDue(name string, s *session) error {
 		s.busy = false
 	}
 	d.dropTrackedTakes(name, s)
+	// A take of the lead can hold a text of the operator, so it stays due until sfy knows whether a dialog is open.
+	if name == lead && !s.dialogKnown {
+		return nil
+	}
 	if len(s.due) == 0 {
 		return nil
 	}
@@ -726,7 +761,7 @@ func (d *Delivery) Interrupted(name string) {
 // Prompted records that a session waits at a permission prompt or a question menu. The session stays busy.
 func (d *Delivery) Prompted(name string) {
 	s := d.hookSession(name)
-	s.hookSince, s.dialog = true, true
+	s.hookSince, s.dialog, s.dialogKnown = true, true, true
 	s.turnReported(d.d.Now())
 }
 

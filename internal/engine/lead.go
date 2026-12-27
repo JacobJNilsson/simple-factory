@@ -33,7 +33,7 @@ func (e *Engine) leadCommand(req protocol.Request) (string, error) {
 	return fmt.Sprintf("Typed %s.", line), err
 }
 
-// maxLeadText is the most bytes that sfy lead type types in one turn.
+// maxLeadText is the most bytes of text that sfy lead type takes. A text that is too long to type goes to the lead as a message.
 const maxLeadText = 16 << 10
 
 // leadType types the operator's text into the lead as a user turn at once. It holds the text while a dialog is open or the lead is starting.
@@ -51,12 +51,15 @@ func (e *Engine) leadType(req protocol.Request) (string, error) {
 		return "Typed the text into the running turn. The lead reads it after its current tool call or at the end of the turn.", err
 	case delivery.Skipped:
 		return "", errors.New("no lead runs, so sfy typed nothing")
+	case delivery.TooLong:
+		return "The text is too long to type, so sfy sent it to the lead as a message from the operator.", e.message(protocol.Lead, "operator", body)
 	}
 	return "Typed the text.", err
 }
 
 // HandOverTexts sends the texts that sfy holds for the lead as messages from the operator, after one message from sfy that says why.
 // The sfy process runs it when it stops, so the held texts reach a lead that runs on while sfy is down. Held slash commands are dropped.
+// It also runs it before it takes requests, because sfy types no text that a killed process held.
 // It tries every text. The log and the errors never hold a text.
 func (e *Engine) HandOverTexts() error {
 	e.lock()
