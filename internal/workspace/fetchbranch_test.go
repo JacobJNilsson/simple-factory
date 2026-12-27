@@ -42,6 +42,29 @@ func reserved(t *testing.T) (repo, remote string, tk task.Task) {
 	return repo, remote, tk
 }
 
+func TestCheckPushedPassesOnlyWhenThePushedCommitHoldsTheLocalBranch(t *testing.T) {
+	repo, remote, tk := reserved(t)
+	ws := workspace.New(t.TempDir())
+	equal := git(t, repo, "rev-parse", tk.Branch)
+	if err := ws.CheckPushed(tk, equal); err != nil {
+		t.Fatalf("CheckPushed() of the local tip = %v", err)
+	}
+	sha := pushElsewhere(t, remote, tk.Branch)
+	if err := ws.CheckPushed(tk, sha); err != nil {
+		t.Fatalf("CheckPushed() of a later commit = %v", err)
+	}
+
+	commitOn(t, repo, tk.Branch)
+	var hasWork *workspace.BranchHasWorkError
+	if err := ws.CheckPushed(tk, sha); !errors.As(err, &hasWork) {
+		t.Fatalf("CheckPushed() with a local commit = %v", err)
+	}
+	git(t, repo, "branch", "-q", "-D", tk.Branch)
+	if err := ws.CheckPushed(tk, sha); err == nil {
+		t.Fatalf("CheckPushed() without a local branch = %v", err)
+	}
+}
+
 func TestFetchBranchMovesTheLocalBranchToThePushedCommit(t *testing.T) {
 	repo, remote, tk := reserved(t)
 	sha := pushElsewhere(t, remote, tk.Branch)

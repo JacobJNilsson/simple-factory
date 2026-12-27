@@ -192,6 +192,8 @@ type fakeWorkspaces struct {
 	// fetched lists the sha that each FetchBranch got. fetchErr makes it fail.
 	fetched  []string
 	fetchErr error
+	// pushedErr makes CheckPushed fail.
+	pushedErr error
 	// origin is the push URL that Prepare records at the first start of a task with a repo. It is "" for a repo without origin.
 	origin string
 	// gitFolder is the git folder that GitFolder returns. gitFolderErr makes it fail.
@@ -253,6 +255,8 @@ func (f *fakeWorkspaces) FetchBranch(_ task.Task, sha, _ string) error {
 	f.fetched = append(f.fetched, sha)
 	return f.fetchErr
 }
+
+func (f *fakeWorkspaces) CheckPushed(task.Task, string) error { return f.pushedErr }
 
 // chooseBranch fixes the branch and lease of a task with a repo in p, as the real Prepare does.
 func (f *fakeWorkspaces) chooseBranch(t task.Task, p *task.Prepared) error {

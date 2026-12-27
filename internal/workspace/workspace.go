@@ -163,6 +163,29 @@ func (w *Workspaces) FetchBranch(t task.Task, sha, replace string) error {
 	return err
 }
 
+// CheckPushed fetches the task branch from the task's push URL, and fails unless sha there holds the whole local task branch.
+// It fails without a local task branch, because no commit then shows what the pushed branch must hold.
+func (w *Workspaces) CheckPushed(t task.Task, sha string) error {
+	repo, err := safegit.Find(w.RepoFolder(t.Repo))
+	if err != nil {
+		return err
+	}
+	tip, err := branchTip(w.git, repo, t.Branch)
+	if err != nil {
+		return err
+	}
+	if tip == "" {
+		return fmt.Errorf("the repo has no local branch %s", t.Branch)
+	}
+	if err := w.fetchFrom(repo, t.PushURL, t.Branch); err != nil {
+		return err
+	}
+	if err := w.requireHeld(repo, t.Branch, sha); err != nil {
+		return fmt.Errorf("the branch on the push URL lacks a commit of the local branch: %w", err)
+	}
+	return nil
+}
+
 // requireFree fails with *BranchBusyError when a worktree holds branch. A folder that someone deleted by hand does not count.
 func (w *Workspaces) requireFree(repo safegit.Repo, branch string) error {
 	if _, err := w.git.Shared(repo, safegit.Offline, "worktree", "prune"); err != nil {
