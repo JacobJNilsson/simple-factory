@@ -19,6 +19,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/hookqueue"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/wakecap"
+	"github.com/JacobJNilsson/simple-factory/internal/pause"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
@@ -118,7 +119,11 @@ type Engine struct {
 	depNoted map[string]bool
 	// slotWait holds when sfy first saw each ready queued task without a free slot, in memory only.
 	slotWait map[string]time.Time
-	// startHook may hold a queued task back. Without it, every ready task starts when a slot is free.
+	// pause reads the pause of the factory. Without it, the factory is never paused.
+	pause func() (pause.Pause, bool)
+	// pausedShown is the pause that status.md shows, so a tick rewrites it after a pause or a resume.
+	pausedShown bool
+	// startHook may hold a queued task back.Without it, every ready task starts when a slot is free.
 	startHook StartHook
 	// hookWaits holds when the start hook last told each task to wait, in memory only.
 	hookWaits map[string]time.Time
@@ -211,6 +216,21 @@ func (e *Engine) SetLog(w io.Writer) {
 	e.lock()
 	defer e.mu.Unlock()
 	e.log = w
+}
+
+// SetPause sets how the engine reads the pause of the factory.
+func (e *Engine) SetPause(read func() (pause.Pause, bool)) {
+	e.lock()
+	defer e.mu.Unlock()
+	e.pause = read
+}
+
+// paused returns the pause of the factory, and reports whether there is one.
+func (e *Engine) paused() (pause.Pause, bool) {
+	if e.pause == nil {
+		return pause.Pause{}, false
+	}
+	return e.pause()
 }
 
 // SetRepoConfig sets how the engine finds the config of a repo folder. Without it, every repo gets the global config.

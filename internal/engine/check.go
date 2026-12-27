@@ -97,9 +97,14 @@ func (e *Engine) shownTasks() ([]task.Task, error) {
 	return tasks, err
 }
 
-// label returns what a list or a table shows, by precedence: a running shell agent, an open block, a show key, the state.
-// A slot wait hides a block, and {from} in an agent's label stands for the state.
+// label returns what a list or a table shows, by precedence: a pause, a running shell agent, an open block, a show key, the state.
+// A pause shows only on a queued task. A slot wait hides a block, and {from} in an agent's label stands for the state.
 func (e *Engine) label(t task.Task, all []task.Task) string {
+	if t.State == task.Queued {
+		if _, paused := e.paused(); paused {
+			return "queued (paused)"
+		}
+	}
 	if run, ok := e.checking[t.ID]; ok {
 		return e.proc.Agents[run.at.Agent].Label(run.at.List, string(t.State))
 	}

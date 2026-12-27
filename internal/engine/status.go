@@ -60,7 +60,8 @@ func (e *Engine) queuedWait(t task.Task, all []task.Task) store.StatusWait {
 	if waiting := t.WaitingOn(all); len(waiting) > 0 {
 		return store.StatusWait{Kind: "after", Tasks: waiting}
 	}
-	if holders, _ := slots.Count(all); holders >= e.cfg.MaxWorkers {
+	_, paused := e.paused()
+	if holders, _ := slots.Count(all); !paused && holders >= e.cfg.MaxWorkers {
 		return store.StatusWait{Kind: "slot"}
 	}
 	return store.StatusWait{}

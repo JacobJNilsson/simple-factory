@@ -67,6 +67,7 @@ func (e *Engine) archiveDone() error {
 // A free machine slot that another waiting factory with fewer active tasks gets first counts as no free slot.
 // A task that the start hook holds back does not start and does not wait for a slot.
 // It counts the machine only when a task could go on or start. When it cannot count, it starts nothing and keeps the slot waits as they are.
+// During a pause it gives no slot, starts no worker and shows no slot wait.
 func (e *Engine) startQueued() error {
 	tasks, err := e.tickTasks()
 	if err != nil {
@@ -78,6 +79,16 @@ func (e *Engine) startQueued() error {
 	notWaiting := e.heldByHook(ready)
 	queued := stillWaiting(nil, ready, notWaiting)
 	errs := []error{e.noteCancelledDeps(tasks)}
+	_, paused := e.paused()
+	if paused != e.pausedShown {
+		e.pausedShown = paused
+		errs = append(errs, e.refreshStatus())
+	}
+	if paused {
+		// A wait of a queued task starts again after the pause.
+		clear(e.slotWait)
+		return errors.Join(append(errs, e.showWait(nil))...)
+	}
 	claim, ok, err := e.claimMachine(len(waiters)+len(queued) > 0 && running < e.cfg.MaxWorkers)
 	if !ok {
 		if err == nil {
