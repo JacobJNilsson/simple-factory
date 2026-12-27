@@ -34,7 +34,7 @@ func TestReadReturnsThePauseThatApplies(t *testing.T) {
 				}
 			}
 
-			got, paused := pause.Read(home)
+			got, paused := pause.ReadOwn(home)
 
 			if paused != tc.paused || got.By != tc.by || paused && !got.Since.Equal(since) {
 				t.Errorf("Read = %+v, %t, want by %q since %s, %t", got, paused, tc.by, since, tc.paused)
@@ -52,7 +52,7 @@ func TestWriteKeepsTheStartAndNeverLowersTheOperator(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		read, _ := pause.Read(home)
+		read, _ := pause.ReadOwn(home)
 		if got.By != step.want || read.By != step.want || !read.Since.Equal(first) {
 			t.Fatalf("step %d: Write = %+v and Read = %+v, want by %s since %s", i, got, read, step.want, first)
 		}
@@ -63,8 +63,46 @@ func TestWriteKeepsTheStartAndNeverLowersTheOperator(t *testing.T) {
 	if err := pause.Remove(home); err != nil {
 		t.Fatalf("a second removal fails: %v", err)
 	}
-	if _, paused := pause.Read(home); paused {
+	if _, paused := pause.ReadOwn(home); paused {
 		t.Error("the factory is still paused")
+	}
+}
+
+func TestReadCombinesTheFileOfOneFactoryAndOfAll(t *testing.T) {
+	const own = `{"since":"2026-11-15T12:00:00Z","by":"operator"}`
+	const lead = `{"since":"2026-11-15T12:00:00Z","by":"lead"}`
+	const all = `{"since":"2026-11-15T12:00:00Z","by":"operator","except":["api"]}`
+	tests := []struct {
+		name, own, all, factory, by string
+	}{
+		{name: "all", all: all, factory: "web", by: pause.Operator},
+		{name: "excepted", all: all, factory: "api"},
+		{name: "excepted with its own file", own: lead, all: all, factory: "api", by: pause.Lead},
+		{name: "the operator of all wins over a lead", own: lead, all: all, factory: "web", by: pause.Operator},
+		{name: "own file", own: own, factory: "web", by: pause.Operator},
+		{name: "broken file of all", all: "{", factory: "api", by: pause.Operator},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			user, home := t.TempDir(), t.TempDir()
+			if err := os.Mkdir(filepath.Join(user, ".sfy"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for path, text := range map[string]string{filepath.Join(home, pause.File): tc.own, filepath.Join(user, ".sfy", pause.AllFile): tc.all} {
+				if text == "" {
+					continue
+				}
+				if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got, paused := pause.Read(home, user, tc.factory)
+
+			if paused != (tc.by != "") || got.By != tc.by {
+				t.Errorf("Read = %+v, %t, want by %q", got, paused, tc.by)
+			}
+		})
 	}
 }
 

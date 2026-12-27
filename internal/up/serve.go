@@ -339,7 +339,8 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 	eng.SetFactories(machine{home: p.home, env: env})
 	eng.SetMachineSlots(machine{home: p.home, env: env})
 	eng.SetStartHook(startHook(p, env))
-	eng.SetPause(func() (pause.Pause, bool) { return pause.Read(p.home) })
+	name, _ := config.Describe(p.home, env)
+	eng.SetPause(func() (pause.Pause, bool) { return pause.Read(p.home, env("HOME"), name) })
 	if err := startDrops(eng, drop.Folder{Home: p.home}, log); err != nil {
 		return err
 	}

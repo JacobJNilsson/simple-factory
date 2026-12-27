@@ -14,7 +14,7 @@ const goOn = "Go on, and report as usual."
 
 // pausable makes the engine read the pause from the factory folder.
 func (v env) pausable() {
-	v.e.SetPause(func() (pause.Pause, bool) { return pause.Read(v.home) })
+	v.e.SetPause(func() (pause.Pause, bool) { return pause.ReadOwn(v.home) })
 }
 
 // setPause pauses or resumes the factory, as sfy pause and sfy resume do.
