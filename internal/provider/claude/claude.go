@@ -113,9 +113,19 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 	if spec.Resume && !a.Resumes(spec) {
 		return provider.Command{}, &NoConversationError{Name: spec.Name}
 	}
-	path, err := a.writeSettings(spec, s.Folder)
+	prompt := spec.Prompt
+	if spec.ResumePrompt != "" && a.Resumes(spec) {
+		prompt = spec.ResumePrompt
+	}
+	message, role := textIn(s.Folder, "first-message.md", prompt), textIn(s.Folder, "role.md", s.Role)
+	path, err := a.writeSettings(spec, s.Folder, message, role)
 	if err != nil {
 		return provider.Command{}, err
+	}
+	for _, t := range []sessionText{message, role} {
+		if err := t.save(); err != nil {
+			return provider.Command{}, err
+		}
 	}
 	if err := removeStaleNote(a.home, spec.Name); err != nil {
 		return provider.Command{}, err
@@ -125,24 +135,21 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 	if spec.Kind != "lead" {
 		argv = append(argv, "--permission-mode", "acceptEdits")
 	}
-	prompt := spec.Prompt
-	argv = append(argv, "--settings", path, "--append-system-prompt", s.Role)
+	argv = append(argv, "--settings", path)
+	argv = append(argv, role.role()...)
 	// The lead gets the skills too, because it runs in the working folder and sees no skill in the factory folder.
 	plugin, err := a.pluginArgs(filepath.Dir(path))
 	if err != nil {
 		return provider.Command{}, err
 	}
 	argv = append(argv, plugin...)
-	conversation, resumed, err := a.conversation(spec)
+	conversation, err := a.conversation(spec)
 	if err != nil {
 		return provider.Command{}, err
 	}
 	argv = append(argv, conversation...)
-	if resumed && spec.ResumePrompt != "" {
-		prompt = spec.ResumePrompt
-	}
 	// CLAUDE_CONFIG_DIR is the only variable that a subscription login needs, and only when it is set.
-	return provider.Command{Argv: append(argv, prompt), Keep: []string{"CLAUDE_CONFIG_DIR"}}, nil
+	return provider.Command{Argv: append(argv, message.message()), Keep: []string{"CLAUDE_CONFIG_DIR"}}, nil
 }
 
 // rulesKey returns the name that the session's session_rules and session_settings tables have: its agent, or its kind.
@@ -162,7 +169,8 @@ func own(list *[]string, factory []string) []string {
 }
 
 // writeSettings creates the session folder dir and writes the session's settings file there. It returns the file's path.
-func (a adapter) writeSettings(spec session.Spec, dir string) (string, error) {
+// The session may read the file of each long text of texts without a prompt, and may not edit it.
+func (a adapter) writeSettings(spec session.Spec, dir string, texts ...sessionText) (string, error) {
 	s := settings{
 		Permissions: permissions{Allow: a.allow(spec), Deny: deny(spec)},
 		Hooks: map[string][]hookGroup{
@@ -176,6 +184,12 @@ func (a adapter) writeSettings(spec session.Spec, dir string) (string, error) {
 			"CwdChanged":  {{Hooks: []hook{a.hook("note-watch")}}},
 			"FileChanged": {{Hooks: []hook{a.rewakeHook("note")}}},
 		},
+	}
+	for _, t := range texts {
+		if t.long {
+			s.Permissions.Allow = append(s.Permissions.Allow, "Read("+rulePath(t.path)+")")
+			s.Permissions.Deny = append(s.Permissions.Deny, "Edit("+rulePath(t.path)+")")
+		}
 	}
 	s.Permissions.DenyInsteadOfPrompting = spec.Kind != "lead"
 	// The working hook runs before every tool call. It makes sfy see a running turn again.

@@ -41,9 +41,11 @@ type fakeLauncher struct {
 	onStop func(name string)
 	// stopCalls counts the calls to Stop.
 	stopCalls int
-	started   []session.Spec
-	stopped   []string
-	notified  []string
+	// sessionDir is the session folder that StartError reads.
+	sessionDir string
+	started    []session.Spec
+	stopped    []string
+	notified   []string
 	// notifyErr makes Notify fail.
 	notifyErr error
 	// escaped lists the sessions where Escape pressed the key, and escapeErr makes Escape fail.

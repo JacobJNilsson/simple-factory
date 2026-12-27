@@ -29,6 +29,10 @@ func Wrap(dir string, env []string, clean, record bool, bin string, cmd []string
 	if err := Clean(dir); err != nil {
 		return nil, err
 	}
+	// The error of an earlier start must not count for this one.
+	if err := os.Remove(filepath.Join(dir, startErrorFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("envrun: %w", err)
+	}
 	f, err := os.CreateTemp(dir, "env-*")
 	if err != nil {
 		return nil, fmt.Errorf("envrun: %w", err)
@@ -100,17 +104,41 @@ func Run(args []string) error {
 	if !clean {
 		env = overlay(withoutToken(os.Environ()), listed)
 	}
+	err = start(filepath.Dir(file), cmd, env, record)
+	// The terminal closes with this process, so only the file keeps the error for the lead.
+	if record {
+		if werr := os.WriteFile(filepath.Join(filepath.Dir(file), startErrorFile), []byte(err.Error()), 0o600); werr != nil {
+			return errors.Join(err, fmt.Errorf("run: %w", werr))
+		}
+	}
+	return err
+}
+
+// startErrorFile holds why sfy run could not run the command of a session.
+const startErrorFile = "start-error"
+
+// StartError returns why the last command of the session folder dir did not run, or "" when sfy run recorded no failure.
+func StartError(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, startErrorFile))
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// start replaces this process with cmd, so it returns only an error.
+func start(dir string, cmd, env []string, record bool) error {
 	path, err := lookPath(cmd[0], env)
 	if err != nil {
 		return fmt.Errorf("run: %w", err)
 	}
 	// A failed record fails the run, because a session without a record cannot authenticate.
 	if record {
-		if err := writeRecord(filepath.Join(filepath.Dir(file), agentproc.ProcessFile)); err != nil {
+		if err := writeRecord(filepath.Join(dir, agentproc.ProcessFile)); err != nil {
 			return fmt.Errorf("run: %w", err)
 		}
 	}
-	return fmt.Errorf("run: %w", syscall.Exec(path, cmd, env))
+	return fmt.Errorf("run: %s: %w", path, syscall.Exec(path, cmd, env))
 }
 
 // writeRecord saves the record of this process at path. The exec that follows keeps the pid and the start time.

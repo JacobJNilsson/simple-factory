@@ -205,6 +205,22 @@ func (s *sessions) watch(name string) (l liveness, ev sessionEvent, err error) {
 	return l, nothingNew, nil
 }
 
+// startErrors is a Launcher that can tell why the program of a session did not run.
+type startErrors interface{ StartError(name string) string }
+
+// startError returns why the program of the session did not run, as a sentence that follows a note, or "".
+func (s *sessions) startError(name string) string {
+	l, ok := s.l.(startErrors)
+	if !ok {
+		return ""
+	}
+	why := l.StartError(name)
+	if why == "" {
+		return ""
+	}
+	return " It could not start: " + why + "."
+}
+
 // startList returns the name of the list that a task starts in: its List section, or the start list of the process.
 func (s *sessions) startList(t task.Task) string { return cmp.Or(t.List, s.proc.Start) }
 
@@ -517,6 +533,7 @@ func (e *Engine) watchSession(t task.Task, name, role string) (liveness, error) 
 		return l, e.message("lead", "sfy", fmt.Sprintf("sfy cannot tell whether %s runs: %v", name, err))
 	case becameGone:
 		note := fmt.Sprintf("The %s of task %s is gone. Its session no longer runs.", role, t.ID)
+		note += e.sess.startError(name)
 		if e.wakes(name) {
 			note += " sfy wakes it when a message arrives for it."
 		}

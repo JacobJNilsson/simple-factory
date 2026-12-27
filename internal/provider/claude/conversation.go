@@ -65,23 +65,23 @@ func transcriptFiles(id string) []string {
 
 // conversation returns the flags that continue the recorded conversation, or start and record a new one.
 // A resumed conversation must run in the same folder as its first start.
-func (a adapter) conversation(spec session.Spec) (flags []string, resumed bool, err error) {
+func (a adapter) conversation(spec session.Spec) (flags []string, err error) {
 	if a.Resumes(spec) {
 		id, _ := a.recordedConversation(spec.Name)
-		return []string{"--resume", id}, true, nil
+		return []string{"--resume", id}, nil
 	}
 	id, err := newUUID()
 	if err != nil {
-		return nil, false, fmt.Errorf("claude: %w", err)
+		return nil, fmt.Errorf("claude: %w", err)
 	}
 	path := a.conversationIDPath(spec.Name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, false, fmt.Errorf("claude: %w", err)
+		return nil, fmt.Errorf("claude: %w", err)
 	}
 	if err := os.WriteFile(path, []byte(id+"\n"), 0o600); err != nil {
-		return nil, false, fmt.Errorf("claude: %w", err)
+		return nil, fmt.Errorf("claude: %w", err)
 	}
-	return []string{"--session-id", id}, false, nil
+	return []string{"--session-id", id}, nil
 }
 
 // newUUID returns a random version 4 UUID in lower case.

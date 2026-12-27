@@ -2,12 +2,14 @@ package engine_test
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/envrun"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -40,6 +42,30 @@ func TestTheLeadHearsOnceThatAWorkerIsGone(t *testing.T) {
 	v.tickThrice(t)
 
 	want := "The worker of task t1 is gone. Its session no longer runs."
+	if got := v.goneNotes(t); len(got) != 1 || got[0] != want {
+		t.Fatalf("the lead got %q", got)
+	}
+}
+
+func (f *fakeLauncher) StartError(string) string { return envrun.StartError(f.sessionDir) }
+
+func TestTheGoneNoteHoldsTheErrorOfAProgramThatCouldNotRun(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 1)
+	dir, program := t.TempDir(), filepath.Join(t.TempDir(), "no-agent")
+	argv, err := envrun.Wrap(dir, nil, true, true, "sfy", []string{program})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The exec fails, so Run returns and this process goes on.
+	if err := envrun.Run(argv[2:]); err == nil {
+		t.Fatal("run succeeded")
+	}
+	v.l.sessionDir, v.l.dead = dir, map[string]bool{"worker-t1": true}
+
+	v.tickThrice(t)
+
+	want := "The worker of task t1 is gone. Its session no longer runs. It could not start: run: " + program + ": no such file or directory."
 	if got := v.goneNotes(t); len(got) != 1 || got[0] != want {
 		t.Fatalf("the lead got %q", got)
 	}
