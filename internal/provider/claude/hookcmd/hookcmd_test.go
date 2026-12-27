@@ -597,6 +597,65 @@ func TestUserHookRequestCarriesTheTokenOfTheLead(t *testing.T) {
 	}
 }
 
+// No sfy process listens here, so only the hook command itself can write the dialog marker.
+func TestHooksSetAndRemoveTheDialogMarkerWithoutASfyProcess(t *testing.T) {
+	const session = `{"session_id":"s-main"}`
+	tests := []struct {
+		name, agent string
+		args        []string
+		before      bool
+		want        bool
+	}{
+		{name: "permission prompt", agent: "lead", args: []string{"permission"}, want: true},
+		{name: "permission prompt of a registered lead", args: []string{"--user", "permission"}, want: true},
+		{name: "denied call of a worker", agent: "worker-t1", args: []string{"permission"}},
+		{name: "submitted prompt", agent: "lead", args: []string{"busy"}, before: true},
+		{name: "finished tool call", agent: "lead", args: []string{"tool-done"}, before: true},
+		{name: "turn end", agent: "lead", args: []string{"turn-ended"}, before: true},
+		{name: "idle report of a registered lead", args: []string{"--user", "idle"}, before: true},
+		{name: "starting tool call", agent: "lead", args: []string{"working"}, before: true, want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			st := store.Files(home)
+			if err := registration.Write(home, registration.Record{ID: "s-main"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.SetDialog(protocol.Lead, tc.before); err != nil {
+				t.Fatal(err)
+			}
+
+			runWith(envOf(map[string]string{"SFY_HOME": home, "SFY_AGENT": tc.agent}), tc.args, session)
+
+			open, err := st.DialogOpen(protocol.Lead)
+			if err != nil || open != tc.want {
+				t.Fatalf("dialog open %v, error %v, want %v", open, err, tc.want)
+			}
+		})
+	}
+}
+
+// The sfy process must hear that the marker is missing, because it would read the dialog as closed.
+func TestPermissionHookReportsAMarkerThatItCannotWrite(t *testing.T) {
+	home := t.TempDir()
+	// A file in place of the folder of the session folders makes the write fail.
+	if err := os.WriteFile(filepath.Join(home, "sessions"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var sent protocol.Request
+	send := func(_ string, req protocol.Request, _ func(string) string) int { sent = req; return exitOK }
+	var errb bytes.Buffer
+	env := envOf(map[string]string{"SFY_HOME": home, "SFY_AGENT": "lead"})
+	caller := func() protocol.Caller { return protocol.Caller{Agent: "lead"} }
+
+	_, err := Run([]string{"permission"}, env, strings.NewReader("{}"), &bytes.Buffer{}, &errb, caller, send)
+
+	if err != nil || !slices.Equal(sent.Args, []string{protocol.Unmarked}) || !strings.Contains(errb.String(), "dialog marker") {
+		t.Fatalf("args %q, stderr %q, error %v", sent.Args, errb.String(), err)
+	}
+}
+
 func TestUserHookActsForTheFactoryThatRegisteredTheSessionAmongTwoOfOneFolder(t *testing.T) {
 	user, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

@@ -58,7 +58,7 @@ func Own(args []string) bool {
 func Run(args []string, env func(string) string, stdin io.Reader, stdout, stderr io.Writer, caller func() protocol.Caller, send Sender) (int, error) {
 	switch {
 	case len(args) == 2 && args[0] == "--user":
-		return userHook(args[1], env, stdin, send)
+		return userHook(args[1], env, stdin, stderr, send)
 	case len(args) != 1:
 		return exitFailed, &UsageError{`wrong arguments for "hook"`}
 	case args[0] == "note" || args[0] == "note-watch":
@@ -77,7 +77,25 @@ func Run(args []string, env func(string) string, stdin io.Reader, stdout, stderr
 		_, _ = fmt.Fprintf(stderr, "sfy: %v\n", err)
 		return exitFailed, nil
 	}
+	markDialog(config.Home(env), agentName(env), &req, stderr)
 	return send(config.Home(env), req, replyFor(args[0])), nil
+}
+
+// markDialog sets or removes the dialog marker of the lead for the report req, before the sfy process hears of it.
+// So the marker is also right after a kill of that process. A worker or a reviewer waits at no dialog, because sfy denies its prompts.
+func markDialog(home, agent string, req *protocol.Request, stderr io.Writer) {
+	open := req.Command == "hook permission"
+	closes := []string{"hook busy", "hook tool-done", "hook turn-ended", "hook idle"}
+	if agent != protocol.Lead || (!open && !slices.Contains(closes, req.Command)) {
+		return
+	}
+	if err := store.Files(home).SetDialog(agent, open); err != nil {
+		_, _ = fmt.Fprintf(stderr, "sfy: cannot write the dialog marker: %v\n", err)
+		// A marker that stays after a close already counts as open.
+		if open {
+			req.Args = []string{protocol.Unmarked}
+		}
+	}
 }
 
 // request builds the request that reports a hook event to the sfy process. It reads all of stdin.
@@ -97,7 +115,7 @@ func replyFor(event string) func(string) string {
 // userHook reports an event that comes from the user settings.
 // The user settings reach every session of the user, so the hook acts only for the registered lead.
 // It acts for no other session and for no agent that sfy started. It makes no socket call then, and it prints nothing.
-func userHook(event string, env func(string) string, stdin io.Reader, send Sender) (int, error) {
+func userHook(event string, env func(string) string, stdin io.Reader, stderr io.Writer, send Sender) (int, error) {
 	if !slices.Contains(userEvents, event) {
 		return exitFailed, &UsageError{fmt.Sprintf("unknown hook event %q", event)}
 	}
@@ -115,6 +133,7 @@ func userHook(event string, env func(string) string, stdin io.Reader, send Sende
 			continue
 		}
 		req := protocol.Request{Caller: c, Command: "hook " + event, Body: claude.HookBody(event, body)}
+		markDialog(home, c.Agent, &req, stderr)
 		return send(home, req, replyFor(event)), nil
 	}
 	return exitOK, nil
@@ -229,6 +248,7 @@ func reportMainConversation(command string, env func(string) string, stdin io.Re
 	raw, _ := io.ReadAll(stdin)
 	if in, err := claude.ParseHookInput(raw); err == nil && in.AgentID == "" {
 		req := protocol.Request{Caller: caller(), Command: command}
+		markDialog(config.Home(env), agentName(env), &req, stderr)
 		if _, err := server.CallWithin(socketPath(env), req, toolCallReportTimeout); err != nil {
 			_, _ = fmt.Fprintf(stderr, "sfy: dropped the report %q: %v\n", command, err)
 		}
@@ -290,6 +310,7 @@ func turnEndedHook(env func(string) string, stdin io.Reader, stderr io.Writer, c
 			return exitWake, nil
 		}
 	}
+	markDialog(config.Home(env), agentName(env), &req, stderr)
 	return send(config.Home(env), req, replyFor("turn-ended")), nil
 }
 

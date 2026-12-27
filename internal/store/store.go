@@ -93,6 +93,10 @@ type Store interface {
 	// QueueNote returns the stored queue note, or the zero QueueNote when none is stored.
 	QueueNote() (QueueNote, error)
 	SaveQueueNote(QueueNote) error
+	// DialogOpen reports whether a permission prompt or a question menu is open in the session of agent.
+	DialogOpen(agent string) (bool, error)
+	// SetDialog records whether such a dialog is open. Hook commands call it while no sfy process may run.
+	SetDialog(agent string, open bool) error
 	// Texts returns the stored texts of the agent's session ordered by id.
 	Texts(agent string) ([]Text, error)
 	// SaveText adds the text, or replaces the text of the same To and ID.
