@@ -343,12 +343,21 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 	if err := startDrops(eng, drop.Folder{Home: p.home}, log); err != nil {
 		return err
 	}
-	if err := eng.RenewPushNotes(); err != nil {
-		_, _ = fmt.Fprintf(log, "%s push notes: %v\n", time.Now().Format(time.RFC3339), err)
-	}
+	takeOver(eng, log)
 	serveErr := server.Serve(ctx, lock, socket(p.home), eng, tickEvery, log, release)
 	// No request or tick runs now, so the held texts of the lead are final.
 	return errors.Join(serveErr, eng.HandOverTexts())
+}
+
+// takeOver does what an earlier sfy process left to do. A failure goes to the log and does not stop sfy.
+// It runs before the socket listens, so no hook report makes sfy type a text that a killed process held.
+func takeOver(eng *engine.Engine, log io.Writer) {
+	if err := eng.RenewPushNotes(); err != nil {
+		_, _ = fmt.Fprintf(log, "%s push notes: %v\n", time.Now().Format(time.RFC3339), err)
+	}
+	if err := eng.HandOverTexts(); err != nil {
+		_, _ = fmt.Fprintf(log, "%s held texts: %v\n", time.Now().Format(time.RFC3339), err)
+	}
 }
 
 // startHook returns the hook of start_hook, or nil without the setting.

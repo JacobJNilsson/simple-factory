@@ -17,6 +17,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
+	"github.com/JacobJNilsson/simple-factory/internal/store"
 )
 
 // longHome returns a home whose socket path is over every platform limit.
@@ -256,7 +257,8 @@ func TestServeSharesNoFileThatAWorkerMayNotRead(t *testing.T) {
 	}
 }
 
-func TestServeHandsAHeldTextToTheLeadWhenItStops(t *testing.T) {
+// The next sfy process hands over the texts that a killed one held. A stop hands over the texts that are still held.
+func TestServeHandsAHeldTextToTheLeadWhenItStartsAndStops(t *testing.T) {
 	// A short folder keeps the socket path within the system limit.
 	home, err := os.MkdirTemp("", "fh")
 	if err != nil {
@@ -265,11 +267,17 @@ func TestServeHandsAHeldTextToTheLeadWhenItStops(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	writeTestFile(t, filepath.Join(home, "config.toml"), multiplexerConfig(home, "stopped"))
 	writeTestFile(t, filepath.Join(home, "sessions", "lead", "hooks-ready"), "")
+	killed := store.Text{ID: "0000000000000000001-000001", To: "lead", Kind: "typed", Body: "Web: earlier", State: "held", Private: true}
+	err = store.Files(home).SaveText(killed)
+	if err != nil {
+		t.Fatalf("SaveText: %s", err)
+	}
 	env := func(k string) string { return map[string]string{"HOME": t.TempDir(), "SFY_HOME": home}[k] }
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- Serve(ctx, env, io.Discard, "") }()
 	waitAnswering(t, socket(home))
+	atStart := leadNote(t, home)
 	// A starting lead has sent no hook, so sfy holds the text.
 	ans, err := server.Call(socket(home), protocol.Request{Command: "starting"})
 	if err != nil || !ans.OK {
@@ -283,11 +291,21 @@ func TestServeHandsAHeldTextToTheLeadWhenItStops(t *testing.T) {
 	cancel()
 
 	waitExited(t, done)
+	if want := "From operator:\nWeb: earlier\nEnd of the message from operator."; !strings.Contains(atStart, want) {
+		t.Errorf("note file %q at the start, want it to hold %q", atStart, want)
+	}
+	note := leadNote(t, home)
+	if want := "From operator:\nWeb: later\nEnd of the message from operator."; !strings.Contains(note, want) {
+		t.Errorf("note file %q at the stop, want it to hold %q", note, want)
+	}
+}
+
+// leadNote returns the note file of the lead in the factory folder home.
+func leadNote(t *testing.T, home string) string {
+	t.Helper()
 	note, err := os.ReadFile(filepath.Join(home, "sessions", "lead", "note.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "From operator:\nWeb: later\nEnd of the message from operator."; !strings.Contains(string(note), want) {
-		t.Errorf("note file %q, want it to hold %q", note, want)
-	}
+	return string(note)
 }

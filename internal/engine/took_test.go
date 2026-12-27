@@ -17,6 +17,8 @@ func TestTheTextThatAHookTookIsTypedWhenNoTurnStarts(t *testing.T) {
 		t.Run(c.agent, func(t *testing.T) {
 			v := newEnv(t)
 			v.seed(t, task.Working, 0)
+			// The take of the lead is typed only once a report showed that no dialog is open.
+			mustOK(t, v.run(c.agent, c.taskID, "hook idle", ""))
 			mustOK(t, v.run(c.agent, c.taskID, "hook took", "From operator:\nPlease rebase."))
 
 			v.clock.now = v.clock.now.Add(time.Minute)
