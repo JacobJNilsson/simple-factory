@@ -63,15 +63,23 @@ type fakeChannel struct {
 	stuck    bool
 	drained  string
 	drainErr error
+	// canTell makes the channel tell that no text arrived yet. Otherwise it cannot tell.
+	canTell bool
 }
 
 func (f *fakeChannel) Stuck(string) bool   { return f.stuck }
 func (f *fakeChannel) Pending(string) bool { return false }
 
-func (f *fakeChannel) CanTell(string) (bool, string) { return false, "" }
+func (f *fakeChannel) CanTell(string) (bool, string) { return f.canTell, "" }
 
 func (f *fakeChannel) Signs(_ string, ids []string) []arrival.Sign {
-	return make([]arrival.Sign, len(ids))
+	signs := make([]arrival.Sign, len(ids))
+	for i := range signs {
+		if f.canTell {
+			signs[i] = arrival.Sign{State: arrival.NotYet}
+		}
+	}
+	return signs
 }
 
 func (f *fakeChannel) Drain(string) (string, error) {

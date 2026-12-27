@@ -345,6 +345,7 @@ func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg conf
 		Logf:       e.logf,
 		Registered: e.registeredLead, Runs: e.runs, Gone: e.sess.isGone, Probe: e.sess.probeGone, Holds: e.holdsNotes,
 		Resend: time.Duration(cfg.ResendMinutes) * time.Minute, Grace: grace,
+		GaveUp: e.gaveUp,
 	})
 	return e
 }

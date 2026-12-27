@@ -121,7 +121,7 @@ func (e *Engine) label(t task.Task, all []task.Task) string {
 
 // renderStatus returns the text of status.md, with the label of each running shell agent.
 func (e *Engine) renderStatus(tasks []task.Task) string {
-	return store.RenderStatusLabeled(tasks, func(t task.Task) string { return e.label(t, tasks) })
+	return store.RenderStatusLabeled(tasks, func(t task.Task) string { return e.label(t, tasks) }) + e.renderLost()
 }
 
 // shellRun returns the commands of a shell agent for a task and the drop folder of the run.

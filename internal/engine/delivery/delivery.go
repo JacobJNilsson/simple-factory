@@ -147,6 +147,10 @@ type session struct {
 	waitedAt time.Time
 	// cannotTellLogged is true after the log said that sfy cannot tell whether texts reach the session.
 	cannotTellLogged bool
+	// lostInRow counts the texts that became lost since a text of the session last arrived.
+	lostInRow int
+	// guarded is true while sfy counts each text that leaves the note file as delivered, after lostLimit lost texts in a row.
+	guarded bool
 }
 
 // typed is one line of input that sfy types into a pane. A private line never reaches the log.
@@ -248,6 +252,10 @@ func (d *Delivery) session(name string) *session {
 // Each stored message gets a new count of sends.
 func (d *Delivery) Forget(name string) {
 	s := d.session(name)
+	// A new start may run another version of the agent CLI, whose transcript sfy can read.
+	if s.guarded {
+		d.logf("%s starts anew, so sfy waits for signs again", name)
+	}
 	*s = session{heard: true, queued: slices.DeleteFunc(s.queued, isCommand)}
 	d.restartSends(name)
 }
