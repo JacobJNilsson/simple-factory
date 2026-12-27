@@ -31,6 +31,10 @@ type Build struct {
 // The server answers it before the engine, so the engine has no handler for it.
 const FeaturesCommand = "features"
 
+// PauseProbeCommand is the request that sfy pause sends to learn whether a process reads every pause file.
+// The server answers it before the engine, and an older process refuses it.
+const PauseProbeCommand = "pause probe"
+
 // RelayCommand is the request that one factory's sfy process sends to another, to pass on a message of its lead.
 const RelayCommand = "relay"
 

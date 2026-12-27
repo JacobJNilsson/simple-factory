@@ -48,7 +48,7 @@ func TestWriteKeepsTheStartAndNeverLowersTheOperator(t *testing.T) {
 	first := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
 	steps := []struct{ by, want string }{{pause.Lead, pause.Lead}, {pause.Operator, pause.Operator}, {pause.Lead, pause.Operator}}
 	for i, step := range steps {
-		got, err := pause.Write(home, step.by, first.Add(time.Duration(i)*time.Hour))
+		got, err := pause.Write(home, pause.Pause{Since: first.Add(time.Duration(i) * time.Hour), By: step.by})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,17 +70,17 @@ func TestWriteKeepsTheStartAndNeverLowersTheOperator(t *testing.T) {
 
 func TestReadCombinesTheFileOfOneFactoryAndOfAll(t *testing.T) {
 	const own = `{"since":"2026-11-15T12:00:00Z","by":"operator"}`
-	const lead = `{"since":"2026-11-15T12:00:00Z","by":"lead"}`
+	const lead = `{"since":"2026-11-15T12:00:00Z","by":"lead","factory":"web"}`
 	const all = `{"since":"2026-11-15T12:00:00Z","by":"operator","except":["api"]}`
 	tests := []struct {
-		name, own, all, factory, by string
+		name, own, all, factory, who string
 	}{
-		{name: "all", all: all, factory: "web", by: pause.Operator},
+		{name: "all", all: all, factory: "web", who: "operator"},
 		{name: "excepted", all: all, factory: "api"},
-		{name: "excepted with its own file", own: lead, all: all, factory: "api", by: pause.Lead},
-		{name: "the operator of all wins over a lead", own: lead, all: all, factory: "web", by: pause.Operator},
-		{name: "own file", own: own, factory: "web", by: pause.Operator},
-		{name: "broken file of all", all: "{", factory: "api", by: pause.Operator},
+		{name: "excepted with its own file", own: lead, all: all, factory: "api", who: "the lead of factory web"},
+		{name: "the operator of all wins over a lead", own: lead, all: all, factory: "web", who: "operator"},
+		{name: "own file", own: own, factory: "web", who: "operator"},
+		{name: "broken file of all", all: "{", factory: "api", who: "operator"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -99,8 +99,8 @@ func TestReadCombinesTheFileOfOneFactoryAndOfAll(t *testing.T) {
 
 			got, paused := pause.Read(home, user, tc.factory)
 
-			if paused != (tc.by != "") || got.By != tc.by {
-				t.Errorf("Read = %+v, %t, want by %q", got, paused, tc.by)
+			if paused != (tc.who != "") || got.Who() != tc.who {
+				t.Errorf("Read = %+v, %t, want %q", got, paused, tc.who)
 			}
 		})
 	}
@@ -109,7 +109,7 @@ func TestReadCombinesTheFileOfOneFactoryAndOfAll(t *testing.T) {
 func TestWriteCreatesNoFactoryFolder(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "none")
 
-	_, err := pause.Write(home, pause.Operator, time.Now())
+	_, err := pause.Write(home, pause.Pause{Since: time.Now(), By: pause.Operator})
 
 	if _, statErr := os.Stat(home); err == nil || statErr == nil {
 		t.Errorf("Write = %v and the folder exists: %t", err, statErr == nil)

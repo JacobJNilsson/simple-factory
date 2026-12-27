@@ -20,7 +20,7 @@ func TestAPausedFactoryCountsNoSlot(t *testing.T) {
 	e := engine.New(store.Files(folder), heldLauncher{}, nil, workspace.New(folder), cfg, fixedClock{})
 	e.SetMachineSlots(machine{home: folder, env: factoryTestEnv(home, "")})
 	e.SetPause(func() (pause.Pause, bool) { return pause.ReadOwn(folder) })
-	if _, err := pause.Write(folder, pause.Operator, fixedClock{}.Now()); err != nil {
+	if _, err := pause.Write(folder, pause.Pause{Since: fixedClock{}.Now(), By: pause.Operator}); err != nil {
 		t.Fatal(err)
 	}
 

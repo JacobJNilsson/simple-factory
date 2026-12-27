@@ -341,6 +341,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 	eng.SetStartHook(startHook(p, env))
 	name, _ := config.Describe(p.home, env)
 	eng.SetPause(func() (pause.Pause, bool) { return pause.Read(p.home, env("HOME"), name) })
+	eng.SetMayPauseOthers(func() bool { return pause.MayPauseOthers(p.home) })
 	if err := startDrops(eng, drop.Folder{Home: p.home}, log); err != nil {
 		return err
 	}
