@@ -333,7 +333,7 @@ func (d *Delivery) unreadMessage(name, id string) ([]store.Message, error) {
 // typeRepeatNote types the new-message note for the repeat of t, and counts it as a give when the send succeeds.
 // It types nothing into the pane of a session that cannot take the note now.
 func (d *Delivery) typeRepeatNote(s *session, down bool, t *store.Text) error {
-	if down || s.holdReason() != "" || !s.takesTypedNote() {
+	if down || d.HoldReason(t.To) != "" || !s.takesTypedNote() {
 		return nil
 	}
 	s.waiting, s.hookSince = false, false

@@ -59,7 +59,6 @@ func (e *Engine) leadType(req protocol.Request) (string, error) {
 
 // HandOverTexts sends the texts that sfy holds for the lead as messages from the operator, after one message from sfy that says why.
 // The sfy process runs it when it stops, so the held texts reach a lead that runs on while sfy is down. Held slash commands are dropped.
-// It also runs it before it takes requests, because sfy types no text that a killed process held.
 // It tries every text. The log and the errors never hold a text.
 func (e *Engine) HandOverTexts() error {
 	e.lock()

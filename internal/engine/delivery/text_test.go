@@ -77,32 +77,6 @@ func TestATypedTextEndsWithItsMark(t *testing.T) {
 	}
 }
 
-// The take can hold a text of the operator that sfy handed over as a message, so it waits as that text does.
-func TestATakeOfTheLeadIsTypedOnlyOnceTheDialogStateIsKnown(t *testing.T) {
-	cases := []struct {
-		name   string
-		report func(r *rig)
-	}{
-		{"the turn ended", func(r *rig) { r.turnEnded("lead") }},
-		{"the session is idle", func(r *rig) { r.idle("lead") }},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			r := newRig(t)
-			r.ch.canDeliver = true
-			r.d.Took("lead", "From operator:\nWeb: held")
-			r.advance(time.Minute)
-			r.tick("lead")
-			r.wantNothingTyped()
-
-			c.report(r)
-			r.tick("lead")
-
-			r.wantTyped("lead: From operator:\nWeb: held")
-		})
-	}
-}
-
 func TestAStartKeepsTheOpenTexts(t *testing.T) {
 	cases := []struct {
 		name  string

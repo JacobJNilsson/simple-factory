@@ -1379,6 +1379,9 @@ func (e *Engine) hookPermission(req protocol.Request) (string, error) {
 			return "", nil
 		}
 		e.notes.Prompted(name)
+		if slices.Contains(req.Args, protocol.Unmarked) {
+			e.notes.Unmarked(name)
+		}
 		return "", e.l.Notify("lead", "The lead waits at a permission prompt. "+req.Body)
 	}
 	if runs {

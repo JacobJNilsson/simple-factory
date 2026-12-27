@@ -8,8 +8,8 @@
 // sfy does not type the take of such a text.
 // Without a sign, sfy sends it again, arrival.MaxSends times in all.
 // The operator's text is stored until its sign, and sfy types it again in the same way.
-// sfy types no stored text of the operator while it does not know whether a dialog is open. The caller then sends it as a message.
-// The take of a note hook for the lead can hold such a message, so it waits until sfy knows.
+// It types nothing while the dialog marker of a session is set, because the Enter after a text could pick an answer in the dialog.
+// The hook command writes the marker, so a new sfy process knows the state at once.
 package delivery
 
 import (
@@ -59,6 +59,22 @@ type Panes interface {
 	Alive(name string) (bool, error)
 }
 
+// ErrDialogOpen means that sfy typed nothing, because a dialog is open in the session.
+var ErrDialogOpen = errors.New("sfy types nothing while a dialog is open")
+
+// gate is the Panes of a Delivery. Every send passes it, so no path can type into an open dialog.
+type gate struct {
+	Panes
+	dialogOpen func(name string) bool
+}
+
+func (g gate) Send(name, text string) error {
+	if g.dialogOpen(name) {
+		return ErrDialogOpen
+	}
+	return g.Panes.Send(name, text)
+}
+
 // Channel gives text to a session without typing into its pane. The provider satisfies it.
 type Channel interface {
 	// Deliver returns false, with nothing delivered, when the provider cannot. A non-empty messageID names the stored message that the text carries.
@@ -85,6 +101,8 @@ type Mailbox interface {
 	Texts(agent string) ([]store.Text, error)
 	SaveText(store.Text) error
 	DropTexts(agent string, ids []string) error
+	DialogOpen(agent string) (bool, error)
+	SetDialog(agent string, open bool) error
 }
 
 // Deps holds what a Delivery needs. The callbacks run while the caller holds its lock, so they must take no lock.
@@ -126,13 +144,11 @@ type session struct {
 	hookSince bool
 	// busy is true after a hook reported that a turn started, until a hook says that the session waits.
 	busy bool
-	// dialog is true after a permission prompt or a question menu opened, until a hook reports that it closed.
-	dialog bool
-	// dialogKnown is true when dialog tells what the session shows. It is false until a start of the session,
-	// or a report of a prompt, a finished tool call, a turn end, an idle state or a dialog. Until then sfy types no stored text,
-	// because the Enter after it could approve a tool call that the operator never saw.
-	dialogKnown bool
-	// starting is true after sfy started the session, until a hook reports from it. Typed input could land in a startup screen.
+	// unmarked is true after a dialog opened and its hook could not set the marker, until the next report that closes a dialog.
+	unmarked bool
+	// markerFailed is true after the log said that the marker cannot be read, until a read works.
+	markerFailed bool
+	// startingis true after sfy started the session, until a hook reports from it. Typed input could land in a startup screen.
 	starting bool
 	lastNote time.Time
 	// hookedAt is when sfy queued unread messages in the note file for the session's hook. It is zero when no hook is due.
@@ -162,17 +178,6 @@ type session struct {
 	lostInRow int
 	// guarded is true while sfy counts each text that leaves the note file as delivered, after lostLimit lost texts in a row.
 	guarded bool
-}
-
-// holdReason says why sfy holds the operator's text for the session. It is empty when sfy types the text at once.
-func (s *session) holdReason() string {
-	switch {
-	case s.dialog:
-		return dialogReason
-	case s.starting:
-		return startingReason
-	}
-	return ""
 }
 
 // takesTypedNote reports whether the session waits, or no hook reported anything of it since the last note or a turn.
@@ -235,7 +240,28 @@ func New(deps Deps) *Delivery {
 	if deps.Holds == nil {
 		deps.Holds = func(string) bool { return false }
 	}
-	return &Delivery{d: deps, sessions: map[string]*session{}}
+	d := &Delivery{d: deps, sessions: map[string]*session{}}
+	d.d.Panes = gate{deps.Panes, d.dialogOpen}
+	return d
+}
+
+// dialogOpen reports whether a dialog is open in the session. A marker that cannot be read counts as set.
+func (d *Delivery) dialogOpen(name string) bool {
+	s := d.session(name)
+	open, err := d.d.Mailbox.DialogOpen(name)
+	if err != nil && !s.markerFailed {
+		d.logf("reading the dialog marker of %s failed, so sfy types nothing: %v", name, err)
+	}
+	s.markerFailed = err != nil
+	return open || err != nil || s.unmarked
+}
+
+// closeDialog removes the marker where no hook does: at a start, an end and an interrupt of the session.
+func (d *Delivery) closeDialog(name string) {
+	d.session(name).unmarked = false
+	if err := d.d.Mailbox.SetDialog(name, false); err != nil {
+		d.logf("removing the dialog marker of %s failed: %v", name, err)
+	}
 }
 
 // logf writes one line through Logf, when one is set.
@@ -266,6 +292,7 @@ func (d *Delivery) Forget(name string) {
 
 // Ended drops the stored texts of a session that ended for good. Its messages stay in its inbox.
 func (d *Delivery) Ended(name string) {
+	d.closeDialog(name)
 	texts, err := d.d.Mailbox.Texts(name)
 	ids := make([]string, len(texts))
 	for i, t := range texts {
@@ -278,8 +305,8 @@ func (d *Delivery) Ended(name string) {
 
 // Starting records that sfy starts the session anew, so no dialog is open and the operator's text waits for the first hook.
 func (d *Delivery) Starting(name string) {
-	s := d.session(name)
-	s.starting, s.dialog, s.dialogKnown = true, false, true
+	d.closeDialog(name)
+	d.session(name).starting = true
 }
 
 // Restarted types text into a session that may still wait since before sfy started, because no hook reported from it.
@@ -288,13 +315,16 @@ func (d *Delivery) Restarted(name, text string) error {
 	if d.session(name).heard || d.d.Holds(name) || !d.reachable(name) {
 		return nil
 	}
-	d.logf("restart line typed to %s: no hook reported since sfy started", name)
 	text = strings.Map(typable, text)
 	if len(text) > maxSend {
 		// ToValidUTF8 drops the part of a character that the cut leaves.
 		text = strings.ToValidUTF8(text[:maxSend-len(cutNote)], "") + cutNote
 	}
-	return d.ignoreGone(name, d.d.Panes.Send(name, text))
+	err := d.d.Panes.Send(name, text)
+	if !errors.Is(err, ErrDialogOpen) {
+		d.logf("restart line typed to %s: no hook reported since sfy started", name)
+	}
+	return d.ignoreGone(name, err)
 }
 
 // hookSession returns the state of a session whose hook reports now.
@@ -372,7 +402,7 @@ func (d *Delivery) giveNote(t store.Text) (Outcome, error) {
 		return Given, nil
 	}
 	s := d.session(t.To)
-	if !s.waiting {
+	if !s.waiting || d.dialogOpen(t.To) {
 		d.logf("note held for %s until it waits", t.To)
 		return Held, d.holdNote(t)
 	}
@@ -422,7 +452,7 @@ func (d *Delivery) Command(name, text string) (Outcome, error) {
 	}
 	s := d.session(name)
 	// A command whose send failed stays queued, so a newer command waits behind it.
-	if s.waiting && s.hookedAt.IsZero() && len(s.queued) == 0 {
+	if s.waiting && s.hookedAt.IsZero() && len(s.queued) == 0 && !d.dialogOpen(name) {
 		notes, err := d.heldTexts(name, "note")
 		if err != nil {
 			return Given, err
@@ -437,7 +467,6 @@ func (d *Delivery) Command(name, text string) (Outcome, error) {
 }
 
 // Text types plain text of the operator at once, behind any held text, unless HoldReason names why it must wait.
-// While sfy does not know whether a dialog is open, it types this text only, and no older held text.
 // A held command does not delay it. The log holds no part of the text.
 func (d *Delivery) Text(name, text string) (Outcome, error) {
 	if !d.reachable(name) {
@@ -454,7 +483,7 @@ func (d *Delivery) Text(name, text string) (Outcome, error) {
 	if err := d.d.Mailbox.SaveText(held); err != nil {
 		return Given, err
 	}
-	if reason := s.holdReason(); reason != "" {
+	if reason := d.HoldReason(name); reason != "" {
 		d.logf("text held for %s: %s", name, reason)
 		return Held, nil
 	}
@@ -462,25 +491,25 @@ func (d *Delivery) Text(name, text string) (Outcome, error) {
 	if s.busy {
 		outcome = TypedIntoTurn
 	}
-	if !s.dialogKnown {
-		return outcome, d.typeText(s, held)
-	}
 	_, err := d.typeTexts(name, s)
 	return outcome, err
 }
 
 // HoldReason says why sfy holds the operator's text for the session. It is empty when sfy types a text at once.
-func (d *Delivery) HoldReason(name string) string { return d.session(name).holdReason() }
-
-// TextsNeedHandOver reports whether sfy holds texts of the operator that it must not type, because it does not know whether a dialog is open.
-func (d *Delivery) TextsNeedHandOver(name string) bool {
-	return !d.session(name).dialogKnown && d.TextCount(name) > 0
+func (d *Delivery) HoldReason(name string) string {
+	switch {
+	case d.dialogOpen(name):
+		return dialogReason
+	case d.session(name).starting:
+		return startingReason
+	}
+	return ""
 }
 
 // typeTexts types every held text, oldest first, unless the session must not get one now. It reports whether it tried to type any.
 // A text stays held until its send succeeds. A failed send ends the run, so no later text overtakes it.
 func (d *Delivery) typeTexts(name string, s *session) (bool, error) {
-	if s.holdReason() != "" || !s.dialogKnown {
+	if d.HoldReason(name) != "" {
 		return false, nil
 	}
 	held, err := d.heldTexts(name, "typed")
@@ -587,7 +616,8 @@ func (d *Delivery) typeQueued(name string, s *session) (bool, error) {
 	if typed, err := d.typeTexts(name, s); typed || err != nil {
 		return true, err
 	}
-	if len(s.queued) == 0 {
+	// A report that sfy applies late can find a newer dialog open.
+	if len(s.queued) == 0 || d.dialogOpen(name) {
 		return false, nil
 	}
 	if err := d.typeCommand(name, s, s.queued[0]); err != nil {
@@ -602,7 +632,7 @@ func (d *Delivery) typeQueued(name string, s *session) (bool, error) {
 func (d *Delivery) TurnEnded(name, reminder string) error {
 	s := d.hookSession(name)
 	// The pane waits even when the task does not run. A later message must find that out.
-	s.waiting, s.hookSince, s.busy, s.dialog, s.dialogKnown = true, true, false, false, true
+	s.waiting, s.hookSince, s.busy, s.unmarked = true, true, false, false
 	s.turnReported(d.d.Now())
 	s.waitedAt = d.d.Now()
 	if !d.d.Runs(name) {
@@ -622,7 +652,7 @@ func (d *Delivery) TurnEnded(name, reminder string) error {
 // Idle records that a session waits for input and no turn just ended. Held texts and commands go to the session as TurnEnded gives them.
 func (d *Delivery) Idle(name string) error {
 	s := d.hookSession(name)
-	s.waiting, s.hookSince, s.busy, s.dialog, s.dialogKnown = true, true, false, false, true
+	s.waiting, s.hookSince, s.busy, s.unmarked = true, true, false, false
 	// The session waits for input, so no taken text started a turn.
 	s.due, s.taken = append(s.due, s.taken...), nil
 	s.waitedAt = d.d.Now()
@@ -651,8 +681,7 @@ func (d *Delivery) noteUnreadAfterWait(name string, s *session, why string) erro
 
 // Busy records that a prompt reached the session, so a turn starts and no dialog is open.
 func (d *Delivery) Busy(name string) {
-	s := d.session(name)
-	s.dialog, s.dialogKnown = false, true
+	d.session(name).unmarked = false
 	d.Working(name)
 }
 
@@ -703,10 +732,6 @@ func (d *Delivery) typeDue(name string, s *session) error {
 		s.busy = false
 	}
 	d.dropTrackedTakes(name, s)
-	// A take of the lead can hold a text of the operator, so it stays due until sfy knows whether a dialog is open.
-	if name == lead && !s.dialogKnown {
-		return nil
-	}
 	if len(s.due) == 0 {
 		return nil
 	}
@@ -748,15 +773,22 @@ func (d *Delivery) RunsTurn(name string) bool { return d.session(name).busy }
 // Interrupted records that sfy stopped the turn of a session. No hook reports such a stop, so the state stays unknown until the next hook.
 // It keeps the taken texts, because a session that a take marked busy may run no turn to stop.
 func (d *Delivery) Interrupted(name string) {
+	d.closeDialog(name)
 	s := d.session(name)
-	s.waiting, s.hookSince, s.busy, s.dialog = false, false, false, false
+	s.waiting, s.hookSince, s.busy = false, false, false
 }
 
 // Prompted records that a session waits at a permission prompt or a question menu. The session stays busy.
 func (d *Delivery) Prompted(name string) {
 	s := d.hookSession(name)
-	s.hookSince, s.dialog, s.dialogKnown = true, true, true
+	s.hookSince = true
 	s.turnReported(d.d.Now())
+}
+
+// Unmarked records that the hook of a permission prompt could not set the dialog marker.
+func (d *Delivery) Unmarked(name string) {
+	d.logf("the hook of %s could not write the dialog marker, so sfy types nothing until the next report", name)
+	d.session(name).unmarked = true
 }
 
 // Tick gives the sessions in names their late notes: the typed fallbacks, held notes and resends.
@@ -780,7 +812,7 @@ func (d *Delivery) tickOne(name string) error {
 		}
 	}
 	errs := []error{d.checkSigns(name, s, down)}
-	// No hook reports that sfy's own interrupt closed a dialog, so a tick types the texts that waited for it.
+	// A held text waits for no report: sfy's own interrupt closes a dialog with none, and an older sfy process may have held it.
 	if d.TextCount(name) > 0 && d.reachable(name) {
 		_, err := d.typeTexts(name, s)
 		errs = append(errs, err)
@@ -794,7 +826,7 @@ func (d *Delivery) tickOne(name string) error {
 	if d.d.Holds(name) {
 		return errors.Join(errs...)
 	}
-	if len(s.taken)+len(s.due) > 0 && !s.dialog && d.reachable(name) {
+	if len(s.taken)+len(s.due) > 0 && !d.dialogOpen(name) && d.reachable(name) {
 		errs = append(errs, d.typeDue(name, s))
 	}
 	unread, err := d.untracked(name)
@@ -820,7 +852,7 @@ func (d *Delivery) tickOne(name string) error {
 	d.requeueUntaken(name, s, unread)
 	if !s.hookedAt.IsZero() {
 		// A busy session reads its notes between tool calls or at the turn end, however long the turn runs.
-		if s.waiting && d.d.Now().Sub(s.hookedAt) >= d.d.Grace {
+		if s.waiting && d.d.Now().Sub(s.hookedAt) >= d.d.Grace && !d.dialogOpen(name) {
 			errs = append(errs, d.typeAfterHook(name, s))
 		}
 		return errors.Join(errs...)
@@ -939,6 +971,7 @@ func (d *Delivery) noteMessages(name, why string) error {
 	if err == nil && len(unread) == 0 {
 		return nil
 	}
+	lastNote, notedID := s.lastNote, s.notedID
 	s.lastNote, s.hookedAt = d.d.Now(), time.Time{}
 	if err == nil {
 		s.notedID = newestID(unread)
@@ -947,6 +980,11 @@ func (d *Delivery) noteMessages(name, why string) error {
 		// The session may stay idle, so it keeps waiting until the hook takes the text.
 		s.hookedAt = d.d.Now()
 		d.logf("messages queued in the note file of %s: %s", name, why)
+		return nil
+	}
+	// The messages still have no note, so the first try after the dialog gives one.
+	if d.dialogOpen(name) {
+		s.lastNote, s.notedID = lastNote, notedID
 		return nil
 	}
 	s.waiting, s.hookSince = false, false
@@ -1035,7 +1073,7 @@ func (d *Delivery) typeNote(name, text string) error {
 func (d *Delivery) typeHeld(name string) error {
 	s := d.session(name)
 	notes, err := d.heldTexts(name, "note")
-	if err != nil {
+	if err != nil || d.dialogOpen(name) {
 		return err
 	}
 	for _, t := range notes {
