@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JacobJNilsson/simple-factory/internal/drop"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
@@ -154,6 +155,78 @@ func TestADoneAfterAFailedCheckCountsANewRound(t *testing.T) {
 
 	if want := []string{"review 1", "feedback 1", "review 2"}; !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// withDrops gives the engine a drop folder, where it writes the replies on claimed tasks.
+func (v env) withDrops(t *testing.T) {
+	t.Helper()
+	f := drop.Folder{Home: v.home}
+	if err := f.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	v.e.SetDrops(f)
+}
+
+// claimReplies returns the replies on claimed tasks, each without its Id line.
+func (v env) claimReplies(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, r := range v.replies(t, "claim") {
+		head, rest, _ := strings.Cut(r, "Id: ")
+		_, rest, _ = strings.Cut(rest, "\n")
+		out = append(out, head+rest)
+	}
+	return out
+}
+
+func TestASendToAClaimedTaskWritesAReplyAndClearsTheBlock(t *testing.T) {
+	// wake.worker is off here, so only a session of a claimed task may be gone and still take a message.
+	for name, gone := range map[string]bool{"a session that answers": false, "a session recorded as gone": true} {
+		t.Run(name, func(t *testing.T) {
+			v := claimedIn(t, task.Working, 0, false)
+			v.withDrops(t)
+			mustOK(t, v.event("1", "blocked worker", "Which branch?"))
+			v.l.dead = map[string]bool{"worker-t1": gone}
+
+			mustOK(t, v.run("lead", "", "send", "", "worker-t1", "Use main."))
+
+			want := []string{"To: drop:claim\nFrom: lead\nKind: message\nRe: r1\nTask: t1\nAgent: worker-t1\n\nUse main.\n"}
+			if got := v.claimReplies(t); !slices.Equal(got, want) {
+				t.Errorf("replies %q, want %q", got, want)
+			}
+			if got := v.state(t, "t1").Blocked; got != (task.Block{}) || len(v.inbox(t, "worker-t1")) != 0 {
+				t.Errorf("Blocked %+v, inbox %+v", got, v.inbox(t, "worker-t1"))
+			}
+		})
+	}
+}
+
+func TestFeedbackOnAClaimedTaskWritesAReplyAndKeepsItPending(t *testing.T) {
+	cases := []struct {
+		state, want task.State
+		pushing     bool
+	}{
+		{task.Working, task.Working, false},
+		{task.Review, task.Feedback, false},
+		{task.Review, task.Feedback, true},
+	}
+	for _, c := range cases {
+		t.Run(fmt.Sprintf("%s pushing %t", c.state, c.pushing), func(t *testing.T) {
+			v := claimedIn(t, c.state, 1, c.pushing)
+			v.withDrops(t)
+
+			mustOK(t, v.run("", "", "task feedback", "Keep it small.", "t1"))
+
+			want := []string{"To: drop:claim\nFrom: operator\nKind: feedback\nRe: r1\nTask: t1\n\nKeep it small.\n"}
+			if got := v.claimReplies(t); !slices.Equal(got, want) {
+				t.Errorf("replies %q, want %q", got, want)
+			}
+			got := v.state(t, "t1")
+			if got.State != c.want || got.Pushing || !slices.Equal(got.Pending, []string{"Keep it small."}) || len(v.inbox(t, "worker-t1")) != 0 {
+				t.Errorf("t1 = %+v", got)
+			}
+		})
 	}
 }
 

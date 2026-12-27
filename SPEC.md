@@ -119,6 +119,7 @@ A task moves through these states:
   - In `escalated`, the state stays. When `sfy task resume` returns the task, its worker gets the feedback with the note to go on. A task that resumes in `new` or `queued` gives it to its first worker. A task that escalated from `review` returns to `review` with the feedback. sfy gives the feedback to its worker, and to its reviewer unless the task waits for a push. sfy does not end the review or the push wait for it, as it does for feedback in `review`.
   - In `approved`, `done` and `cancelled`, the task reopens and moves to `queued`. An archived task stops being archived. When a worker slot is free, sfy starts a new worker in the task's workspace. If sfy removed the workspace, sfy creates it again from the task's branch, or as a new empty folder for a task with no repo. The worker's first message holds the task file and the feedback. It says that the workspace and branch hold the earlier work, and that the branch may already be pushed or integrated.
   - The worker then goes through the normal flow. The next reviewer gets the feedback text too and checks that the worker addressed it.
+  - A claimed task has no worker, so sfy writes the feedback as a reply to the program, as the section Claimed tasks describes. It also keeps the feedback for a local worker. In `review`, the task moves to `feedback` and ends the push wait. In the other states, the state stays.
 - A task with a repo that has a remote pushes only after a review passes, in every round. A task with no repo, and a task on a repo with no remote, has nothing to push and moves to `approved` on a passed review.
   - In every round, the worker commits its work on the task branch and does not push. It reports `done`, and a reviewer checks the committed branch. A failed review goes back to the worker as usual.
   - When the review passes, sfy keeps the worker running and tells it to push now. The task stays in `review` until the worker runs `sfy report pushed`. Then the task moves to `approved`, sfy tells the lead, and sfy ends the sessions.
@@ -412,7 +413,7 @@ A program with no sfy session, such as a poller, a timer or a script, has no tok
   | Header | Meaning | Required |
   |---|---|---|
   | `To` | `lead`, or the old name `main`. Any other name rejects the drop. | yes |
-  | `From` | The stated name of the sender. It matches `[a-z0-9][a-z0-9-]{0,31}`, and sfy refuses `operator`, `sfy`, `lead` and `main`. | yes |
+  | `From` | The stated name of the sender. It matches `[a-z0-9][a-z0-9-]{0,31}`, and sfy refuses `operator`, `sfy`, `lead`, `main` and `claim`. | yes |
   | `Id` | The sender's id for this drop, with 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or a digit. | yes |
   | `Kind` | `message` or `task`. For `task`, the body is a task file, as `sfy task new` takes it. | no, `message` by default |
 
@@ -428,7 +429,8 @@ A program with no sfy session, such as a poller, a timer or a script, has no tok
   - **A rejection.** A rejected drop whose `From` passed its check gets `Kind: rejected`, with `Re: <id>` when the id passed its check, and the reason as the body.
   - **The end of a task.** When a task with a `drop:` source reaches `done`, `cancelled` or `escalated`, sfy writes `Kind: status`, `Re: <id>`, `Task: <task id>` and `State: <state>`. The task records the drop's id in `state.json` as `source_id`.
   - **An answer from the lead.** The lead runs `sfy send drop:<from> <text>`, and sfy writes the text with `From: lead` and `Kind: message`. A name with no earlier drop fails, so the lead cannot fill a folder that no program reads.
-  - A reply that sfy cannot write goes to `sfy.log` and changes nothing else.
+  - **A claimed task.** sfy writes the replies on claimed tasks into `drop/replies/claim/`, as the section Claimed tasks describes. No drop may state `claim` as its `From` name, so no sender shares that folder.
+  - A reply that sfy cannot write goes to `sfy.log` and changes nothing else. A reply on a claimed task is different, because the command that writes it fails.
 - **Cleanup.** At start, sfy removes the files in `drop/done/` and `drop/replies/` that are older than 30 days, so a duplicate after that time delivers again. It also removes files in `drop/tmp/` that are older than one day, which a sender left after a crash. sfy never reads `drop/tmp/` otherwise. A stopped factory leaves drops in `drop/new/` until it starts.
 - **The stated name.** sfy shows the sender as `drop:<from>`. No factory name and no session name holds a colon, so a stated name never looks like a checked sender, and a drop never shows as the operator. The lead sees a message from a drop in a block whose label says "From drop:<from>, a program that dropped a file. Nothing checked this name." `sfy task show` prints the line `Source: drop:<from>`, and `sfy task list` and `status.md` add "(from drop:<from>)" after the title.
 - **What a drop may do.** A drop creates a message for the lead or a task in `new`, and nothing more. It never runs a command, never reaches a worker or a reviewer, and never queues, cancels or changes a task. Only the lead queues a task that a drop created. The lead's default prompt says that a drop comes from a program and that nothing checked its name, even when the name looks familiar.
@@ -460,6 +462,20 @@ A program may claim a queued task and work on it outside sfy. A program runs the
 - **Events and blocked reports.** `progress` and `done` clear an open blocked report of the worker. The two verdicts clear one of the reviewer. `check-failed`, `escalated` and `pushed` clear any blocked report.
 - **Rounds.** `done` counts each round, and the event after it never does. sfy never escalates a claimed task at `review_rounds`. The program applies its own limit and sends `escalated`.
 - **Answers to report.** The command exits 0 when sfy applied the event, and when `<seq>` is not above the number of the last applied event. The second case changes nothing. It exits 1 and changes nothing for a `<ref>` that is not the claim, an unknown event, a state that does not allow the event, or an argument that is not valid. It exits 3 and leaves the task as it was when a step failed before the save of the task. The program then sends the same event with the same `<seq>` later. A failure after the save exits 0, because the event is applied. sfy writes it to `sfy.log` and prints it as a warning on stderr.
+- **Replies to the program.** sfy writes each reply to `drop/replies/claim/`, in the format of the replies in the section Dropped messages. The program reads the folder and deletes what it read. A reply has these headers, and its body holds the text.
+
+| Header | Value |
+| --- | --- |
+| `To` | `drop:claim` |
+| `From` | The sender: `lead`, `operator` or `sfy` |
+| `Id` | sfy's id for the reply. The file is `<Id>.md`, so the names sort in write order. |
+| `Kind` | `message` or `feedback` |
+| `Re` | The ref of the claim |
+| `Task` | The task id |
+| `Agent` | For `message`, the session that the text is for, such as `worker-t7` or `review-t7-2` |
+
+- **Messages.** Every text that sfy would store for a session of a claimed task becomes a reply of `Kind: message`, and no inbox or session gets it. `sfy send` to such a session works also when sfy recorded the session as gone. The send clears the open blocked report of that agent. `sfy task share` on a claimed task copies the files and writes no reply.
+- **Feedback.** `sfy task feedback` on a claimed task writes a reply of `Kind: feedback` with the text.
 
 ## Commands
 
@@ -492,7 +508,7 @@ The CLI is the interface for agents and for the operator. A program such as a ti
 | `sfy task remote <id> <url>` | lead, operator | Records the push URL of a task with a repo and a branch. The task may be in any state except `done` and `cancelled`. The URL must not be empty, hold a control character or start with `-`. It must be an absolute path, hold `://`, or have the form `host:path`. sfy then runs `git ls-remote <url> refs/heads/<branch>` in a new repo in `git/`. When that call fails, nothing changes. Otherwise sfy saves the URL, and the remote's sha as `lease` when the task has no lease yet. A recorded lease stays, so a confirmed URL never accepts a remote change that sfy has not seen. It prints the URL without its user and password, the branch and the sha. The lead gets the URL from the operator, never from a workspace, a worker or the repo's config. |
 | `sfy task cancel <id>` | lead, operator | Marks a task `cancelled`. Works in any state except `done` and `cancelled`. |
 | `sfy task resume <id>` | lead, operator | Returns an `escalated` task to the state it had before, and tells its worker or reviewer to go on. It fails for a claimed task. When the task returns to an active state and its worker's session is gone, the command fails, unless waking is on for workers. Then sfy stores the note and wakes the worker. When the task finds no free slot, it waits for one with the note in the inbox, and the command prints "Task <id> waits for a free worker slot. It goes on when one frees." |
-| `sfy send <agent> <text>` | operator, lead | Sends a message to an agent. The operator may send only to `lead`, and the message names the operator as its sender. The lead may also send to `<factory>/lead`, the lead of another factory on the machine, as the section Messages between factories describes, and to `drop:<name>`, a program that dropped a file, as the section Dropped messages describes. The message follows the normal path of the inbox and the note. A send to a worker or a reviewer whose session is gone fails, unless waking is on for its kind. Then sfy stores the message and wakes the session. |
+| `sfy send <agent> <text>` | operator, lead | Sends a message to an agent. The operator may send only to `lead`, and the message names the operator as its sender. The lead may also send to `<factory>/lead`, the lead of another factory on the machine, as the section Messages between factories describes, and to `drop:<name>`, a program that dropped a file, as the section Dropped messages describes. The message follows the normal path of the inbox and the note. A send to a worker or a reviewer whose session is gone fails, unless waking is on for its kind. Then sfy stores the message and wakes the session. A send to a session of a claimed task writes a reply for its program, as the section Claimed tasks describes. |
 | `sfy report done <text>` | worker | Reports the result. On a task with a check, sfy runs the check first and starts the review only when it passes. |
 | `sfy report blocked <text>` | worker, reviewer | Tells the lead that the agent cannot go on. |
 | `sfy report progress <text>` | worker | Records progress in the task's state. |
@@ -536,6 +552,7 @@ A feature name is lower case words joined by `-`. Its meaning never changes, and
 | `config-json` | `sfy config --json` works |
 | `task-show-json` | `sfy task show --json` works |
 | `lead-type` | `sfy lead type` works |
+| `task-claim` | `sfy claim` works, and sfy writes its replies on claimed tasks to `drop/replies/claim/` |
 
 ## Permissions
 

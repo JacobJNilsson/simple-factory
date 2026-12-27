@@ -310,7 +310,11 @@ func (e *Engine) noteTaskFile(t task.Task, name string) error {
 }
 
 // noteSession sends the session name the message body from the lead, and a note with label.
+// A message for a claimed task goes to its program instead.
 func (e *Engine) noteSession(name, body, label string) error {
+	if claimed, err := e.toClaim(name, "lead", body); claimed {
+		return err
+	}
 	if err := e.storeMessage(name, "lead", body); err != nil {
 		return err
 	}
@@ -504,6 +508,9 @@ func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
 	from, to := req.Caller.Agent, e.workerOf(t)
 	if from == "" {
 		from = "operator"
+	}
+	if t.Claim.Ref != "" {
+		return "", e.claimFeedback(t, from, body)
 	}
 	note := feedbackNote(t, body)
 	reviewer := e.reviewerOf(t)
@@ -750,8 +757,9 @@ func (e *Engine) send(req protocol.Request) (string, error) {
 	if err := e.live(req.Args[0]); err != nil {
 		return "", err
 	}
-	// A session whose kind wakes gets the message, and the next tick wakes it.
-	if req.Args[0] != "lead" && !e.wakes(req.Args[0]) {
+	// A session whose kind wakes gets the message, and the next tick wakes it. A claimed task has no session that could be gone.
+	_, claimed := e.claimed(req.Args[0])
+	if req.Args[0] != "lead" && !claimed && !e.wakes(req.Args[0]) {
 		if err := e.refuseGone(req.Args[0]); err != nil {
 			return "", err
 		}
