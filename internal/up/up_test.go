@@ -108,6 +108,7 @@ func (l *fakeLauncher) TrustWarning(dir string) string {
 }
 
 func (l *fakeLauncher) RefusedCommand(string) bool  { return false }
+func (l *fakeLauncher) Resumes(session.Spec) bool   { return false }
 func (l *fakeLauncher) Preflight(_, _ string) error { return nil }
 func (l *fakeLauncher) Ready(string) bool           { return false }
 

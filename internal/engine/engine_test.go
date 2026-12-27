@@ -53,7 +53,11 @@ type fakeLauncher struct {
 	escapeErr error
 	// refused lists the slash commands that RefusedCommand refuses.
 	refused []string
+	// unrecorded lists the sessions with no recorded conversation.
+	unrecorded map[string]bool
 }
+
+func (f *fakeLauncher) Resumes(s session.Spec) bool { return !f.unrecorded[s.Name] }
 
 // fakeChannel is the provider's channel for notes.
 type fakeChannel struct {

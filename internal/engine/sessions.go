@@ -62,6 +62,8 @@ type agentState struct {
 	waitNoted bool
 	// probe holds what the alive checks know.
 	probe probeState
+	// unresumed is true after a wake of the session failed. A new start or a check that finds it running clears it.
+	unresumed bool
 }
 
 // sessionEvent is what a counted alive check tells that the lead has not heard yet.
@@ -138,6 +140,7 @@ func (s *sessions) alive(name string) (liveness, error) {
 	st.errs, st.lastErr, st.errTold = 0, nil, false
 	st.answer, st.checkedAt = sessionRuns, s.now()
 	if alive {
+		s.agent(name).unresumed = false
 		delete(s.gone, name)
 	} else {
 		st.answer = sessionGone

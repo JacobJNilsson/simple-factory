@@ -524,6 +524,13 @@ func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
 	pushing := t.Pushing
 	switch t.TakeFeedbackAs(body, mode) {
 	case task.FeedbackToWorker:
+		gone, err := e.goneForGood(t, to)
+		if err != nil {
+			return "", err
+		}
+		if gone {
+			return "", e.replaceWorker(t, to, body)
+		}
 		if err := e.save(t); err != nil {
 			return "", err
 		}
@@ -549,6 +556,13 @@ func (e *Engine) taskFeedback(req protocol.Request) (string, error) {
 		delete(e.checking, t.ID)
 		if ended {
 			return "", e.sess.start(t, back.Agent, workerPrompt(t)+"\nFeedback:\n\n"+body+"\n")
+		}
+		gone, err := e.goneForGood(t, to)
+		if err != nil {
+			return "", err
+		}
+		if gone {
+			return "", errors.Join(e.endRound(t, reviewer), e.replaceWorker(t, to, body))
 		}
 		return "", errors.Join(e.endRound(t, reviewer), e.message(to, from, note))
 	case task.FeedbackKept:

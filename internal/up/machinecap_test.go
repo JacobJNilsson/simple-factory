@@ -27,6 +27,7 @@ func (l heldLauncher) Start(session.Spec) error {
 	}
 	return nil
 }
+func (heldLauncher) Resumes(session.Spec) bool   { return false }
 func (heldLauncher) Send(string, string) error   { return nil }
 func (heldLauncher) Alive(string) (bool, error)  { return true, nil }
 func (heldLauncher) Stop(string) error           { return nil }

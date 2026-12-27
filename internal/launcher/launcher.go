@@ -139,6 +139,12 @@ func (l launcher) Start(spec session.Spec) error {
 	return l.begin(spec)
 }
 
+// Resumes reports whether the provider of the spec has a recorded conversation to continue.
+func (l launcher) Resumes(spec session.Spec) bool {
+	p, err := l.adapter(spec.Harness)
+	return err == nil && p.Resumes(spec)
+}
+
 // ResumeError reports a resume of a worker or a reviewer that did not work. Why says what went wrong.
 type ResumeError struct{ Name, Why string }
 
