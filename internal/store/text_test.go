@@ -72,6 +72,27 @@ func TestTextsReturnsTheStoredTextsOrderedByID(t *testing.T) {
 	}
 }
 
+// DropTexts can remove a file after Texts read the folder. A link to no file stands for such a file.
+func TestTextsSkipsAFileThatIsGone(t *testing.T) {
+	dir := t.TempDir()
+	s := store.Files(dir)
+	saveTexts(t, s, "1")
+	err := os.Symlink("gone", filepath.Join(dir, "outbox", "lead", "2.json"))
+	if err != nil {
+		t.Fatalf("Symlink: %s", err)
+	}
+
+	got, err := s.Texts("lead")
+
+	if err != nil {
+		t.Fatalf("Texts: %s", err)
+	}
+	want := []store.Text{{ID: "1", To: "lead"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
 // saveTexts stores one text to the lead for each id, with no other field set.
 func saveTexts(t *testing.T, s store.Store, ids ...string) {
 	t.Helper()
