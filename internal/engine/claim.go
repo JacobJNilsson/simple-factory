@@ -322,12 +322,11 @@ func (e *Engine) toClaim(to, from, body string) (bool, error) {
 }
 
 // claimFeedback keeps feedback on a claimed task for a local worker and writes it to the program.
-// Feedback ends a review and its push wait, because the result may change.
+// Feedback ends a review, its push wait and an escalation, because the program changes the result.
 func (e *Engine) claimFeedback(t task.Task, from, body string) error {
 	t.Pending = append(t.Pending, body)
-	if t.State == task.Review {
-		t.FailReview()
-		t.LeavePush()
+	if t.State == task.Review || t.State == task.Escalated {
+		t.ReworkClaim()
 		t.MoveTo(t.StatePosition())
 	}
 	if err := e.save(t); err != nil {

@@ -649,8 +649,11 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := cmp.Or(t.Allows(task.ActResume), refuseClaimed(t)); err != nil {
+	if err := t.Allows(task.ActResume); err != nil {
 		return "", err
+	}
+	if t.Claim.Ref != "" {
+		return "", fmt.Errorf("task %s is claimed. To go on, run sfy task feedback %s <text>. To run it here, first run sfy claim return %s %s", t.ID, t.ID, t.ID, t.Claim.Ref)
 	}
 	if t.Before == "" {
 		return "", fmt.Errorf("task %s has no recorded state to return to", t.ID)

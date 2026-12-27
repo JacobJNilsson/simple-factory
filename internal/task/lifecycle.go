@@ -217,6 +217,12 @@ func (t *Task) Resume() ([]string, error) {
 	return pending, nil
 }
 
+// ReworkClaim moves a claimed task in review or escalated to feedback, so its program changes the result.
+func (t *Task) ReworkClaim() {
+	t.State, t.Before, t.Reason = Feedback, "", ""
+	t.LeavePush()
+}
+
 // FeedbackEffect tells the engine what to do after TakeFeedback changed a task.
 type FeedbackEffect int
 
