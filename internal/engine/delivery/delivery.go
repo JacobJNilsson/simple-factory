@@ -126,6 +126,8 @@ type Deps struct {
 	Probe func(name string) bool
 	// Holds reports whether the session's messages wait without a new-message note. Plain notes and commands still arrive. It may be nil, and then it holds nothing.
 	Holds func(name string) bool
+	// Paused reports whether sfy gives the session no new text. A held plain note then stays held. It may be nil, and then no session is paused.
+	Paused func(name string) bool
 	// Resend is how long an unread message waits before sfy types its note again.
 	Resend time.Duration
 	// Grace is how long the hook has to take queued messages before sfy types the note.
@@ -148,7 +150,7 @@ type session struct {
 	unmarked bool
 	// markerFailed is true after the log said that the marker cannot be read, until a read works.
 	markerFailed bool
-	// startingis true after sfy started the session, until a hook reports from it. Typed input could land in a startup screen.
+	// starting is true after sfy started the session, until a hook reports from it. Typed input could land in a startup screen.
 	starting bool
 	lastNote time.Time
 	// hookedAt is when sfy queued unread messages in the note file for the session's hook. It is zero when no hook is due.
@@ -239,6 +241,9 @@ func New(deps Deps) *Delivery {
 	}
 	if deps.Holds == nil {
 		deps.Holds = func(string) bool { return false }
+	}
+	if deps.Paused == nil {
+		deps.Paused = func(string) bool { return false }
 	}
 	d := &Delivery{d: deps, sessions: map[string]*session{}}
 	d.d.Panes = gate{deps.Panes, d.dialogOpen}
@@ -812,7 +817,7 @@ func (d *Delivery) tickOne(name string) error {
 		}
 	}
 	errs := []error{d.checkSigns(name, s, down)}
-	// A held text waits for no report: sfy's own interrupt closes a dialog with none, and an older sfy process may have held it.
+	// A held text waits for no report: sfy's own interrupt closes a dialog with none, and an earlier sfy process may have held it.
 	if d.TextCount(name) > 0 && d.reachable(name) {
 		_, err := d.typeTexts(name, s)
 		errs = append(errs, err)
@@ -1073,7 +1078,7 @@ func (d *Delivery) typeNote(name, text string) error {
 func (d *Delivery) typeHeld(name string) error {
 	s := d.session(name)
 	notes, err := d.heldTexts(name, "note")
-	if err != nil || d.dialogOpen(name) {
+	if err != nil || d.dialogOpen(name) || d.d.Paused(name) {
 		return err
 	}
 	for _, t := range notes {

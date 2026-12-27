@@ -8,6 +8,28 @@ import (
 	"path/filepath"
 )
 
+// pauseNotedFile is the empty file that exists while the engine has told the lead of a pause and not yet of its end.
+const pauseNotedFile = "pause-noted"
+
+func (f files) PauseNoted() (bool, error) {
+	_, err := os.Stat(filepath.Join(f.dir, pauseNotedFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (f files) SetPauseNoted(noted bool) error {
+	path := filepath.Join(f.dir, pauseNotedFile)
+	if noted {
+		return writeFile(path, nil)
+	}
+	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // dialogMarker returns the path of the empty file that exists while a dialog is open in the session of agent.
 func (f files) dialogMarker(agent string) (string, error) {
 	if !safeName.MatchString(agent) {

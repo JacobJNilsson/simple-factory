@@ -219,10 +219,15 @@ func (e *Engine) SetLog(w io.Writer) {
 }
 
 // SetPause sets how the engine reads the pause of the factory.
+// It writes status.md anew, because a resume that no sfy process saw leaves the pause in it.
 func (e *Engine) SetPause(read func() (pause.Pause, bool)) {
 	e.lock()
 	defer e.mu.Unlock()
 	e.pause = read
+	_, e.pausedShown = e.paused()
+	if err := e.refreshStatus(); err != nil {
+		e.logf("cannot write the status: %v", err)
+	}
 }
 
 // paused returns the pause of the factory, and reports whether there is one.
@@ -344,7 +349,7 @@ func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg conf
 		Panes: l, Channel: ch, Mailbox: st, Now: func() time.Time { return c.Now() },
 		NewID:      e.newID,
 		Logf:       e.logf,
-		Registered: e.registeredLead, Runs: e.runs, Gone: e.sess.isGone, Probe: e.sess.probeGone, Holds: e.holdsNotes,
+		Registered: e.registeredLead, Runs: e.runs, Gone: e.sess.isGone, Probe: e.sess.probeGone, Holds: e.holdsNotes, Paused: e.pausedSession,
 		Resend: time.Duration(cfg.ResendMinutes) * time.Minute, Grace: grace,
 		GaveUp: e.gaveUp,
 	})

@@ -400,6 +400,10 @@ func (s *sessions) end(name string) error {
 // sfy does not start a new session for one that died. The lead decides what to do, and a message may wake the session.
 // A task whose waited-on session is gone frees its slot until the session runs again.
 func (e *Engine) checkWorkers() error {
+	// The lead hears of no gone session during a pause.
+	if _, paused := e.paused(); paused {
+		return nil
+	}
 	tasks, err := e.tickTasks()
 	if err != nil {
 		return err

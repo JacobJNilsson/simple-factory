@@ -63,6 +63,9 @@ func (e *Engine) claimTake(req protocol.Request) (string, error) {
 
 // claimable returns why no program may claim the task, or nil.
 func (e *Engine) claimable(t task.Task) error {
+	if _, paused := e.paused(); paused {
+		return fmt.Errorf("the factory is paused, so no program can claim task %s", t.ID)
+	}
 	// A reopened task has earlier work in its branch or workspace, which only this machine has.
 	if t.Reopened {
 		return fmt.Errorf("task %s is reopened, so it runs on this machine", t.ID)

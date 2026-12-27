@@ -1258,7 +1258,7 @@ func (e *Engine) hookTurnEnded(req protocol.Request) (string, error) {
 	reminder := ""
 	if e.runs(name) {
 		s := e.sess.agent(name)
-		if k, _ := e.kindOf(name); (k == worker || k == reviewer) && !s.reported {
+		if k, _ := e.kindOf(name); (k == worker || k == reviewer) && !s.reported && !e.pausedSession(name) {
 			waits, err := e.waitsForReview(name, k)
 			errs = append(errs, err)
 			if waits {

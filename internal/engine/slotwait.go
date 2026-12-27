@@ -100,7 +100,11 @@ func (e *Engine) wakeGone(name string) (bool, error) {
 
 // holdsNotes reports whether sfy holds the new-message notes of a session, because its task waits for a slot.
 // It also holds them for a blocked worker, so the answer waits in the inbox until the worker gets a slot.
+// A pause holds them for every session except the lead.
 func (e *Engine) holdsNotes(name string) bool {
+	if e.pausedSession(name) {
+		return true
+	}
 	id, ok := e.sess.proc.ParseSession(name)
 	if !ok {
 		return false
