@@ -42,20 +42,17 @@ func (e *Engine) claimTake(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The check comes before Reserve, which creates a missing local branch at the base.
-	var tip string
+	// A reopened task has its branch and push URL, so it reserves nothing.
 	if t.Reopened {
-		if tip, err = e.pushedTip(t); err != nil {
-			return "", fmt.Errorf("task %s is reopened and not all of its work is at the push URL, so it runs on this machine: %w", t.ID, err)
+		if t.Lease, err = e.takePushed(t); err != nil {
+			return "", fmt.Errorf("task %s is reopened and sfy cannot move its branch to the tip at the push URL, so it runs on this machine: %w", t.ID, err)
 		}
-	}
-	p, err := e.w.Reserve(t)
-	if err != nil {
-		return "", fmt.Errorf("task %s: %w", t.ID, err)
-	}
-	t.Branch, t.Lease, t.PushURL = p.Branch, p.Lease, p.PushURL
-	if t.Reopened {
-		t.Lease = tip
+	} else {
+		p, err := e.w.Reserve(t)
+		if err != nil {
+			return "", fmt.Errorf("task %s: %w", t.ID, err)
+		}
+		t.Branch, t.Lease, t.PushURL = p.Branch, p.Lease, p.PushURL
 	}
 	if t.PushURL == "" {
 		// Reserve created the branch, so the record lets the task's local worker use it.
@@ -71,8 +68,9 @@ func (e *Engine) claimTake(req protocol.Request) (string, error) {
 	return out.String(), err
 }
 
-// pushedTip returns the tip of the task branch at the push URL, when it holds the whole local task branch.
-func (e *Engine) pushedTip(t task.Task) (string, error) {
+// takePushed moves the local task branch to its tip at the push URL, and returns that tip.
+// A worker after a returned claim therefore starts at the commit of its lease.
+func (e *Engine) takePushed(t task.Task) (string, error) {
 	tip, err := e.w.ConfirmRemote(t, t.PushURL)
 	if err != nil {
 		return "", err
@@ -80,7 +78,7 @@ func (e *Engine) pushedTip(t task.Task) (string, error) {
 	if tip == "" {
 		return "", fmt.Errorf("the push URL has no branch %s", t.Branch)
 	}
-	return tip, e.w.CheckPushed(t, tip)
+	return tip, e.w.AdvanceBranch(t, tip)
 }
 
 // claimable returns why no program may claim the task, or nil.

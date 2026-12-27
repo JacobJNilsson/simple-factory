@@ -158,14 +158,20 @@ func (w *Workspaces) FetchBranch(t task.Task, sha, replace string) error {
 			return err
 		}
 	}
+	return w.setRef(repo, t.Branch, sha, tip)
+}
+
+// setRef moves branch from the commit old to sha. An empty old creates the branch.
+func (w *Workspaces) setRef(repo safegit.Repo, branch, sha, old string) error {
 	// The old value makes git refuse the move when the branch changed after the check.
-	_, err = w.git.Shared(repo, safegit.Offline, "update-ref", "refs/heads/"+t.Branch, sha, tip)
+	_, err := w.git.Shared(repo, safegit.Offline, "update-ref", "refs/heads/"+branch, sha, old)
 	return err
 }
 
-// CheckPushed fetches the task branch from the task's push URL, and fails unless sha there holds the whole local task branch.
+// AdvanceBranch moves the local task branch to sha, only when sha from the task's push URL holds the whole branch.
 // It fails without a local task branch, because no commit then shows what the pushed branch must hold.
-func (w *Workspaces) CheckPushed(t task.Task, sha string) error {
+// It fails with *BranchBusyError for a checked out branch.
+func (w *Workspaces) AdvanceBranch(t task.Task, sha string) error {
 	repo, err := safegit.Find(w.RepoFolder(t.Repo))
 	if err != nil {
 		return err
@@ -177,13 +183,16 @@ func (w *Workspaces) CheckPushed(t task.Task, sha string) error {
 	if tip == "" {
 		return fmt.Errorf("the repo has no local branch %s", t.Branch)
 	}
+	if err := w.requireFree(repo, t.Branch); err != nil {
+		return err
+	}
 	if err := w.fetchFrom(repo, t.PushURL, t.Branch); err != nil {
 		return err
 	}
 	if err := w.requireHeld(repo, t.Branch, sha); err != nil {
 		return fmt.Errorf("the branch on the push URL lacks a commit of the local branch: %w", err)
 	}
-	return nil
+	return w.setRef(repo, t.Branch, sha, tip)
 }
 
 // requireFree fails with *BranchBusyError when a worktree holds branch. A folder that someone deleted by hand does not count.
