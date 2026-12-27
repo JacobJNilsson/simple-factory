@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	// maxRead caps the size of a transcript, so one read cannot hold up its caller without end.
-	maxRead = 512 << 20
+	// firstRead is how much of the end of a file the first read takes, because a text that waits for its sign is recent.
+	firstRead = 64 << 20
 	// maxBroken is how many broken lines in a row a transcript can hold before its format counts as unknown.
 	maxBroken = 5
 	// keepMark is how long a found mark stays without a Sign call for it, so the marks of settled texts do not pile up.
@@ -26,6 +26,7 @@ const (
 // It takes no lock, so one caller uses it at a time.
 type Reader struct {
 	path     string
+	window   int64
 	section  func(file io.ReaderAt, offset, length int64) *io.SectionReader
 	classify func(line []byte) record
 	progress progress
@@ -35,8 +36,10 @@ type Reader struct {
 type progress struct {
 	// file is nil before the first read.
 	file os.FileInfo
-	// offset is the end of the last whole line.
+	// offset is where the next read starts.
 	offset int64
+	// midLine is set while the offset is inside a line that no read takes.
+	midLine bool
 	// broken counts the broken lines since the last record.
 	broken int
 	// unknown is why the file cannot be read for signs, or empty.
@@ -58,13 +61,14 @@ type mark struct {
 func Open(path string) *Reader {
 	return &Reader{
 		path:     path,
+		window:   firstRead,
 		section:  io.NewSectionReader,
 		classify: classify,
 		progress: progress{marks: map[string]mark{}},
 	}
 }
 
-// Read takes the whole lines that the file got since the last call.
+// Read takes the whole lines that the file got since the last call, and on the first call those near its end.
 // It starts over when the path holds another or a shorter file, and returns an error while the path holds none.
 func (r *Reader) Read() error {
 	maps.DeleteFunc(r.progress.marks, func(_ string, found mark) bool { return time.Since(found.asked) >= keepMark })
@@ -80,11 +84,11 @@ func (r *Reader) Read() error {
 	if r.progress.file != nil && (!os.SameFile(r.progress.file, info) || info.Size() < r.progress.offset) {
 		r.progress = progress{marks: map[string]mark{}}
 	}
-	r.progress.file = info
-	if info.Size() > maxRead {
-		r.progress.unknown = "transcript larger than 512 MiB"
-		return nil
+	if r.progress.file == nil && info.Size() > r.window {
+		// The byte before the window tells whether a whole line starts with the window.
+		r.progress.offset, r.progress.midLine = info.Size()-r.window-1, true
 	}
+	r.progress.file = info
 	return r.takeLines(r.section(f, r.progress.offset, info.Size()-r.progress.offset))
 }
 
@@ -95,12 +99,20 @@ func (r *Reader) takeLines(rest io.Reader) error {
 		line, err := lines.ReadBytes('\n')
 		// A line without its line feed is still being written, so the next read takes it whole.
 		if errors.Is(err, io.EOF) {
+			// No read takes a line that started before the window, so the next one goes on at the end.
+			if r.progress.midLine {
+				r.progress.offset += int64(len(line))
+			}
 			return nil
 		}
 		if err != nil {
 			return err
 		}
 		r.progress.offset += int64(len(line))
+		if r.progress.midLine {
+			r.progress.midLine = false
+			continue
+		}
 		r.take(line)
 	}
 }
