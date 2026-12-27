@@ -152,10 +152,6 @@ type session struct {
 	emptySince time.Time
 	// skipLogged is true after the log named this session as not alive, until it lives again.
 	skipLogged bool
-	// held lists the ids of the plain notes that wait until the session waits for input, oldest first.
-	held []string
-	// heldAt is when the oldest held note arrived. It is zero when nothing is held.
-	heldAt time.Time
 	// queued lists the held slash commands, oldest first. Each waits until the session waits for input.
 	queued []string
 	// waitedAt is when the session last reported a turn end or an idle state. It is zero until such a report comes.
@@ -391,27 +387,19 @@ func (d *Delivery) giveNote(t store.Text) (Outcome, error) {
 	return Given, d.saveGive(&queued)
 }
 
-// holdNote stores a plain note and keeps it until typeHeld gives it to the session.
+// holdNote stores a plain note as held, so that typeHeld gives it to the session later.
 func (d *Delivery) holdNote(t store.Text) error {
 	t.State = "held"
-	if err := d.d.Mailbox.SaveText(t); err != nil {
-		return err
-	}
-	s := d.session(t.To)
-	s.held = append(s.held, t.ID)
-	if s.heldAt.IsZero() {
-		s.heldAt = d.d.Now()
-	}
-	return nil
+	return d.d.Mailbox.SaveText(t)
 }
 
 // holdReminder holds the reminder as a plain note, unless the session holds it already.
 func (d *Delivery) holdReminder(name, reminder string) error {
-	entries, err := d.entries(name)
+	notes, err := d.heldTexts(name, "note")
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(d.session(name).held, func(id string) bool { return entries[id].Body == reminder }) {
+	if slices.ContainsFunc(notes, func(t store.Text) bool { return t.Body == reminder }) {
 		return nil
 	}
 	return d.holdNote(d.newNote(name, reminder))
@@ -434,8 +422,14 @@ func (d *Delivery) Command(name, text string) (Outcome, error) {
 	}
 	s := d.session(name)
 	// A command whose send failed stays queued, so a newer command waits behind it.
-	if s.waiting && s.hookedAt.IsZero() && len(s.held) == 0 && len(s.queued) == 0 {
-		return Given, d.typeCommand(name, s, text)
+	if s.waiting && s.hookedAt.IsZero() && len(s.queued) == 0 {
+		notes, err := d.heldTexts(name, "note")
+		if err != nil {
+			return Given, err
+		}
+		if len(notes) == 0 {
+			return Given, d.typeCommand(name, s, text)
+		}
 	}
 	s.queued = append(s.queued, text)
 	d.logf("command held for %s until it waits", name)
@@ -489,7 +483,7 @@ func (d *Delivery) typeTexts(name string, s *session) (bool, error) {
 	if s.holdReason() != "" || !s.dialogKnown {
 		return false, nil
 	}
-	held, err := d.heldTexts(name)
+	held, err := d.heldTexts(name, "typed")
 	if err != nil {
 		return false, err
 	}
@@ -548,15 +542,15 @@ func (d *Delivery) CancelCommands(name string) int {
 	return n
 }
 
-// heldTexts returns the texts of the operator that sfy still has to type into the session, oldest first.
-func (d *Delivery) heldTexts(name string) ([]store.Text, error) {
+// heldTexts returns the held texts of one kind that sfy still has to give the session, oldest first.
+func (d *Delivery) heldTexts(name, kind string) ([]store.Text, error) {
 	texts, err := d.d.Mailbox.Texts(name)
-	return slices.DeleteFunc(texts, func(t store.Text) bool { return t.Kind != "typed" || t.State != "held" }), err
+	return slices.DeleteFunc(texts, func(t store.Text) bool { return t.Kind != kind || t.State != "held" }), err
 }
 
 // TextCount returns how many texts of the operator sfy holds for the session.
 func (d *Delivery) TextCount(name string) int {
-	held, err := d.heldTexts(name)
+	held, err := d.heldTexts(name, "typed")
 	if err != nil {
 		d.logf("reading the texts of %s failed: %v", name, err)
 	}
@@ -566,7 +560,7 @@ func (d *Delivery) TextCount(name string) int {
 // HandOverTexts gives each held text of a session to take, oldest first, and drops it.
 // A text that sfy typed before starts with arrival.Repeat. A text stays held when take fails for it.
 func (d *Delivery) HandOverTexts(name string, take func(text string) error) error {
-	held, err := d.heldTexts(name)
+	held, err := d.heldTexts(name, "typed")
 	errs := []error{err}
 	for _, t := range held {
 		body := t.Body
@@ -792,7 +786,9 @@ func (d *Delivery) tickOne(name string) error {
 		errs = append(errs, err)
 	}
 	// A pane that no hook reported busy may take a held note after the resend wait, as it may take a new-message note.
-	if len(s.held) > 0 && !down && d.d.Now().Sub(s.heldAt) >= d.d.Resend && s.takesTypedNote() {
+	notes, err := d.heldTexts(name, "note")
+	errs = append(errs, err)
+	if len(notes) > 0 && !down && d.d.Now().Sub(notes[0].Created) >= d.d.Resend && s.takesTypedNote() {
 		errs = append(errs, d.typeHeld(name))
 	}
 	if d.d.Holds(name) {
@@ -1038,36 +1034,27 @@ func (d *Delivery) typeNote(name, text string) error {
 // typeHeld types the notes that waited for the session, oldest first. A failed send keeps that note and the later ones.
 func (d *Delivery) typeHeld(name string) error {
 	s := d.session(name)
-	if len(s.held) == 0 {
-		return nil
-	}
-	entries, err := d.entries(name)
+	notes, err := d.heldTexts(name, "note")
 	if err != nil {
 		return err
 	}
-	for len(s.held) > 0 {
-		t, found := entries[s.held[0]]
-		switch {
-		case !found:
-			// A sign of arrival removed the note while it waited for its repeat.
-		case !d.reachable(name):
+	for _, t := range notes {
+		if !d.reachable(name) {
 			if err := d.d.Mailbox.DropTexts(name, []string{t.ID}); err != nil {
 				return err
 			}
-		default:
-			waiting, hookSince := s.waiting, s.hookSince
-			// giveNote types only into a session that waits.
-			s.waiting = true
-			if _, err := d.giveNote(t); err != nil {
-				// The session still waits, so a later tick tries again.
-				s.waiting, s.hookSince = waiting, hookSince
-				return err
-			}
-			s.waiting, s.hookSince = false, false
+			continue
 		}
-		s.held = s.held[1:]
+		waiting, hookSince := s.waiting, s.hookSince
+		// giveNote types only into a session that waits.
+		s.waiting = true
+		if _, err := d.giveNote(t); err != nil {
+			// The session still waits, so a later tick tries again.
+			s.waiting, s.hookSince = waiting, hookSince
+			return err
+		}
+		s.waiting, s.hookSince = false, false
 	}
-	s.heldAt = time.Time{}
 	return nil
 }
 
