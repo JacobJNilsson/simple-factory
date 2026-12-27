@@ -15,6 +15,7 @@ type ParkEntry struct {
 	Prompt string `json:"prompt,omitempty"`
 	Resume bool   `json:"resume,omitempty"`
 	GoOn   bool   `json:"go_on,omitempty"` // The task waited for the session when the pause began.
+	Push   bool   `json:"push,omitempty"`  // The start asks for a push, so it is stale once the task leaves its push wait.
 }
 
 // The entries have their own file, so a save of the task keeps them.

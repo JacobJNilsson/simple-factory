@@ -347,7 +347,7 @@ func (s *sessions) park(t task.Task, spec session.Spec) error {
 	if old, ok := entries[spec.Name]; err != nil || (spec.Resume && ok && !old.Resume && !old.GoOn) {
 		return err
 	}
-	return s.st.Park(t.ID, spec.Name, store.ParkEntry{Agent: spec.Agent, Prompt: spec.Prompt, Resume: spec.Resume})
+	return s.st.Park(t.ID, spec.Name, store.ParkEntry{Agent: spec.Agent, Prompt: spec.Prompt, Resume: spec.Resume, Push: t.Pushing})
 }
 
 // launch starts a session from its spec, the task's task file and its shared files, and resets what sfy knows of the session.
@@ -381,6 +381,10 @@ func (s *sessions) launch(t task.Task, spec session.Spec) error {
 	}
 	s.forget(spec.Name, before)
 	s.startingNotes(spec.Name)
+	// This start replaces a parked one, which must not run too. The session runs, so a failure only goes to the log.
+	if err := s.st.Unpark(t.ID, spec.Name); err != nil {
+		s.logf("parked start of %s not removed: %v", spec.Name, err)
+	}
 	return nil
 }
 

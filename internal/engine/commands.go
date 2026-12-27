@@ -714,6 +714,9 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 
 // resumePush resumes the worker of task t, which waits at its push step, with the push note.
 func (e *Engine) resumePush(t task.Task) error {
+	if parked, err := e.parkedStart(t); err != nil || parked {
+		return err
+	}
 	return e.sess.resume(t, t.Position().Agent, fmt.Sprintf("Task %s is resumed. %s", t.ID, e.pushRequest(t)))
 }
 
@@ -729,6 +732,10 @@ func (e *Engine) RenewPushNotes() error {
 	var errs []error
 	for _, t := range tasks {
 		if !t.State.Active() || t.Claim.Ref != "" || pushRefusal(e.proc, t) != nil {
+			continue
+		}
+		if parked, err := e.parkedStart(t); err != nil || parked {
+			errs = append(errs, err)
 			continue
 		}
 		note := fmt.Sprintf("Task %s waits for your push. sfy push no longer exists, and your settings now allow git push. %s", t.ID, e.pushRequest(t))

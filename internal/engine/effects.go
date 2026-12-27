@@ -25,6 +25,11 @@ func (e *Engine) saveUnstamped(t task.Task) error {
 	if err := e.st.Save(t); err != nil {
 		return err
 	}
+	if !t.Pushing {
+		if err := e.dropPushNotes(t.ID); err != nil {
+			return &savedError{err}
+		}
+	}
 	if err := e.refreshStatus(); err != nil {
 		return &savedError{err}
 	}
