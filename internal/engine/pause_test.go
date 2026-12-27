@@ -14,7 +14,7 @@ func TestAQueuedTaskStartsOnlyAfterThePauseEnds(t *testing.T) {
 	v := newEnv(t)
 	hook := &fakeStartHook{answer: func(engine.StartQuestion, time.Time) (bool, error) { return true, nil }}
 	v.e.SetStartHook(hook)
-	v.e.SetPause(func() (pause.Pause, bool) { return pause.Read(v.home) })
+	v.e.SetPause(func() (pause.Pause, bool) { return pause.ReadOwn(v.home) })
 	v.create(t, 1, 1, task.Queued)
 	if _, err := pause.Write(v.home, pause.Operator, v.clock.now); err != nil {
 		t.Fatal(err)
