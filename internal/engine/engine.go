@@ -53,7 +53,8 @@ type Workspaces interface {
 	// Reserve fixes the branch, lease and push URL as Prepare does, and creates a new branch but no folder.
 	Reserve(task.Task) (task.Prepared, error)
 	// FetchBranch moves the local task branch to sha from the push URL, unless a worktree holds it or a local commit would get lost.
-	FetchBranch(t task.Task, sha string) error
+	// A branch whose tip is replace holds no commit to keep.
+	FetchBranch(t task.Task, sha, replace string) error
 	// BranchOf returns the recorded branch, or the legacy name of a started task with a repo, or "".
 	BranchOf(task.Task) string
 	Remove(task.Task) error

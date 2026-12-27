@@ -277,7 +277,7 @@ func (e *Engine) applyPushed(t task.Task, sha, text string) error {
 	if keepNote(&t, text) {
 		t.Pushed = text
 	}
-	if t.Existing != "" {
+	if t.Lease != "" {
 		t.Lease = sha
 	}
 	t.Pending, t.Blocked = nil, task.Block{}
@@ -293,7 +293,8 @@ func (e *Engine) fetchPushed(t task.Task, sha string) error {
 	if tip != sha {
 		return fmt.Errorf("branch %s is at %q on the push URL, not at %s", t.Branch, tip, sha)
 	}
-	return e.w.FetchBranch(t, sha)
+	// The remote held the lease and the program started from it, so a local branch there has no work of its own.
+	return e.w.FetchBranch(t, sha, t.Lease)
 }
 
 // claimed returns the claimed task of a session name, and false for any other name.

@@ -46,53 +46,44 @@ func TestFetchBranchMovesTheLocalBranchToThePushedCommit(t *testing.T) {
 	repo, remote, tk := reserved(t)
 	sha := pushElsewhere(t, remote, tk.Branch)
 
-	err := workspace.New(t.TempDir()).FetchBranch(tk, sha)
+	err := workspace.New(t.TempDir()).FetchBranch(tk, sha, "")
 
 	if got := git(t, repo, "rev-parse", tk.Branch); err != nil || got != sha {
 		t.Fatalf("FetchBranch() = %v, branch at %s, want %s", err, got, sha)
 	}
 }
 
-func TestFetchBranchKeepsABranchThatAWorktreeHolds(t *testing.T) {
-	repo, remote, tk := reserved(t)
-	sha := pushElsewhere(t, remote, tk.Branch)
-	git(t, repo, "worktree", "add", "-q", filepath.Join(t.TempDir(), "other"), tk.Branch)
-	before := heads(t, repo)
-
-	err := workspace.New(t.TempDir()).FetchBranch(tk, sha)
-
-	var busy *workspace.BranchBusyError
-	if after := heads(t, repo); !errors.As(err, &busy) || after != before {
-		t.Fatalf("FetchBranch() = %v, want a BranchBusyError and no moved branch\nbefore:\n%s\nafter:\n%s", err, before, after)
+func TestFetchBranchKeepsALocalBranchThatItMustNotMove(t *testing.T) {
+	// Each case changes the local branch and returns the tip that the caller names as replaceable.
+	cases := map[string]struct {
+		setup func(t *testing.T, repo, branch string) (replace string)
+		want  any
+	}{
+		"a commit beyond the lease": {func(t *testing.T, repo, branch string) string {
+			lease := git(t, repo, "rev-parse", branch)
+			commitOn(t, repo, branch)
+			return lease
+		}, new(*workspace.BranchHasWorkError)},
+		"a commit and no lease": {func(t *testing.T, repo, branch string) string {
+			commitOn(t, repo, branch)
+			return ""
+		}, new(*workspace.BranchHasWorkError)},
+		"a worktree at the lease": {func(t *testing.T, repo, branch string) string {
+			git(t, repo, "worktree", "add", "-q", filepath.Join(t.TempDir(), "other"), branch)
+			return git(t, repo, "rev-parse", branch)
+		}, new(*workspace.BranchBusyError)},
 	}
-}
-
-func TestFetchBranchKeepsALocalCommitThatThePushedCommitLacks(t *testing.T) {
-	cases := map[string]func(t *testing.T) (repo, remote string, tk task.Task){
-		"a Branch section": func(t *testing.T) (string, string, task.Task) {
-			repo, remote := remoteRepo(t)
-			tk := existingTask(repo, "chore/pr")
-			tk.PushURL = remote
-			if _, err := workspace.New(t.TempDir()).Reserve(tk); err != nil {
-				t.Fatal(err)
-			}
-			git(t, repo, "branch", "chore/pr", "origin/chore/pr")
-			return repo, remote, tk
-		},
-		"a new branch": reserved,
-	}
-	for name, setup := range cases {
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			repo, remote, tk := setup(t)
-			commitOn(t, repo, tk.Branch)
+			repo, remote, tk := reserved(t)
+			replace := c.setup(t, repo, tk.Branch)
 			sha := pushElsewhere(t, remote, tk.Branch)
 			before := heads(t, repo)
 
-			err := workspace.New(t.TempDir()).FetchBranch(tk, sha)
+			err := workspace.New(t.TempDir()).FetchBranch(tk, sha, replace)
 
-			var hasWork *workspace.BranchHasWorkError
-			if after := heads(t, repo); !errors.As(err, &hasWork) || after != before {
-				t.Fatalf("FetchBranch() = %v, want a BranchHasWorkError and no moved branch\nbefore:\n%s\nafter:\n%s", err, before, after)
+			if after := heads(t, repo); !errors.As(err, c.want) || after != before {
+				t.Fatalf("FetchBranch() = %v, want a %T and no moved branch\nbefore:\n%s\nafter:\n%s", err, c.want, before, after)
 			}
 		})
 	}
