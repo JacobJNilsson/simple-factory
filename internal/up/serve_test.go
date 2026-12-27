@@ -287,7 +287,7 @@ func TestServeReadsThePauseOfAllFactoriesAndTheRightToPauseOthers(t *testing.T) 
 	probe, probeErr := server.Call(socket(home), protocol.Request{Command: protocol.PauseProbeCommand})
 
 	if err := errors.Join(statusErr, probeErr); err != nil || !probe.OK ||
-		!strings.Contains(status.Text, "by operator. Run: sfy resume.") || !strings.Contains(status.Text, "sfy pause --deny-others") {
+		!strings.HasPrefix(status.Text, "Paused since ") || !strings.Contains(status.Text, "sfy pause --deny-others") {
 		t.Errorf("status %+v, pause probe %+v, %v", status, probe, err)
 	}
 }
