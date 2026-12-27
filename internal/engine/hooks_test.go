@@ -47,7 +47,7 @@ func TestAHookReportAnswersWhileAMultiplexerCallHoldsTheLock(t *testing.T) {
 		}
 	}
 	remindsTheWorker := func(t *testing.T, v env) {
-		if !slices.Contains(v.l.sent, "worker-t1: "+reminder) {
+		if !slices.Contains(v.l.sent, marked("worker-t1: "+reminder, 1)) {
 			t.Fatalf("typed %q", v.l.sent)
 		}
 	}

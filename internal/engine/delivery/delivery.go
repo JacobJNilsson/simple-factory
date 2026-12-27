@@ -4,9 +4,9 @@
 // It types the text that a note hook took, when no other hook reports within signWait or the session reports that it is idle.
 // A later tick can send that text even when the session then runs a turn.
 // It types nothing else into a session that runs a turn as far as sfy knows.
-// When the provider can tell, a message that left the note file, or that sfy inbox printed, waits for a sign that it arrived.
-// sfy does not type the text of such a message.
-// Without a sign, sfy sends the message again, arrival.MaxSends times in all.
+// When the provider can tell, a message or plain note that left the note file, or that sfy inbox printed, waits for a sign that it arrived.
+// sfy does not type the take of such a text.
+// Without a sign, sfy sends it again, arrival.MaxSends times in all.
 package delivery
 
 import (
@@ -58,6 +58,8 @@ type Panes interface {
 type Channel interface {
 	// Deliver returns false, with nothing delivered, when the provider cannot. A non-empty messageID names the stored message that the text carries.
 	Deliver(name, text, messageID string) (delivered bool, err error)
+	// DeliverNote is Deliver for a plain note, whose id names the stored text of the note.
+	DeliverNote(name, text, id string) (delivered bool, err error)
 	// Stuck reports whether delivered text waits for a session that cannot take it.
 	Stuck(name string) bool
 	// Pending reports whether delivered text still waits for the session's hook to take it.
@@ -87,6 +89,8 @@ type Deps struct {
 	Channel Channel
 	Mailbox Mailbox
 	Now     func() time.Time
+	// NewID returns the id of a new plain note. Ids never repeat, and they sort in the order of the calls.
+	NewID func() string
 	// Logf receives one line for each note that sfy types or skips. It may be nil.
 	Logf func(format string, args ...any)
 	// Registered reports that the lead registered itself, so it has no session folder and no channel. It may be nil.
@@ -139,7 +143,7 @@ type session struct {
 	emptySince time.Time
 	// skipLogged is true after the log named this session as not alive, until it lives again.
 	skipLogged bool
-	// held lists the plain notes that wait until the session waits for input, oldest first.
+	// held lists the ids of the plain notes that wait until the session waits for input, oldest first.
 	held []string
 	// heldAt is when the oldest held note arrived. It is zero when nothing is held.
 	heldAt time.Time
@@ -175,7 +179,7 @@ func (s *session) holdReason() string {
 // takesTypedNote reports whether the session waits, or no hook reported anything of it since the last note or a turn.
 func (s *session) takesTypedNote() bool { return s.waiting || (!s.hookSince && !s.busy) }
 
-// take is one text that the hook took from the note file, with the ids of the messages that the text carries.
+// take is one text that the hook took from the note file, with the ids of the messages and plain notes that it carries.
 type take struct {
 	text string
 	ids  []string
@@ -249,7 +253,7 @@ func (d *Delivery) session(name string) *session {
 	return d.sessions[name]
 }
 
-// Forget drops the state of a session that ended or starts again, and with it any held note and command.
+// Forget drops the state of a session that ended or starts again, and with it any held command and every plain note.
 // It keeps the held texts of the operator, because nobody else holds a copy of them.
 // Each stored message gets a new count of sends.
 func (d *Delivery) Forget(name string) {
@@ -259,7 +263,7 @@ func (d *Delivery) Forget(name string) {
 		d.logf("%s starts anew, so sfy waits for signs again", name)
 	}
 	*s = session{heard: true, queued: slices.DeleteFunc(s.queued, isCommand)}
-	d.restartSends(name)
+	d.restartTexts(name)
 }
 
 // Ended drops the stored texts of a session that ended for good. Its messages stay in its inbox.
@@ -337,29 +341,85 @@ func (d *Delivery) Note(name, text string) (Outcome, error) {
 	if !d.reachable(name) {
 		return Skipped, nil
 	}
-	delivered, derr := d.deliver(name, text, "")
-	if derr != nil {
-		d.logf("delivery to %s failed, so sfy types the note: %v", name, derr)
+	t := d.newNote(name, text)
+	outcome, err := d.giveNote(t)
+	// The caller gets the error of a new note, so sfy does not send it again.
+	if err != nil {
+		err = errors.Join(err, d.d.Mailbox.DropTexts(name, []string{t.ID}))
+	}
+	return outcome, err
+}
+
+// newNote returns a plain note that is not stored yet.
+func (d *Delivery) newNote(name, body string) store.Text {
+	return store.Text{ID: d.d.NewID(), To: name, Kind: "note", Body: body, Created: d.d.Now()}
+}
+
+// giveNote gives a session a plain note as Note says, and stores what became of it.
+// A failed send stores t as it was.
+func (d *Delivery) giveNote(t store.Text) (Outcome, error) {
+	queued := t
+	queued.State = "queued"
+	// The note hook prints the note only while its stored text is queued, so the save comes first.
+	if err := d.d.Mailbox.SaveText(queued); err != nil {
+		return Given, err
+	}
+	delivered, err := d.deliverNote(queued)
+	if err != nil {
+		d.logf("delivery to %s failed, so sfy types the note: %v", t.To, err)
 	}
 	if delivered {
 		return Given, nil
 	}
-	s := d.session(name)
-	if s.waiting {
-		s.waiting, s.hookSince = false, false
-		return Given, d.typeNote(name, text)
+	s := d.session(t.To)
+	if !s.waiting {
+		d.logf("note held for %s until it waits", t.To)
+		return Held, d.holdNote(t)
 	}
-	s.hold(text, d.d.Now())
-	d.logf("note held for %s until it waits", name)
-	return Held, nil
+	s.waiting, s.hookSince = false, false
+	if err := d.typeNote(t.To, noteText(t)); err != nil {
+		return Given, errors.Join(err, d.d.Mailbox.SaveText(t))
+	}
+	// Without a channel nothing reads signs, so the send counts as delivered.
+	if !d.hasChannel(t.To) {
+		return Given, d.d.Mailbox.DropTexts(t.To, []string{t.ID})
+	}
+	return Given, d.saveGive(&queued)
 }
 
-// hold keeps a plain note until typeHeld gives it to the session.
-func (s *session) hold(note string, now time.Time) {
-	s.held = append(s.held, note)
-	if s.heldAt.IsZero() {
-		s.heldAt = now
+// holdNote stores a plain note and keeps it until typeHeld gives it to the session.
+func (d *Delivery) holdNote(t store.Text) error {
+	t.State = "held"
+	if err := d.d.Mailbox.SaveText(t); err != nil {
+		return err
 	}
+	s := d.session(t.To)
+	s.held = append(s.held, t.ID)
+	if s.heldAt.IsZero() {
+		s.heldAt = d.d.Now()
+	}
+	return nil
+}
+
+// holdReminder holds the reminder as a plain note, unless the session holds it already.
+func (d *Delivery) holdReminder(name, reminder string) error {
+	entries, err := d.entries(name)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(d.session(name).held, func(id string) bool { return entries[id].Body == reminder }) {
+		return nil
+	}
+	return d.holdNote(d.newNote(name, reminder))
+}
+
+// noteText renders a plain note as the session gets it, with its mark as the last line.
+func noteText(t store.Text) string {
+	text := arrival.EscapeMarks(strings.TrimRight(t.Body, "\n")) + "\n" + arrival.Mark(t.ID)
+	if t.Repeat {
+		text = arrival.Repeat + "\n" + text
+	}
+	return text
 }
 
 // Command types a slash command into a session that waits for input, and holds it until the next turn end or idle report otherwise.
@@ -509,10 +569,11 @@ func (d *Delivery) TurnEnded(name, reminder string) error {
 		return err
 	}
 	// The reminder goes out as the last held note, so a failed send keeps it. A kept one is not held twice.
-	if reminder != "" && !slices.Contains(s.held, reminder) {
-		s.hold(reminder, d.d.Now())
+	var holdErr error
+	if reminder != "" {
+		holdErr = d.holdReminder(name, reminder)
 	}
-	return errors.Join(d.typeHeld(name), d.noteUnreadAfterWait(name, s, "turn ended"))
+	return errors.Join(holdErr, d.typeHeld(name), d.noteUnreadAfterWait(name, s, "turn ended"))
 }
 
 // Idle records that a session waits for input and no turn just ended. Held texts and commands go to the session as TurnEnded gives them.
@@ -573,7 +634,7 @@ func (d *Delivery) releaseTexts(name string, s *session) {
 // Took records the text that the session's hook took from its note file, and marks the session busy.
 // The text may start no turn, so this report is no sign that one runs.
 // For a session that was not busy, Tick types the text when no other hook reports within signWait.
-// When the provider can tell whether texts arrive, each message in ids waits for its sign, and Tick does not type the text.
+// When the provider can tell whether texts arrive, each text in ids waits for its sign, and Tick does not type the take.
 // Otherwise the take marks the messages read.
 func (d *Delivery) Took(name, text string, ids ...string) {
 	s := d.hookSession(name)
@@ -909,21 +970,6 @@ func (d *Delivery) deliverMessages(name string, msgs []store.Message) bool {
 	return true
 }
 
-// note tells a session a line of text at once. The channel delivers it, and sfy types it when the channel cannot.
-func (d *Delivery) note(name, text string) error {
-	if !d.reachable(name) {
-		return nil
-	}
-	delivered, err := d.deliver(name, text, "")
-	if err != nil {
-		d.logf("delivery to %s failed, so sfy types the note: %v", name, err)
-	}
-	if delivered {
-		return nil
-	}
-	return d.typeNote(name, text)
-}
-
 // typeNote types the text into the pane. A session that cannot take delivered text also hears about the text that waits for it.
 func (d *Delivery) typeNote(name, text string) error {
 	if err := d.d.Panes.Send(name, text); err != nil {
@@ -938,13 +984,32 @@ func (d *Delivery) typeNote(name, text string) error {
 // typeHeld types the notes that waited for the session, oldest first. A failed send keeps that note and the later ones.
 func (d *Delivery) typeHeld(name string) error {
 	s := d.session(name)
+	if len(s.held) == 0 {
+		return nil
+	}
+	entries, err := d.entries(name)
+	if err != nil {
+		return err
+	}
 	for len(s.held) > 0 {
-		waiting, hookSince := s.waiting, s.hookSince
-		s.waiting, s.hookSince = false, false
-		if err := d.note(name, s.held[0]); err != nil {
-			// The session still waits, so a later tick tries again.
-			s.waiting, s.hookSince = waiting, hookSince
-			return err
+		t, found := entries[s.held[0]]
+		switch {
+		case !found:
+			// A sign of arrival removed the note while it waited for its repeat.
+		case !d.reachable(name):
+			if err := d.d.Mailbox.DropTexts(name, []string{t.ID}); err != nil {
+				return err
+			}
+		default:
+			waiting, hookSince := s.waiting, s.hookSince
+			// giveNote types only into a session that waits.
+			s.waiting = true
+			if _, err := d.giveNote(t); err != nil {
+				// The session still waits, so a later tick tries again.
+				s.waiting, s.hookSince = waiting, hookSince
+				return err
+			}
+			s.waiting, s.hookSince = false, false
 		}
 		s.held = s.held[1:]
 	}
@@ -964,12 +1029,20 @@ func (d *Delivery) hasChannel(name string) bool {
 	return d.d.Channel != nil && (name != lead || !d.d.Registered())
 }
 
-// deliver asks the channel to deliver text, when the session has one.
+// deliver asks the channel to deliver the text of a message, when the session has a channel.
 func (d *Delivery) deliver(name, text, messageID string) (bool, error) {
 	if !d.hasChannel(name) {
 		return false, nil
 	}
 	return d.d.Channel.Deliver(name, text, messageID)
+}
+
+// deliverNote asks the channel to deliver a plain note.
+func (d *Delivery) deliverNote(t store.Text) (bool, error) {
+	if !d.hasChannel(t.To) {
+		return false, nil
+	}
+	return d.d.Channel.DeliverNote(t.To, noteText(t), t.ID)
 }
 
 // noteDue reports whether a message arrived after the last note. An agent that ignores a note must not get it at every turn end.

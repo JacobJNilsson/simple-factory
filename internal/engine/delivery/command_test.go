@@ -64,7 +64,7 @@ func TestAHeldCommandIsTypedAtTheTurnEndAndTheHeldNoteWaitsForTheNextWait(t *tes
 	r.wantTyped("lead: /model opus")
 
 	r.idle("lead")
-	r.wantTyped("lead: /model opus", "lead: sfy restarted.")
+	r.wantTyped("lead: /model opus", marked("lead: sfy restarted.", 1))
 }
 
 func TestHeldCommandsAreTypedOnePerWait(t *testing.T) {
@@ -112,7 +112,7 @@ func TestATypedCommandKeepsTheTickFromTypingUntilTheNextWait(t *testing.T) {
 	r.wantTyped("lead: /compact")
 
 	r.idle("lead")
-	r.wantTyped("lead: /compact", "lead: sfy restarted.")
+	r.wantTyped("lead: /compact", marked("lead: sfy restarted.", 1))
 }
 
 func TestTickNeverTypesAHeldCommand(t *testing.T) {
