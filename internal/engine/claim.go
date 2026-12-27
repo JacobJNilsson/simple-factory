@@ -121,6 +121,17 @@ var claimEvents = map[string]func(task.Task) error{
 	"verdict pass":     allowsPass,
 	"verdict fail":     needsVerdict,
 	"escalated":        needsActive,
+	"pushed":           needsPushWait,
+}
+
+// commitID is the form of the sha of the event pushed, in a SHA-1 or a SHA-256 repo.
+var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+func needsPushWait(t task.Task) error {
+	if !t.AwaitsPush() {
+		return fmt.Errorf("task %s is %s, and this event needs a review that waits for its push", t.ID, t.State)
+	}
+	return nil
 }
 
 func allowsWork(t task.Task) error { return t.Allows(task.ActReportWork) }
@@ -170,6 +181,11 @@ func (e *Engine) claimReport(req protocol.Request) (string, error) {
 		return "", nil
 	}
 	name := strings.Join(req.Args[3:], " ")
+	// Only pushed has an argument that is not part of its name.
+	sha, pushed := strings.CutPrefix(name, "pushed ")
+	if pushed {
+		name = "pushed"
+	}
 	allows, ok := claimEvents[name]
 	if !ok {
 		return "", fmt.Errorf("%q is no event of a claimed task", name)
@@ -180,8 +196,11 @@ func (e *Engine) claimReport(req protocol.Request) (string, error) {
 	if len(req.Body) > maxEventText {
 		return "", fmt.Errorf("the text of an event has at most %d bytes", maxEventText)
 	}
+	if name == "pushed" && !commitID.MatchString(sha) {
+		return "", fmt.Errorf("%q is no commit. The event pushed needs 40 or 64 lower-case hex digits", sha)
+	}
 	t.Claim.Seq = seq
-	err = e.applyEvent(t, name, strings.TrimSpace(req.Body))
+	err = e.applyEvent(t, name, sha, strings.TrimSpace(req.Body))
 	var saved *savedError
 	switch {
 	case errors.As(err, &saved):
@@ -202,9 +221,11 @@ func endBlock(t *task.Task, agent string) {
 
 // applyEvent writes the files of an event, saves the task and then tells the lead.
 // Only done counts a round, and no event escalates at a limit of rounds, because the program applies its own.
-func (e *Engine) applyEvent(t task.Task, name, text string) error {
+func (e *Engine) applyEvent(t task.Task, name, sha, text string) error {
 	var err error
 	switch name {
+	case "pushed":
+		return e.applyPushed(t, sha, text)
 	case "blocked worker":
 		return e.block(t, e.workerOf(t), text)
 	case "blocked reviewer":
@@ -238,6 +259,37 @@ func (e *Engine) applyEvent(t task.Task, name, text string) error {
 	}
 	t.MoveTo(t.StatePosition())
 	return e.save(t)
+}
+
+// applyPushed brings the commit that the program pushed into the local task branch, and approves the task.
+func (e *Engine) applyPushed(t task.Task, sha, text string) error {
+	if err := e.fetchPushed(t, sha); err != nil {
+		e.logf("event \"pushed\" of task %s failed: %v", t.ID, err)
+		return fmt.Errorf("task %s: %w", t.ID, err)
+	}
+	if _, err := e.st.AddResult(t.ID, "worker", text); err != nil {
+		return err
+	}
+	if keepNote(&t, text) {
+		t.Pushed = text
+	}
+	if t.Existing != "" {
+		t.Lease = sha
+	}
+	t.Pending, t.Blocked = nil, task.Block{}
+	return e.approve(t, process.Position{List: "land", Agent: "integrate"}, true)
+}
+
+// fetchPushed asks the recorded push URL for the tip of the task branch, and fetches it only when it is sha.
+func (e *Engine) fetchPushed(t task.Task, sha string) error {
+	tip, err := e.w.ConfirmRemote(t, t.PushURL)
+	if err != nil {
+		return err
+	}
+	if tip != sha {
+		return fmt.Errorf("branch %s is at %q on the push URL, not at %s", t.Branch, tip, sha)
+	}
+	return e.w.FetchBranch(t, sha)
 }
 
 // claimed returns the claimed task of a session name, and false for any other name.
