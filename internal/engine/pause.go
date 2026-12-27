@@ -52,7 +52,7 @@ func (e *Engine) applyPause() error {
 		if err := e.st.SetPauseNoted(true); err != nil {
 			return err
 		}
-		if err := e.storeMessage(protocol.Lead, "sfy", fmt.Sprintf(pauseNote, p.By)); err != nil {
+		if err := e.storeMessage(protocol.Lead, "sfy", fmt.Sprintf(pauseNote, p.Who())); err != nil {
 			return errors.Join(err, e.st.SetPauseNoted(false))
 		}
 		return e.notes.Message(protocol.Lead, "new message")

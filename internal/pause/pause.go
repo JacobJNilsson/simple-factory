@@ -4,6 +4,7 @@ package pause
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,6 +20,8 @@ const (
 	File = "pause.json"
 	// AllFile is the file in the default factory folder that exists while all factories are paused.
 	AllFile = "pause-all.json"
+	// rightFile is the empty file in a factory folder whose lead may pause other factories.
+	rightFile = "pause-others"
 )
 
 // The callers that may pause a factory.
@@ -31,8 +34,23 @@ const (
 type Pause struct {
 	Since time.Time `json:"since"`
 	By    string    `json:"by"`
+	// Factory names the factory of the lead that set the pause.
+	Factory string `json:"factory,omitempty"`
 	// Except names the factories that a pause of all factories leaves alone.
 	Except []string `json:"except,omitempty"`
+}
+
+// Who names the setter of the pause for a text.
+func (p Pause) Who() string {
+	if p.By == Lead && p.Factory != "" {
+		return "the lead of factory " + p.Factory
+	}
+	return p.By
+}
+
+// Lifts reports whether the setter of p may end or change the pause set.
+func (p Pause) Lifts(set Pause) bool {
+	return p.By == Operator || (set.By == Lead && set.Factory == p.Factory)
 }
 
 // Read returns the pause that applies to the factory name with the folder home, and reports whether there is one.
@@ -40,7 +58,8 @@ type Pause struct {
 func Read(home, userHome, name string) (Pause, bool) {
 	own, hasOwn := ReadOwn(home)
 	all, hasAll := ReadAll(userHome)
-	if hasAll && !slices.Contains(all.Except, name) && (!hasOwn || own.By != Operator) {
+	hasAll = hasAll && !slices.Contains(all.Except, name)
+	if hasAll && (!hasOwn || (all.By == Operator && own.By != Operator)) {
 		return all, true
 	}
 	return own, hasOwn
@@ -79,36 +98,51 @@ func write(path string, p Pause) error {
 	return store.WriteFile(path, append(data, '\n'))
 }
 
-// Write pauses the factory for by and returns the pause of its file.
-// A pause that exists keeps its start, and a lead never replaces the operator.
-func Write(home, by string, now time.Time) (Pause, error) {
+// Write pauses the factory with the folder home and returns the pause of its file.
+// A pause that exists keeps its start, and a lead never replaces one.
+func Write(home string, want Pause) (Pause, error) {
 	// Only sfy up and sfy factory-folder create a factory folder.
 	if _, err := os.Stat(home); err != nil {
 		return Pause{}, err
 	}
 	p, paused := ReadOwn(home)
-	if paused && (p.By == by || by == Lead) {
+	if paused && (p.By == want.By || want.By == Lead) {
 		return p, nil
 	}
-	if !paused {
-		p.Since = now
+	if paused {
+		want.Since = p.Since
 	}
-	p.By = by
-	return p, write(filepath.Join(home, File), p)
+	return want, write(filepath.Join(home, File), want)
 }
 
-// WriteAll pauses all factories for the operator, except the named ones.
-// The new exceptions replace the old ones, and a pause that exists keeps its start.
-func WriteAll(userHome string, except []string, now time.Time) error {
+// WriteAll pauses all factories except those in want.Except. The new exceptions replace the old ones.
+// A lead changes only a pause that the lead of its own factory set, because an exception lifts a pause.
+func WriteAll(userHome string, want Pause) (Pause, error) {
 	p, paused := ReadAll(userHome)
-	if !paused {
-		p.Since = now
+	if paused {
+		if !want.Lifts(p) {
+			return Pause{}, fmt.Errorf("a pause of all factories by %s exists, so only its setter or the operator may change it", p.Who())
+		}
+		want.Since = p.Since
 	}
-	p.By, p.Except = Operator, except
 	if err := os.MkdirAll(config.DefaultHome(userHome), 0o700); err != nil {
-		return err
+		return Pause{}, err
 	}
-	return write(allPath(userHome), p)
+	return want, write(allPath(userHome), want)
+}
+
+// MayPauseOthers reports whether the lead of the factory with the folder home may pause other factories.
+func MayPauseOthers(home string) bool {
+	_, err := os.Lstat(filepath.Join(home, rightFile))
+	return err == nil
+}
+
+// SetMayPauseOthers turns that right on or off.
+func SetMayPauseOthers(home string, may bool) error {
+	if !may {
+		return remove(filepath.Join(home, rightFile))
+	}
+	return store.WriteFile(filepath.Join(home, rightFile), nil)
 }
 
 // Except adds the factory name to the exceptions of the pause of all factories. It does nothing when there is none.

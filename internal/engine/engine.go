@@ -124,6 +124,8 @@ type Engine struct {
 	slotWait map[string]time.Time
 	// pause reads the pause of the factory. Without it, the factory is never paused.
 	pause func() (pause.Pause, bool)
+	// mayPauseOthers reports whether the operator lets the lead pause other factories.
+	mayPauseOthers func() bool
 	// pausedShown is the pause that status.md shows, so a tick rewrites it after a pause or a resume.
 	pausedShown bool
 	// startHook may hold a queued task back. Without it, every ready task starts when a slot is free.
@@ -219,6 +221,13 @@ func (e *Engine) SetLog(w io.Writer) {
 	e.lock()
 	defer e.mu.Unlock()
 	e.log = w
+}
+
+// SetMayPauseOthers sets how the engine reads whether its lead may pause other factories.
+func (e *Engine) SetMayPauseOthers(read func() bool) {
+	e.lock()
+	defer e.mu.Unlock()
+	e.mayPauseOthers = read
 }
 
 // SetPause sets how the engine reads the pause of the factory.

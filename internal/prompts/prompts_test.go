@@ -202,7 +202,7 @@ var allowed = map[string][]string{
 	"worker":   {"report done", "report blocked", "report progress", "report pushed", "push", "inbox", "task list", "task show", "status"},
 	"reviewer": {"verdict pass", "verdict fail", "report blocked", "inbox", "task list", "task show", "status"},
 	"lead": {"task new", "task edit", "task share", "task queue", "task list", "task show", "task cancel", "task resume", "task feedback", "task complete", "task integrate", "task push", "task archive", "task remote", "claim return",
-		"send", "escalate", "unstick", "inbox", "status", "restart", "factories", "label"},
+		"send", "escalate", "unstick", "inbox", "status", "restart", "factories", "label", "pause", "resume"},
 }
 
 var command = regexp.MustCompile("`sfy ([^`]*)`")

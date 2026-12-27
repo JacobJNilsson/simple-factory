@@ -317,6 +317,8 @@ func handle(conn net.Conn, eng *engine.Engine, release string, maxLine int) bool
 		ans = protocol.Answer{Error: fmt.Sprintf("bad request: %v", err)}
 	case req.Command == protocol.FeaturesCommand:
 		ans = featuresAnswer(release)
+	case req.Command == protocol.PauseProbeCommand:
+		ans = protocol.Answer{OK: true}
 	default:
 		ans = safeHandle(eng, req)
 	}

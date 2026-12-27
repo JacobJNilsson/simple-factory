@@ -22,7 +22,7 @@ func (v env) setPause(t *testing.T, on bool) {
 	t.Helper()
 	err := pause.Remove(v.home)
 	if on {
-		_, err = pause.Write(v.home, pause.Operator, v.clock.now)
+		_, err = pause.Write(v.home, pause.Pause{Since: v.clock.now, By: pause.Operator})
 	}
 	if err != nil {
 		t.Fatal(err)

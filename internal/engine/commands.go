@@ -1266,7 +1266,10 @@ func (e *Engine) status(protocol.Request) (string, error) {
 	}
 	text := e.renderStatus(tasks)
 	if p, paused := e.paused(); paused {
-		text = fmt.Sprintf("Paused since %s by %s. Run: sfy resume.\n%s", p.Since.In(time.Local).Format("2006-01-02 15:04"), p.By, text)
+		text = fmt.Sprintf("Paused since %s by %s. Run: sfy resume.\n%s", p.Since.In(time.Local).Format("2006-01-02 15:04"), p.Who(), text)
+	}
+	if e.mayPauseOthers != nil && e.mayPauseOthers() {
+		text = "The lead may pause other factories. To stop that, run: sfy pause --deny-others.\n" + text
 	}
 	return text, nil
 }

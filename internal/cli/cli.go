@@ -95,12 +95,14 @@ const usage = `usage:
                        runs and proved its start, and not ready otherwise.
   sfy status
   sfy pause [<factory>]
-                       start no new worker in this factory (operator and lead) or the named one (operator only).
-                       Running sessions end their turn.
+                       start no new worker in this factory or the named one. Running sessions end their turn.
   sfy pause --all [--except <factory>,...]
-                       pause all factories, except the named ones (operator only)
+                       pause all factories, except the named ones
   sfy resume [<factory>|--all]
-                       end a pause. A lead ends only a pause of its own factory that a lead set.
+                       end a pause. A lead ends only a pause that the lead of its factory set.
+                       A lead pauses or resumes another factory or all only when the operator allowed it.
+  sfy pause --allow-others|--deny-others
+                       allow this factory's lead to pause other factories, or deny it (operator only)
   sfy down             stop the sfy process, the workers and the reviewers, and keep the lead running (operator only)
   sfy restart [--update] [--headless]
                        restart the sfy process and keep the agents running (--update upgrades sfy first,
@@ -302,7 +304,7 @@ func Run(args []string, env func(string) string, stdin io.Reader, stdout, stderr
 	case len(args) >= 1 && args[0] == "hook":
 		code, err = runHook(args[1:], env, stdin, stdout, stderr)
 	case len(args) >= 1 && (args[0] == "pause" || args[0] == "resume"):
-		err = runPause(args, env, stdout)
+		err = runPause(args, env, stdout, stderr)
 	default:
 		code, err = runCommand(args, env, stdin, stdout, stderr)
 	}

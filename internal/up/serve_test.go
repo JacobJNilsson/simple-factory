@@ -11,9 +11,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
+	"github.com/JacobJNilsson/simple-factory/internal/pause"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
@@ -254,6 +256,39 @@ func TestServeSharesNoFileThatAWorkerMayNotRead(t *testing.T) {
 		if !strings.Contains(ans.Error, path+": workers may not read ") {
 			t.Errorf("answer %+v does not refuse %s", ans, path)
 		}
+	}
+}
+
+// sfy pause takes a process that refuses the probe for one that reads no pause of all factories.
+func TestServeReadsThePauseOfAllFactoriesAndTheRightToPauseOthers(t *testing.T) {
+	// A short folder keeps the socket path within the system limit.
+	home, err := os.MkdirTemp("", "fp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	userHome := t.TempDir()
+	writeTestFile(t, filepath.Join(home, "config.toml"), multiplexerConfig(home, "stopped"))
+	_, err = pause.WriteAll(userHome, pause.Pause{Since: time.Now(), By: pause.Operator})
+	if err := errors.Join(err, pause.SetMayPauseOthers(home, true)); err != nil {
+		t.Fatal(err)
+	}
+	env := func(k string) string { return map[string]string{"HOME": userHome, "SFY_HOME": home}[k] }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Serve(ctx, env, io.Discard, "") }()
+	t.Cleanup(func() {
+		cancel()
+		waitExited(t, done)
+	})
+	waitAnswering(t, socket(home))
+
+	status, statusErr := server.Call(socket(home), protocol.Request{Command: "status"})
+	probe, probeErr := server.Call(socket(home), protocol.Request{Command: protocol.PauseProbeCommand})
+
+	if err := errors.Join(statusErr, probeErr); err != nil || !probe.OK ||
+		!strings.Contains(status.Text, "by operator. Run: sfy resume.") || !strings.Contains(status.Text, "sfy pause --deny-others") {
+		t.Errorf("status %+v, pause probe %+v, %v", status, probe, err)
 	}
 }
 
