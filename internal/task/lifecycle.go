@@ -174,9 +174,9 @@ func (t *Task) ReleasePush() {
 	t.State, t.Released, t.Pushing = Review, true, true
 }
 
-// Approve moves a task in review to approved. A task that waited for a push no longer waits.
+// Approve moves a task in review to approved. A task that waited for a push no longer waits, and a claim ends.
 func (t *Task) Approve() {
-	t.State, t.Pushing, t.SlotWait = Approved, false, time.Time{}
+	t.State, t.Pushing, t.SlotWait, t.Claim = Approved, false, time.Time{}, Claim{}
 }
 
 // Complete moves an approved task to done.

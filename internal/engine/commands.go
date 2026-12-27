@@ -1056,10 +1056,13 @@ func (e *Engine) approve(t task.Task, at process.Position, pushed bool) error {
 		note += "\n\n" + a.Message
 	}
 	if err := e.message("lead", "sfy", note); err != nil {
-		return err
+		return &savedError{err}
 	}
 	// The work is finished, so both sessions end. The workspace stays until the lead completes the task.
-	return e.endApproved(t)
+	if err := e.endApproved(t); err != nil {
+		return &savedError{err}
+	}
+	return nil
 }
 
 // approveNote returns the note that tells the lead to integrate an approved task as its prompt says, or to leave it for the operator.
