@@ -97,7 +97,7 @@ func (d *Delivery) giveMessages(name string, ids []string) {
 }
 
 // saveGive counts one send of t and stores it.
-// For a guarded session the send also marks the message read.
+// For a guarded session the send also marks a message read.
 func (d *Delivery) saveGive(t *store.Text) error {
 	t.Repeat = false
 	d.give(t)
@@ -132,8 +132,10 @@ func (d *Delivery) give(t *store.Text) {
 	t.GivenAt, t.WaitFrom = d.d.Now(), d.d.Now()
 }
 
-// restartTexts drops the plain notes of the session and gives each stored message arrival.MaxSends gives again, also a lost one.
-// A note speaks of the old session, and a new conversation holds no earlier message.
+// restartTexts drops the plain notes of the session, which speak of the old session.
+// It gives each stored message and typed text arrival.MaxSends gives again, also a lost one.
+// A new conversation does not hold an earlier text, so sfy needs the sends again.
+// A resumed one may hold it, and then the sign of the text settles it.
 func (d *Delivery) restartTexts(name string) {
 	texts, err := d.d.Mailbox.Texts(name)
 	if err != nil {
@@ -144,8 +146,6 @@ func (d *Delivery) restartTexts(name string) {
 	for _, t := range texts {
 		if t.Kind == "note" {
 			notes = append(notes, t.ID)
-		}
-		if t.Kind != "message" {
 			continue
 		}
 		t.Sends = 0
@@ -228,8 +228,11 @@ func (d *Delivery) doStep(s *session, down bool, t store.Text, sign arrival.Sign
 		t.WaitFrom = d.d.Now()
 		return d.d.Mailbox.SaveText(t)
 	case arrival.Resend:
-		if t.Kind == "note" {
+		switch t.Kind {
+		case "note":
 			return d.resendNote(t)
+		case "typed":
+			return d.resendText(down, t)
 		}
 		return d.resendMessage(s, down, t)
 	case arrival.GiveUp:
@@ -308,6 +311,17 @@ func (d *Delivery) resendNote(t store.Text) error {
 	t.Repeat = true
 	_, err := d.giveNote(t)
 	return d.ignoreGone(t.To, err)
+}
+
+// resendText holds the typed text of t again, on the same entry, so typeTexts types it as a repeat.
+// A session that is not alive gets nothing, so the entry stays given and a later tick tries again.
+func (d *Delivery) resendText(down bool, t store.Text) error {
+	if down || !d.reachable(t.To) {
+		return nil
+	}
+	t.State, t.Repeat = "held", true
+	d.logf("text %s to %s held to be typed again: no sign that it arrived", t.ID, t.To)
+	return d.d.Mailbox.SaveText(t)
 }
 
 // unreadMessage returns the unread message with id. The result is empty when the message was read or is gone.

@@ -5,12 +5,127 @@ package delivery_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/arrival"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
 )
+
+const (
+	typedFirst  = "lead: Web: x\n[sfy-id note-1]"
+	typedRepeat = "lead: " + arrival.Repeat + "\nWeb: x\n[sfy-id note-1]"
+)
+
+// wantSent checks what sfy typed, with every mark line.
+func (r *rig) wantSent(want ...string) {
+	r.t.Helper()
+	if !slices.Equal(r.panes.sent, want) {
+		r.t.Fatalf("typed %q, want %q", r.panes.sent, want)
+	}
+}
+
+func (r *rig) sendText() {
+	r.t.Helper()
+	_, err := r.d.Text("lead", "Web: x")
+	if err != nil {
+		r.t.Fatalf("Text: %s", err)
+	}
+}
+
+// A typed text that the pane or Claude Code swallowed stays stored, so sfy can type it again.
+func TestLossOfTypedText(t *testing.T) {
+	r := newSignRig(t)
+
+	r.sendText()
+
+	n := r.d.TextCount("lead")
+	if n != 0 {
+		t.Fatalf("TextCount %d, want 0", n)
+	}
+	r.wantEntry("lead", "given", 1)
+}
+
+func TestATypedTextWithoutASignIsTypedAgain(t *testing.T) {
+	r := newSignRig(t)
+	r.sendText()
+
+	r.advance(arrival.Wait)
+	r.tick("lead")
+
+	r.wantSent(typedFirst, typedRepeat)
+	r.wantEntry("lead", "given", 2)
+	r.advance(arrival.Wait)
+	r.tick("lead")
+	r.advance(arrival.Wait)
+	r.tick("lead")
+	r.wantEntry("lead", "lost", 3)
+}
+
+func TestAHeldTextSurvivesAKill(t *testing.T) {
+	r := newSignRig(t)
+	r.d.Prompted("lead")
+	r.sendText()
+	r.wantNothingTyped()
+
+	r.restart()
+	r.d.ToolDone("lead")
+
+	r.wantSent(typedFirst)
+}
+
+func TestAStartKeepsTheOpenTexts(t *testing.T) {
+	cases := []struct {
+		name  string
+		sign  arrival.State
+		typed []string
+		// state is empty when sfy keeps no entry.
+		state string
+		sends int
+	}{
+		{name: "new conversation", sign: arrival.NotYet, typed: []string{typedFirst, typedRepeat}, state: "given", sends: 1},
+		{name: "resume", sign: arrival.Arrived, typed: []string{typedFirst}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+			r.sendText()
+			r.d.Forget("lead")
+			r.ch.signs["note-1"] = arrival.Sign{State: c.sign}
+
+			r.advance(arrival.Wait)
+			r.tick("lead")
+
+			r.wantSent(c.typed...)
+			r.wantEntry("lead", c.state, c.sends)
+		})
+	}
+}
+
+// A handed-over text becomes a new message, so only its first line can tell the lead that it may have the text.
+func TestHandOverTextsSaysThatATextIsARepeat(t *testing.T) {
+	r := newSignRig(t)
+	r.sendText()
+	r.d.Prompted("lead")
+	r.advance(arrival.Wait)
+	r.tick("lead")
+	var handed []string
+
+	err := r.d.HandOverTexts("lead", func(text string) error {
+		handed = append(handed, text)
+		return nil
+	})
+
+	if err != nil {
+		t.Fatalf("HandOverTexts: %s", err)
+	}
+	if want := []string{arrival.Repeat + "\nWeb: x"}; !slices.Equal(handed, want) {
+		t.Fatalf("handed %q, want %q", handed, want)
+	}
+	r.wantEntry("lead", "", 0)
+}
 
 func TestTextDuringATurn(t *testing.T) {
 	tests := []struct {
@@ -51,7 +166,8 @@ func TestTextDuringATurn(t *testing.T) {
 			if err != nil || outcome != tc.want {
 				t.Fatalf("outcome %v, err %v", outcome, err)
 			}
-			if got := r.panes.sent[before:]; len(got) != len(tc.typed) || (len(got) > 0 && got[0] != tc.typed[0]) {
+			got := unmarked(r.panes.sent[before:])
+			if len(got) != len(tc.typed) || (len(got) > 0 && got[0] != tc.typed[0]) {
 				t.Fatalf("typed %q, want %q", got, tc.typed)
 			}
 		})
@@ -68,7 +184,9 @@ func TestTwoTextsDuringOneTurnAreBothTypedInOrder(t *testing.T) {
 		}
 	}
 
-	r.wantTyped("lead: Web: one", "lead: Web: two")
+	r.wantTypedUnmarked("lead: Web: one", "lead: Web: two")
+	// The provider of this rig cannot tell whether texts arrive, so sfy keeps none.
+	r.wantEntry("lead", "", 0)
 }
 
 func TestTextsHeldAtADialogAreAllTypedInOrderWhenItCloses(t *testing.T) {
@@ -99,13 +217,13 @@ func TestTextsHeldAtADialogAreAllTypedInOrderWhenItCloses(t *testing.T) {
 
 			tc.close(r)
 
-			r.wantTyped("lead: Web: one", "lead: Web: two", "lead: Web: three")
+			r.wantTypedUnmarked("lead: Web: one", "lead: Web: two", "lead: Web: three")
 			if !strings.Contains(r.log.String(), "text held for lead: a permission prompt or a question is open\n") {
 				t.Fatalf("log %q", r.log.String())
 			}
 			// The held command waits for a turn end of its own.
 			r.turnEnded("lead")
-			r.wantTyped("lead: Web: one", "lead: Web: two", "lead: Web: three", "lead: /model opus")
+			r.wantTypedUnmarked("lead: Web: one", "lead: Web: two", "lead: Web: three", "lead: /model opus")
 		})
 	}
 }
@@ -118,14 +236,14 @@ func TestAHeldTextThatFailsToSendIsSentAgainAtTheNextTickAndNeverLogged(t *testi
 			t.Fatal(err)
 		}
 	}
-	r.panes.sendErr, r.panes.failOn = errors.New("no pane"), "Web: secret one"
+	r.panes.sendErr, r.panes.failOn = errors.New("no pane"), "Web: secret one\n[sfy-id note-1]"
 	r.d.Busy("lead")
 	r.wantNothingTyped()
 	r.panes.sendErr = nil
 
 	r.tick("lead")
 
-	r.wantTyped("lead: Web: secret one", "lead: Web: secret two")
+	r.wantTypedUnmarked("lead: Web: secret one", "lead: Web: secret two")
 	got := r.log.String()
 	if !strings.Contains(got, "typing a held text to lead failed: no pane\n") || strings.Contains(got, "secret") {
 		t.Fatalf("log %q", got)
@@ -146,12 +264,12 @@ func TestATextThatAlwaysFailsToSendStopsNoTypedNote(t *testing.T) {
 		{"a message during the turn", func(r *rig) { r.message("lead", "hi") }, func(*rig) {}, []string{"lead: New message. Run: sfy inbox"}},
 		// The note is typed when the message arrives, and again after the resend wait.
 		{"a message after the turn", func(*rig) {}, func(r *rig) { r.message("lead", "hi") }, []string{"lead: New message. Run: sfy inbox", "lead: New message. Run: sfy inbox"}},
-		{"a held note", note, func(*rig) {}, []string{marked("lead: sfy restarted.", 1)}},
+		{"a held note", note, func(*rig) {}, []string{"lead: sfy restarted."}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
-			r.panes.sendErr, r.panes.failOn = errors.New("command too long"), "Web: stuck"
+			r.panes.sendErr, r.panes.failOn = errors.New("command too long"), "Web: stuck\n[sfy-id note-1]"
 			r.d.Prompted("lead")
 			if _, err := r.d.Text("lead", "Web: stuck"); err != nil {
 				t.Fatal(err)
@@ -168,7 +286,7 @@ func TestATextThatAlwaysFailsToSendStopsNoTypedNote(t *testing.T) {
 			if err == nil {
 				t.Fatal("Tick hides the failed send")
 			}
-			r.wantTyped(tc.typed...)
+			r.wantTypedUnmarked(tc.typed...)
 		})
 	}
 }
@@ -193,7 +311,7 @@ func TestHandOverTextsKeepsATextThatItCannotHandOver(t *testing.T) {
 		t.Fatal("HandOverTexts hides the failure")
 	}
 	r.d.Busy("lead")
-	r.wantTyped("lead: Web: one")
+	r.wantTypedUnmarked("lead: Web: one")
 }
 
 func TestTheFirstHookOfAStartedSessionTypesTheHeldTexts(t *testing.T) {
@@ -221,7 +339,7 @@ func TestTheFirstHookOfAStartedSessionTypesTheHeldTexts(t *testing.T) {
 
 			tc.hook(r)
 
-			r.wantTyped("lead: Web: early")
+			r.wantTypedUnmarked("lead: Web: early")
 		})
 	}
 }

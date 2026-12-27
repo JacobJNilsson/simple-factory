@@ -7,6 +7,7 @@
 // When the provider can tell, a message or plain note that left the note file, or that sfy inbox printed, waits for a sign that it arrived.
 // sfy does not type the take of such a text.
 // Without a sign, sfy sends it again, arrival.MaxSends times in all.
+// The operator's text is stored until its sign, so it survives a restart, and sfy types it again in the same way.
 package delivery
 
 import (
@@ -89,7 +90,7 @@ type Deps struct {
 	Channel Channel
 	Mailbox Mailbox
 	Now     func() time.Time
-	// NewID returns the id of a new plain note. Ids never repeat, and they sort in the order of the calls.
+	// NewID returns the id of a new plain note or typed text. It differs from the id of each stored message, and ids sort in the order of the calls.
 	NewID func() string
 	// Logf receives one line for each note that sfy types or skips. It may be nil.
 	Logf func(format string, args ...any)
@@ -147,8 +148,8 @@ type session struct {
 	held []string
 	// heldAt is when the oldest held note arrived. It is zero when nothing is held.
 	heldAt time.Time
-	// queued lists held commands and texts, oldest first. A command waits until the session waits for input, and a text waits as holdReason says.
-	queued []typed
+	// queued lists the held slash commands, oldest first. Each waits until the session waits for input.
+	queued []string
 	// waitedAt is when the session last reported a turn end or an idle state. It is zero until such a report comes.
 	waitedAt time.Time
 	// cannotTellLogged is true after the log said that sfy cannot tell whether texts reach the session.
@@ -157,12 +158,6 @@ type session struct {
 	lostInRow int
 	// guarded is true while sfy counts each text that leaves the note file as delivered, after lostLimit lost texts in a row.
 	guarded bool
-}
-
-// typed is one line of input that sfy types into a pane. A private line never reaches the log.
-type typed struct {
-	text    string
-	private bool
 }
 
 // holdReason says why sfy holds the operator's text for the session. It is empty when sfy types the text at once.
@@ -254,15 +249,14 @@ func (d *Delivery) session(name string) *session {
 }
 
 // Forget drops the state of a session that ended or starts again, and with it any held command and every plain note.
-// It keeps the held texts of the operator, because nobody else holds a copy of them.
-// Each stored message gets a new count of sends.
+// Each stored message and text of the operator stays, and gets a new count of sends.
 func (d *Delivery) Forget(name string) {
 	s := d.session(name)
 	// A new start may run another version of the agent CLI, whose transcript sfy can read.
 	if s.guarded {
 		d.logf("%s starts anew, so sfy waits for signs again", name)
 	}
-	*s = session{heard: true, queued: slices.DeleteFunc(s.queued, isCommand)}
+	*s = session{heard: true}
 	d.restartTexts(name)
 }
 
@@ -430,10 +424,10 @@ func (d *Delivery) Command(name, text string) (Outcome, error) {
 	}
 	s := d.session(name)
 	// A command whose send failed stays queued, so a newer command waits behind it.
-	if s.waiting && s.hookedAt.IsZero() && len(s.held) == 0 && !slices.ContainsFunc(s.queued, isCommand) {
-		return Given, d.typeCommand(name, s, typed{text: text})
+	if s.waiting && s.hookedAt.IsZero() && len(s.held) == 0 && len(s.queued) == 0 {
+		return Given, d.typeCommand(name, s, text)
 	}
-	s.queued = append(s.queued, typed{text: text})
+	s.queued = append(s.queued, text)
 	d.logf("command held for %s until it waits", name)
 	return Held, nil
 }
@@ -445,7 +439,10 @@ func (d *Delivery) Text(name, text string) (Outcome, error) {
 		return Skipped, nil
 	}
 	s := d.session(name)
-	s.queued = append(s.queued, typed{text: text, private: true})
+	held := store.Text{ID: d.d.NewID(), To: name, Kind: "typed", Body: text, State: "held", Private: true, Created: d.d.Now()}
+	if err := d.d.Mailbox.SaveText(held); err != nil {
+		return Given, err
+	}
 	if reason := s.holdReason(); reason != "" {
 		d.logf("text held for %s: %s", name, reason)
 		return Held, nil
@@ -467,91 +464,113 @@ func (d *Delivery) typeTexts(name string, s *session) (bool, error) {
 	if s.holdReason() != "" {
 		return false, nil
 	}
-	tried := false
-	for i := slices.IndexFunc(s.queued, isText); i >= 0; i = slices.IndexFunc(s.queued, isText) {
-		tried = true
-		if err := d.typeQueuedAt(name, s, i); err != nil {
-			return tried, err
+	held, err := d.heldTexts(name)
+	if err != nil {
+		return false, err
+	}
+	for _, t := range held {
+		if err := d.typeText(s, t); err != nil {
+			return true, err
 		}
 	}
-	return tried, nil
+	return len(held) > 0, nil
 }
 
-// typeQueuedAt types the command or text at i of the queue, and drops it only when the send succeeds.
-func (d *Delivery) typeQueuedAt(name string, s *session, i int) error {
-	waiting, hookSince := s.waiting, s.hookSince
-	if err := d.typeCommand(name, s, s.queued[i]); err != nil {
-		// A line that always fails must not stop the typed notes, so a failed send leaves the wait as it was.
-		s.waiting, s.hookSince = waiting, hookSince
+// typeText types one held text with its mark. The text then waits for its sign of arrival.
+// When the provider cannot tell, sfy counts the send as the arrival and drops the text.
+func (d *Delivery) typeText(s *session, t store.Text) error {
+	if s.busy {
+		d.logf("text typed to %s during its turn", t.To)
+	} else {
+		d.logf("text typed to %s", t.To)
+	}
+	line := arrival.EscapeMarks(t.Body) + "\n" + arrival.Mark(t.ID)
+	if t.Repeat {
+		line = arrival.Repeat + "\n" + line
+	}
+	if err := d.typeInput(t.To, s, line); err != nil {
 		return err
 	}
-	s.queued = slices.Delete(s.queued, i, i+1)
-	return nil
+	if !d.canTell(t.To) {
+		return d.d.Mailbox.DropTexts(t.To, []string{t.ID})
+	}
+	return d.saveGive(&t)
 }
 
-func isText(t typed) bool { return t.private }
-
-func isCommand(t typed) bool { return !t.private }
+// typeInput types a line that the session takes as the operator's input. The session then counts as busy until its next hook,
+// because nobody has checked which hooks a built-in command fires. The tick types no note in that state.
+// A line that always fails must not stop the typed notes, so a failed send leaves the wait as it was.
+func (d *Delivery) typeInput(name string, s *session, line string) error {
+	waiting, hookSince := s.waiting, s.hookSince
+	s.waiting, s.hookSince = false, true
+	err := d.d.Panes.Send(name, line)
+	if err != nil {
+		s.waiting, s.hookSince = waiting, hookSince
+	}
+	return err
+}
 
 // CancelCommands drops the held commands of a session and returns how many it dropped.
 func (d *Delivery) CancelCommands(name string) int {
 	s := d.session(name)
 	n := len(s.queued)
-	s.queued = slices.DeleteFunc(s.queued, isCommand)
-	return n - len(s.queued)
+	s.queued = nil
+	return n
+}
+
+// heldTexts returns the texts of the operator that sfy still has to type into the session, oldest first.
+func (d *Delivery) heldTexts(name string) ([]store.Text, error) {
+	texts, err := d.d.Mailbox.Texts(name)
+	return slices.DeleteFunc(texts, func(t store.Text) bool { return t.Kind != "typed" || t.State != "held" }), err
 }
 
 // TextCount returns how many texts of the operator sfy holds for the session.
 func (d *Delivery) TextCount(name string) int {
-	n := 0
-	for _, t := range d.session(name).queued {
-		if isText(t) {
-			n++
-		}
+	held, err := d.heldTexts(name)
+	if err != nil {
+		d.logf("reading the texts of %s failed: %v", name, err)
 	}
-	return n
+	return len(held)
 }
 
-// HandOverTexts gives each held text of a session to take, oldest first.
-// A text stays held when take fails for it.
+// HandOverTexts gives each held text of a session to take, oldest first, and drops it.
+// A text that sfy typed before starts with arrival.Repeat. A text stays held when take fails for it.
 func (d *Delivery) HandOverTexts(name string, take func(text string) error) error {
-	s := d.session(name)
-	var errs []error
-	s.queued = slices.DeleteFunc(s.queued, func(t typed) bool {
-		if !isText(t) {
-			return false
+	held, err := d.heldTexts(name)
+	errs := []error{err}
+	for _, t := range held {
+		body := t.Body
+		if t.Repeat {
+			body = arrival.Repeat + "\n" + body
 		}
-		err := take(t.text)
-		errs = append(errs, err)
-		return err == nil
-	})
+		if err := take(body); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		errs = append(errs, d.d.Mailbox.DropTexts(name, []string{t.ID}))
+	}
 	return errors.Join(errs...)
 }
 
-// typeCommand types one command or text, and the session then counts as busy until its next hook, because nobody has checked which hooks a built-in command fires.
-// The tick types and resends nothing in that state.
-func (d *Delivery) typeCommand(name string, s *session, t typed) error {
-	s.waiting, s.hookSince = false, true
-	switch {
-	case t.private && s.busy:
-		d.logf("text typed to %s during its turn", name)
-	case t.private:
-		d.logf("text typed to %s", name)
-	default:
-		d.logf("command typed to %s: %s", name, t.text)
-	}
-	return d.d.Panes.Send(name, t.text)
+func (d *Delivery) typeCommand(name string, s *session, command string) error {
+	d.logf("command typed to %s: %s", name, command)
+	return d.typeInput(name, s, command)
 }
 
-// typeQueued types every held text, or with none the oldest held command, and reports whether it typed one.
+// typeQueued types every held text, or with none the oldest held command, and reports whether it tried to.
+// A command stays held until its send succeeds.
 func (d *Delivery) typeQueued(name string, s *session) (bool, error) {
-	if typed, err := d.typeTexts(name, s); typed {
+	if typed, err := d.typeTexts(name, s); typed || err != nil {
 		return true, err
 	}
 	if len(s.queued) == 0 {
 		return false, nil
 	}
-	return true, d.typeQueuedAt(name, s, 0)
+	if err := d.typeCommand(name, s, s.queued[0]); err != nil {
+		return true, err
+	}
+	s.queued = s.queued[1:]
+	return true, nil
 }
 
 // TurnEnded records the end of a turn and types the held texts. With none, it types one held command, or else a non-empty reminder.
@@ -733,7 +752,7 @@ func (d *Delivery) tickOne(name string) error {
 	}
 	errs := []error{d.checkSigns(name, s, down)}
 	// No hook reports that sfy's own interrupt closed a dialog, so a tick types the texts that waited for it.
-	if len(s.queued) > 0 && d.reachable(name) {
+	if d.TextCount(name) > 0 && d.reachable(name) {
 		_, err := d.typeTexts(name, s)
 		errs = append(errs, err)
 	}
