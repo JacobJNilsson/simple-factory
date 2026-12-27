@@ -145,7 +145,7 @@ func TestCancelCommandsDropsTheHeldCommandsAndKeepsTheHeldText(t *testing.T) {
 	if dropped != 2 {
 		t.Errorf("dropped %d, want 2", dropped)
 	}
-	r.wantTyped("lead: Web: kept")
+	r.wantTypedUnmarked("lead: Web: kept")
 }
 
 func TestACommandToADeadSessionIsSkipped(t *testing.T) {

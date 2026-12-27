@@ -156,7 +156,8 @@ func TestReportsThatNoCommandFollowsApplyBetweenTickStepsAndInTheBackground(t *t
 	mustOK(t, v.run("lead", "", "hook tool-done", ""))
 	(*held)[0]()
 
-	if !slices.Contains(afterTick, "lead: Web: tick") || !slices.Contains(v.l.sent, "lead: Web: applier") {
+	ticked, got := unmarked(afterTick), unmarked(v.l.sent)
+	if !slices.Contains(ticked, "lead: Web: tick") || !slices.Contains(got, "lead: Web: applier") {
 		t.Fatalf("typed %q", v.l.sent)
 	}
 }
@@ -320,7 +321,8 @@ func TestHandOverTextsAppliesTheWaitingReportsFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"lead: Web: later"}; !slices.Equal(v.l.sent, want) {
+	got := unmarked(v.l.sent)
+	if want := []string{"lead: Web: later"}; !slices.Equal(got, want) {
 		t.Fatalf("typed %q, want %q", v.l.sent, want)
 	}
 	if got := v.inbox(t, "lead"); len(got) != 0 {

@@ -222,9 +222,27 @@ func (r *rig) unread(name string) []store.Message {
 	return msgs
 }
 
+// unmarked returns the sent lines without their mark lines, for a test that is not about marks.
+func unmarked(sent []string) []string {
+	out := slices.Clone(sent)
+	for i := range out {
+		out[i], _, _ = strings.Cut(out[i], "\n[sfy-id ")
+	}
+	return out
+}
+
 func (r *rig) wantTyped(want ...string) {
 	r.t.Helper()
 	if !slices.Equal(r.panes.sent, want) {
+		r.t.Fatalf("typed %q, want %q", r.panes.sent, want)
+	}
+}
+
+// wantTypedUnmarked checks what sfy typed, apart from the mark lines.
+func (r *rig) wantTypedUnmarked(want ...string) {
+	r.t.Helper()
+	got := unmarked(r.panes.sent)
+	if !slices.Equal(got, want) {
 		r.t.Fatalf("typed %q, want %q", r.panes.sent, want)
 	}
 }
@@ -1417,7 +1435,7 @@ func TestForgetKeepsAHeldText(t *testing.T) {
 	r.d.Forget("lead")
 	r.idle("lead")
 
-	r.wantTyped("lead: Web: kept")
+	r.wantTypedUnmarked("lead: Web: kept")
 }
 
 func TestForgetMakesASessionBusyAgain(t *testing.T) {
@@ -1451,12 +1469,13 @@ func TestAHeldSessionGetsNoNewMessageNote(t *testing.T) {
 // firstID is the id of the first message that a rig stores.
 const firstID = "000001"
 
-// newSignRig builds a rig whose channel delivers and can tell. The first message has not arrived yet.
+// newSignRig builds a rig whose channel delivers and can tell. The first message and the first typed text have not arrived yet.
 func newSignRig(t *testing.T) *rig {
 	t.Helper()
 	r := newRig(t)
 	r.ch.canDeliver, r.ch.canTell = true, true
 	r.ch.signs[firstID] = arrival.Sign{State: arrival.NotYet}
+	r.ch.signs["note-1"] = arrival.Sign{State: arrival.NotYet}
 	return r
 }
 

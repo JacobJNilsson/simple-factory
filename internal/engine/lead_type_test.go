@@ -16,7 +16,8 @@ func TestLeadTypeTypesTwoTextsInARowIntoALeadThatWaits(t *testing.T) {
 	mustOK(t, v.run("", "", "lead type", "Web: one"))
 	mustOK(t, v.run("", "", "lead type", "Web: two"))
 
-	if want := []string{"lead: Web: one", "lead: Web: two"}; !slices.Equal(v.l.sent, want) {
+	got := unmarked(v.l.sent)
+	if want := []string{"lead: Web: one", "lead: Web: two"}; !slices.Equal(got, want) {
 		t.Fatalf("typed %q, want %q", v.l.sent, want)
 	}
 }
@@ -53,7 +54,8 @@ func TestLeadTypeNamesWhyItHoldsTheTextForAStartingLead(t *testing.T) {
 				t.Fatalf("typed %q, text %q", v.l.sent[before:], a.Text)
 			}
 			mustOK(t, v.run("lead", "", "hook busy", ""))
-			if got := v.l.sent[before:]; !slices.Equal(got, []string{"lead: Web: early"}) {
+			got := unmarked(v.l.sent[before:])
+			if !slices.Equal(got, []string{"lead: Web: early"}) {
 				t.Fatalf("typed %q", got)
 			}
 		})
@@ -76,7 +78,8 @@ func TestLeadTypeTypesTheTextIntoALeadThatWaits(t *testing.T) {
 			a := v.run("", "", "lead type", tc.text)
 
 			mustOK(t, a)
-			if want := []string{"lead: " + tc.text}; !slices.Equal(v.l.sent, want) || a.Text != "Typed the text." {
+			got := unmarked(v.l.sent)
+			if want := []string{"lead: " + tc.text}; !slices.Equal(got, want) || a.Text != "Typed the text." {
 				t.Fatalf("typed %q, text %q", v.l.sent, a.Text)
 			}
 		})
@@ -96,7 +99,8 @@ func TestLeadTypeHoldsTheTextWhileThePermissionPromptIsOpen(t *testing.T) {
 		t.Fatalf("typed %q, text %q", v.l.sent, a.Text)
 	}
 	mustOK(t, v.run("lead", "", "hook turn-ended", ""))
-	if want := []string{"lead: Web: later"}; !slices.Equal(v.l.sent, want) {
+	got := unmarked(v.l.sent)
+	if want := []string{"lead: Web: later"}; !slices.Equal(got, want) {
 		t.Fatalf("typed %q, want %q", v.l.sent, want)
 	}
 }
@@ -114,11 +118,13 @@ func TestLeadTypeTypesIntoARunningTurn(t *testing.T) {
 	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
 	mustOK(t, v.run("", "", "lead type", "Web: held"))
 	mustOK(t, v.run("lead", "", "hook working", ""))
-	if want := []string{"lead: Web: now"}; !slices.Equal(v.l.sent, want) {
+	got := unmarked(v.l.sent)
+	if want := []string{"lead: Web: now"}; !slices.Equal(got, want) {
 		t.Fatalf("typed %q while the dialog is open, want %q", v.l.sent, want)
 	}
 	mustOK(t, v.run("lead", "", "hook tool-done", ""))
-	if want := []string{"lead: Web: now", "lead: Web: held"}; !slices.Equal(v.l.sent, want) {
+	got = unmarked(v.l.sent)
+	if want := []string{"lead: Web: now", "lead: Web: held"}; !slices.Equal(got, want) {
 		t.Fatalf("typed %q, want %q", v.l.sent, want)
 	}
 }
@@ -168,6 +174,15 @@ func TestLeadTypeWithoutALeadFails(t *testing.T) {
 	}
 }
 
+// unmarked returns the sent lines without their mark lines, for a test that is not about marks.
+func unmarked(sent []string) []string {
+	out := slices.Clone(sent)
+	for i := range out {
+		out[i], _, _ = strings.Cut(out[i], "\n[sfy-id ")
+	}
+	return out
+}
+
 func TestLeadCommandCancelDropsAHeldCommandAndKeepsAHeldText(t *testing.T) {
 	v := newEnv(t)
 	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
@@ -178,7 +193,8 @@ func TestLeadCommandCancelDropsAHeldCommandAndKeepsAHeldText(t *testing.T) {
 	mustOK(t, v.run("lead", "", "hook idle", ""))
 
 	mustOK(t, a)
-	if want := []string{"lead: Web: kept"}; !slices.Equal(v.l.sent, want) || a.Text != "Dropped 1 held commands." {
+	got := unmarked(v.l.sent)
+	if want := []string{"lead: Web: kept"}; !slices.Equal(got, want) || a.Text != "Dropped 1 held commands." {
 		t.Fatalf("typed %q, text %q", v.l.sent, a.Text)
 	}
 }
@@ -203,7 +219,8 @@ func TestLeadTypeLeavesNoPartOfTheTextInTheLog(t *testing.T) {
 	if got := log.String(); strings.Contains(got, "secret") || !strings.Contains(got, "text typed to lead during its turn") || !strings.Contains(got, "text typed to lead\n") || !strings.Contains(got, "text held for lead") || !strings.Contains(got, "handed 1 held text to lead") {
 		t.Fatalf("log: %q", got)
 	}
-	if want := []string{"lead: Web: secret-typed", "lead: Web: secret-held", "lead: Web: secret-midturn"}; !slices.Equal(v.l.sent, want) {
+	got := unmarked(v.l.sent)
+	if want := []string{"lead: Web: secret-typed", "lead: Web: secret-held", "lead: Web: secret-midturn"}; !slices.Equal(got, want) {
 		t.Fatalf("typed %q, want %q", v.l.sent, want)
 	}
 }
@@ -233,9 +250,10 @@ func TestHandOverTextsSendsTheHeldTextsAsMessagesAndDropsTheCommands(t *testing.
 				t.Fatal(err)
 			}
 			if tc.canDeliver {
-				if want := []string{"lead: From sfy:\n" + statement + "\n[sfy-id 1794744000000000000-000001]",
-					"lead: From operator:\nWeb: first\nEnd of the message from operator.\n[sfy-id 1794744000000000000-000002]",
-					"lead: From operator:\nWeb: second\nEnd of the message from operator.\n[sfy-id 1794744000000000000-000003]"}; !slices.Equal(v.ch.delivered, want) {
+				// The two held texts took the first two ids.
+				if want := []string{"lead: From sfy:\n" + statement + "\n[sfy-id 1794744000000000000-000003]",
+					"lead: From operator:\nWeb: first\nEnd of the message from operator.\n[sfy-id 1794744000000000000-000004]",
+					"lead: From operator:\nWeb: second\nEnd of the message from operator.\n[sfy-id 1794744000000000000-000005]"}; !slices.Equal(v.ch.delivered, want) {
 					t.Fatalf("delivered %q, want %q", v.ch.delivered, want)
 				}
 				return
