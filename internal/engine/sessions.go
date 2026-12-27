@@ -90,6 +90,9 @@ type sessions struct {
 	hooks *hookqueue.Queue
 	// now is the engine's clock.
 	now func() time.Time
+	// st keeps the starts that a pause parks, and paused reports whether a pause applies.
+	st     store.Store
+	paused func() bool
 	// forgetNotes drops the delivery state of a session.
 	forgetNotes func(name string)
 	// endNotes drops the stored texts of a session that ended.
@@ -305,6 +308,10 @@ func (s *sessions) resume(t task.Task, agent, note string) error {
 	}
 	spec := s.specFor(t, agent, note)
 	spec.Resume, spec.ResumePrompt = true, note
+	// A paused session runs on until its turn ends, so the park comes before the stop.
+	if s.paused() {
+		return s.park(t, spec)
+	}
 	if err := s.stop(spec.Name); err != nil {
 		return err
 	}
@@ -334,8 +341,21 @@ func sharedFilesText(files []store.SharedFile) string {
 	return b.String()
 }
 
+// park stores a start that a pause holds back. A resume keeps a parked new start, which has no conversation to continue.
+func (s *sessions) park(t task.Task, spec session.Spec) error {
+	entries, err := s.st.Parked(t.ID)
+	if old, ok := entries[spec.Name]; err != nil || (spec.Resume && ok && !old.Resume && !old.GoOn) {
+		return err
+	}
+	return s.st.Park(t.ID, spec.Name, store.ParkEntry{Agent: spec.Agent, Prompt: spec.Prompt, Resume: spec.Resume})
+}
+
 // launch starts a session from its spec, the task's task file and its shared files, and resets what sfy knows of the session.
+// A pause parks it.
 func (s *sessions) launch(t task.Task, spec session.Spec) error {
+	if s.paused() {
+		return s.park(t, spec)
+	}
 	file, err := s.taskFile(t.ID)
 	if err != nil {
 		return err
@@ -385,6 +405,11 @@ func (s *sessions) stop(name string) error {
 func (s *sessions) end(name string) error {
 	if !s.gone[name] {
 		if err := s.stop(name); err != nil {
+			return err
+		}
+	}
+	if id, ok := s.proc.ParseSession(name); ok {
+		if err := s.st.Unpark(id.Task, name); err != nil {
 			return err
 		}
 	}

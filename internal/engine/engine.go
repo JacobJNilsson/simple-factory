@@ -329,7 +329,8 @@ func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg conf
 		hooks:      hookqueue.New(maxQueuedHooks),
 		runApplier: func(apply func()) { go apply() }}
 	e.sess = &sessions{
-		l: l, cfg: cfg, proc: e.proc, logf: e.logf, hooks: e.hooks, now: c.Now,
+		l: l, cfg: cfg, proc: e.proc, logf: e.logf, hooks: e.hooks, now: c.Now, st: st,
+		paused:        func() bool { _, paused := e.paused(); return paused },
 		taskFile:      func(id string) (string, error) { return e.st.TaskFile(id) },
 		sharedDir:     func(id string) (string, error) { return e.st.SharedDir(id) },
 		sharedFiles:   func(id string) ([]store.SharedFile, error) { return e.st.SharedFiles(id) },

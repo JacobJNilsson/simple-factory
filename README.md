@@ -108,8 +108,8 @@ sfy keeps its state in `~/.sfy`:
 | `sfy down` | Stops the sfy process, the workers and the reviewers. The lead keeps running. |
 | `sfy restart` | Restarts the sfy process and keeps the agents running. |
 | `sfy status` | Prints `status.md`. |
-| `sfy pause` | Starts no new worker in this factory until `sfy resume`. Running sessions end their turn and get no new text. Messages to them wait. Reviewers still start, and feedback or `sfy task resume` can still start a session. The lead works as before. |
-| `sfy resume` | Ends the pause and tells the waiting sessions to go on. The lead ends only a pause that a lead set. `sfy task resume` is another command. |
+| `sfy pause` | Starts and resumes no worker or reviewer in this factory until `sfy resume`. Running sessions end their turn and get no new text. Messages and starts wait. The tasks still hold their slots. The lead works as before. |
+| `sfy resume` | Ends the pause, runs the waiting starts and tells the waiting sessions to go on. The lead ends only a pause that a lead set. `sfy task resume` is another command. |
 | `sfy task list` | Lists the tasks. `--archived` lists the archived tasks, and `--json` prints them as a JSON document for programs. |
 | `sfy config` | Prints the factory's merged settings and prompt files, with the file behind each. |
 | `sfy config --json` | Prints the factory and the settings with the file behind each as JSON. |
