@@ -758,6 +758,8 @@ func TestAFailedSendKeepsTheText(t *testing.T) {
 			name: "held note",
 			hold: func(r *rig) { note(r, "one"); note(r, "two") },
 			retry: func(r *rig) {
+				// The session still waits, but a command does not overtake a held note.
+				command(r, "/compact")
 				r.advance(5 * time.Minute)
 				r.tick(worker)
 			},
@@ -1366,6 +1368,48 @@ func TestAHeldNoteIsTypedAfterResendWhenNoHookCame(t *testing.T) {
 	r.advance(time.Minute)
 	r.tick("lead")
 	r.advance(10 * time.Minute)
+	r.tick("lead")
+
+	r.wantTyped(marked("lead: sfy restarted.", 1))
+}
+
+func TestAHeldNoteSurvivesARestart(t *testing.T) {
+	r := newRig(t)
+	r.d.Working(worker)
+	for _, text := range []string{"one", "two"} {
+		_, err := r.d.Note(worker, text)
+		if err != nil {
+			t.Fatalf("Note: %s", err)
+		}
+	}
+	r.restart()
+
+	// A stop of sfy hands over the operator's texts only, so the notes stay.
+	err := r.d.HandOverTexts(worker, func(text string) error {
+		t.Errorf("handed over %q", text)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("HandOverTexts: %s", err)
+	}
+	r.turnEnded(worker)
+
+	r.wantTyped(marked(worker+": one", 1), marked(worker+": two", 2))
+}
+
+// The resend time counts from when sfy made the note, so a restart does not start the wait again.
+func TestAHeldNoteWaitsTheResendTimeAfterARestart(t *testing.T) {
+	r := newRig(t)
+	_, err := r.d.Note("lead", "sfy restarted.")
+	if err != nil {
+		t.Fatalf("Note: %s", err)
+	}
+	r.advance(4 * time.Minute)
+	r.restart()
+	r.tick("lead")
+	r.wantNothingTyped()
+
+	r.advance(time.Minute)
 	r.tick("lead")
 
 	r.wantTyped(marked("lead: sfy restarted.", 1))
