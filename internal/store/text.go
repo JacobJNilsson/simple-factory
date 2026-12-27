@@ -73,6 +73,10 @@ func (f files) Texts(agent string) ([]Text, error) {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		// DropTexts may remove a file after this call read the folder.
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
