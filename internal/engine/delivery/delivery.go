@@ -126,7 +126,8 @@ type session struct {
 	hookedAt time.Time
 	// taken lists the takes of the hook while the session was not busy, oldest first. They wait for a hook report of a turn or its end.
 	taken []take
-	// due lists the takes that started no turn, as far as sfy can tell. Only a send that succeeds removes one.
+	// due lists the takes that started no turn, as far as sfy can tell.
+	// A take leaves when its send succeeds, or when dropTrackedTakes leaves its texts to the arrival wait.
 	due []take
 	// inboxRead is true when sfy inbox read messages while hookedAt was set, until the tick logs that the unread list emptied.
 	inboxRead bool
