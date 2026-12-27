@@ -1616,6 +1616,72 @@ func TestAQueuedTextIsNotSentAgain(t *testing.T) {
 	}
 }
 
+// sfy inbox prints an answer that the model may never get, so only a sign marks a printed message read.
+func TestAnInboxAnswerStaysUnreadUntilItArrives(t *testing.T) {
+	notYet, arrived := arrival.Sign{State: arrival.NotYet}, arrival.Sign{State: arrival.Arrived}
+	cases := []struct {
+		name string
+		// signs are the signs of the two printed messages.
+		signs [2]arrival.Sign
+		// unread is how many messages stay unread, and are sent again.
+		unread int
+	}{
+		{name: "nobody reads", signs: [2]arrival.Sign{notYet, notYet}, unread: 2},
+		{name: "arrived", signs: [2]arrival.Sign{arrived, arrived}},
+		// The provider ignores a subagent's records, so its answer gives no sign.
+		{name: "subagent", signs: [2]arrival.Sign{notYet, notYet}, unread: 2},
+		// A long answer reaches the model as a preview, which holds only the first mark.
+		{name: "cut to a preview", signs: [2]arrival.Sign{arrived, notYet}, unread: 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+			r.ch.signs[firstID], r.ch.signs["000002"] = c.signs[0], c.signs[1]
+			r.d.Busy(worker)
+			r.store(worker, "Please rebase.")
+			r.store(worker, "Then push.")
+
+			// A second answer before the sign counts no second send.
+			for range 2 {
+				if _, err := r.d.Inbox(worker); err != nil {
+					t.Fatalf("Inbox: %s", err)
+				}
+			}
+			printed := r.unread(worker)
+			r.advance(arrival.Wait)
+			r.tick(worker)
+
+			if len(printed) != 2 {
+				t.Fatalf("unread after the answer: %+v", printed)
+			}
+			unread, sentAgain := r.unread(worker), len(r.ch.delivered)
+			if len(unread) != c.unread || sentAgain != c.unread {
+				t.Fatalf("unread %+v, sent again %q, want %d of each", unread, r.ch.delivered, c.unread)
+			}
+			for _, e := range r.entries(worker) {
+				if e.Sends != 1 {
+					t.Fatalf("entry %+v, want 1 send", e)
+				}
+			}
+		})
+	}
+}
+
+// An earlier sfy up leaves files in the lead's session folder, so the provider may claim that it can tell.
+func TestARegisteredLeadReadsItsInboxAtOnce(t *testing.T) {
+	r := newSignRig(t)
+	r.regist = true
+	r.store("lead", "Please rebase.")
+
+	if _, err := r.d.Inbox("lead"); err != nil {
+		t.Fatalf("Inbox: %s", err)
+	}
+
+	if unread, entries := r.unread("lead"), r.entries("lead"); len(unread)+len(entries) != 0 {
+		t.Fatalf("unread %+v, entries %+v", unread, entries)
+	}
+}
+
 func TestAProviderThatCannotTellKeepsTodaysTake(t *testing.T) {
 	r := newSignRig(t)
 	r.ch.canTell = false

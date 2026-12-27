@@ -59,8 +59,9 @@ func (d *Delivery) untracked(name string) ([]store.Message, error) {
 }
 
 // canTell reports whether the provider can tell if texts reach the session.
+// It cannot tell for a session without a channel, also when an earlier start left files that the provider could read.
 func (d *Delivery) canTell(name string) bool {
-	if d.d.Channel == nil {
+	if !d.hasChannel(name) {
 		return false
 	}
 	ok, _ := d.d.Channel.CanTell(name)
@@ -72,8 +73,9 @@ func (d *Delivery) queuedMessage(name, id string) store.Text {
 	return store.Text{ID: id, To: name, Kind: "message", State: "queued", Created: d.d.Now()}
 }
 
-// giveTaken records that the hook took the messages with ids, so each one now waits for its sign of arrival.
-func (d *Delivery) giveTaken(name string, ids []string) {
+// giveMessages records that the hook took, or sfy inbox printed, the messages with ids, so each one now waits for its sign of arrival.
+// A message that already waits for its sign, or that is lost, stays as it is.
+func (d *Delivery) giveMessages(name string, ids []string) {
 	entries, err := d.entries(name)
 	if err != nil {
 		d.logf("reading the texts of %s failed: %v", name, err)
