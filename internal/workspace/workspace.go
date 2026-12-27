@@ -98,15 +98,8 @@ func (w *Workspaces) Reserve(t task.Task) (task.Prepared, error) {
 	if err != nil {
 		return p, err
 	}
-	if _, err := w.git.Shared(repo, safegit.Offline, "worktree", "prune"); err != nil {
+	if err := w.requireFree(repo, p.Branch); err != nil {
 		return p, err
-	}
-	holder, err := worktreeHolding(w.git, repo, p.Branch)
-	if err != nil {
-		return p, err
-	}
-	if holder != "" {
-		return p, &BranchBusyError{Branch: p.Branch, Worktree: holder}
 	}
 	baseCommit, err := w.git.Shared(repo, safegit.Offline, "rev-parse", "--verify", base+"^{commit}")
 	if err != nil {
@@ -133,23 +126,79 @@ func (w *Workspaces) requireNoLocalWork(t task.Task, p task.Prepared, repo safeg
 	if err != nil {
 		return err
 	}
-	counted := []string{"rev-list", "--count", "refs/heads/" + p.Branch, "^" + base}
-	if remoteTip != "" {
-		network := safegit.Remote
-		if safegit.LocalURL(p.PushURL) {
-			network = safegit.LocalRemote
-		}
-		if _, err := w.git.Shared(repo, network, "fetch", "--no-tags", "--", p.PushURL, "refs/heads/"+p.Branch); err != nil {
+	if remoteTip == "" {
+		return w.requireHeld(repo, p.Branch, base)
+	}
+	if err := w.fetchFrom(repo, p.PushURL, p.Branch); err != nil {
+		return err
+	}
+	return w.requireHeld(repo, p.Branch, base, remoteTip)
+}
+
+// FetchBranch moves the local task branch to the commit sha, which it fetches from the task's push URL.
+// It fails with *BranchBusyError for a checked out branch, and with *BranchHasWorkError when a local commit is in neither sha nor the base.
+func (w *Workspaces) FetchBranch(t task.Task, sha string) error {
+	repo, base, err := w.source(t.Repo)
+	if err != nil {
+		return err
+	}
+	if err := w.requireFree(repo, t.Branch); err != nil {
+		return err
+	}
+	if err := w.fetchFrom(repo, t.PushURL, t.Branch); err != nil {
+		return err
+	}
+	tip, err := branchTip(w.git, repo, t.Branch)
+	if err != nil {
+		return err
+	}
+	if tip != "" {
+		if err := w.requireHeld(repo, t.Branch, base, sha); err != nil {
 			return err
 		}
-		counted = append(counted, "^"+remoteTip)
 	}
-	ahead, err := w.git.Shared(repo, safegit.Offline, counted...)
+	// The old value makes git refuse the move when the branch changed after the check.
+	_, err = w.git.Shared(repo, safegit.Offline, "update-ref", "refs/heads/"+t.Branch, sha, tip)
+	return err
+}
+
+// requireFree fails with *BranchBusyError when a worktree holds branch. A folder that someone deleted by hand does not count.
+func (w *Workspaces) requireFree(repo safegit.Repo, branch string) error {
+	if _, err := w.git.Shared(repo, safegit.Offline, "worktree", "prune"); err != nil {
+		return err
+	}
+	holder, err := worktreeHolding(w.git, repo, branch)
+	if err != nil {
+		return err
+	}
+	if holder != "" {
+		return &BranchBusyError{Branch: branch, Worktree: holder}
+	}
+	return nil
+}
+
+// fetchFrom fetches the objects of branch from url. It moves no ref of the repo.
+func (w *Workspaces) fetchFrom(repo safegit.Repo, url, branch string) error {
+	network := safegit.Remote
+	if safegit.LocalURL(url) {
+		network = safegit.LocalRemote
+	}
+	_, err := w.git.Shared(repo, network, "fetch", "--no-tags", "--", url, "refs/heads/"+branch)
+	return err
+}
+
+// requireHeld fails with *BranchHasWorkError when the local branch has a commit that none of holders reaches.
+func (w *Workspaces) requireHeld(repo safegit.Repo, branch string, holders ...string) error {
+	args := []string{"rev-list", "--count", "refs/heads/" + branch}
+	for _, holder := range holders {
+		args = append(args, "^"+holder)
+	}
+	ahead, err := w.git.Shared(repo, safegit.Offline, args...)
 	if err != nil {
 		return err
 	}
 	if ahead != "0" {
-		return &BranchHasWorkError{Branch: p.Branch}
+		return &BranchHasWorkError{Branch: branch}
 	}
 	return nil
 }

@@ -177,6 +177,9 @@ type fakeWorkspaces struct {
 	// confirmErr makes ConfirmRemote fail. confirmSHA is the sha it returns, which is "" for a remote without the branch.
 	confirmErr error
 	confirmSHA string
+	// fetched lists the sha that each FetchBranch got. fetchErr makes it fail.
+	fetched  []string
+	fetchErr error
 	// origin is the push URL that Prepare records at the first start of a task with a repo. It is "" for a repo without origin.
 	origin string
 	// gitFolder is the git folder that GitFolder returns. gitFolderErr makes it fail.
@@ -232,6 +235,11 @@ func (f *fakeWorkspaces) Reserve(t task.Task) (task.Prepared, error) {
 	p, err := f.Prepare(t)
 	p.Dir = ""
 	return p, err
+}
+
+func (f *fakeWorkspaces) FetchBranch(_ task.Task, sha string) error {
+	f.fetched = append(f.fetched, sha)
+	return f.fetchErr
 }
 
 // chooseBranch fixes the branch and lease of a task with a repo in p, as the real Prepare does.

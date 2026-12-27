@@ -110,7 +110,8 @@ func TestARepeatedEventChangesNothingAndARefusedOneFails(t *testing.T) {
 	for _, c := range []struct{ seq, event, mention string }{
 		{"3", "done", "needs working or feedback"},
 		{"3", "blocked worker", "needs working or feedback"},
-		{"3", "pushed", "no event"},
+		{"3", "pushed " + pushedSHA, "waits for its push"},
+		{"3", "merged", "no event"},
 		{"3", "progress now", "no event"},
 		{"0", "escalated", "no event number"},
 	} {
@@ -157,6 +158,67 @@ func TestADoneAfterAFailedCheckCountsANewRound(t *testing.T) {
 }
 
 // unsavingStore fails each Save.
+const pushedSHA = "0123456789abcdef0123456789abcdef01234567"
+
+func TestPushedApprovesTheTaskAndEndsTheClaim(t *testing.T) {
+	v := claimedIn(t, task.Review, 1, true)
+	v.change(t, func(tk *task.Task) {
+		tk.Pending, tk.Existing, tk.Lease = []string{"Rename it."}, tk.Branch, "old"
+		tk.Blocked = task.Block{Agent: "worker-t1", Text: "Push?", Worker: true}
+	})
+	v.ws.confirmSHA = pushedSHA
+
+	mustOK(t, v.event("1", "pushed "+pushedSHA, "Pushed it."))
+
+	tk := v.state(t, "t1")
+	if tk.State != task.Approved || tk.Claim != (task.Claim{}) || len(tk.Pending) != 0 || tk.Blocked != (task.Block{}) {
+		t.Fatalf("t1 = %+v", tk)
+	}
+	if tk.Note != "Pushed it." || tk.Pushed != "Pushed it." || tk.Lease != pushedSHA || !slices.Equal(v.ws.fetched, []string{pushedSHA}) {
+		t.Fatalf("t1 = %+v, fetched %q", tk, v.ws.fetched)
+	}
+	notes := v.inbox(t, "lead")
+	if len(notes) != 1 || !strings.Contains(notes[0].Body, "Task t1 is approved.") {
+		t.Fatalf("notes %+v", notes)
+	}
+}
+
+func TestAFailedGitStepOfPushedAsksForTheEventAgain(t *testing.T) {
+	cases := map[string]struct {
+		tip      string
+		fetchErr error
+		mention  string
+	}{
+		"another tip":    {strings.Repeat("f", 40), nil, "not at " + pushedSHA},
+		"a failed fetch": {pushedSHA, errors.New("branch is checked out in worktree /w"), "worktree /w"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			v := claimedIn(t, task.Review, 1, true)
+			v.ws.confirmSHA, v.ws.fetchErr = c.tip, c.fetchErr
+			logged, want := v.logLines(), v.outcome(t)
+
+			a := v.event("1", "pushed "+pushedSHA, "Pushed it.")
+
+			if !a.Retry || !strings.Contains(a.Error, c.mention) || v.outcome(t) != want {
+				t.Fatalf("answer %+v, t1 %s", a, v.outcome(t))
+			}
+			if got := strings.Join(logged(), "\n"); !strings.Contains(got, c.mention) {
+				t.Errorf("log %q", got)
+			}
+		})
+	}
+}
+
+func TestPushedRefusesAnotherFormOfCommit(t *testing.T) {
+	v := claimedIn(t, task.Review, 1, true)
+	for _, event := range []string{"pushed", "pushed abc123", "pushed " + strings.ToUpper(pushedSHA)} {
+		if a := v.event("1", event, ""); a.OK || a.Retry || !strings.Contains(a.Error, "is no commit") {
+			t.Errorf("%s: %+v", event, a)
+		}
+	}
+}
+
 type unsavingStore struct{ store.Store }
 
 func (unsavingStore) Save(task.Task) error { return errors.New("disk full") }
