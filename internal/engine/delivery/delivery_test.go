@@ -46,9 +46,8 @@ func (f *fakePanes) Alive(name string) (bool, error) {
 	return !f.dead[name], nil
 }
 
-// fakeChannel takes text without typing. It keeps the ids of the messages that it took, until take marks them read.
+// fakeChannel takes text without typing. It keeps the ids of the messages that it took, until take empties them.
 type fakeChannel struct {
-	mb         store.Store
 	canDeliver bool
 	deliverErr error
 	delivered  []string
@@ -105,13 +104,11 @@ func (f *fakeChannel) Drain(string) (string, error) {
 	return d, nil
 }
 
-// take reads the delivered messages of a session, as the note hook of the provider does.
-func (f *fakeChannel) take(t *testing.T, name string) {
-	t.Helper()
-	if err := f.mb.MarkRead(name, f.pending[name]); err != nil {
-		t.Fatal(err)
-	}
+// take empties the delivered text of a session, as the note hook of the provider does, and returns the message ids.
+func (f *fakeChannel) take(name string) []string {
+	ids := f.pending[name]
 	f.pending[name] = nil
+	return ids
 }
 
 // rig holds a Delivery with its fakes and a clock that the test sets.
@@ -141,7 +138,7 @@ func newRigWith(t *testing.T, grace time.Duration, withChannel bool) *rig {
 	t.Helper()
 	st := store.Files(t.TempDir())
 	r := &rig{t: t, st: st, panes: &fakePanes{}, now: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC), norun: map[string]bool{}, held: map[string]bool{}}
-	r.ch = &fakeChannel{mb: st, pending: map[string][]string{}, signs: map[string]arrival.Sign{}}
+	r.ch = &fakeChannel{pending: map[string][]string{}, signs: map[string]arrival.Sign{}}
 	r.deps = delivery.Deps{
 		Panes: r.panes, Mailbox: st, Now: func() time.Time { return r.now },
 		Logf:       func(format string, args ...any) { fmt.Fprintf(&r.log, format+"\n", args...) },
@@ -298,8 +295,7 @@ func TestTextThatTheHookTookFromAnIdleSessionIsTypedOnceWhenNoTurnStarts(t *test
 	r.ch.canDeliver = true
 	r.turnEnded(worker)
 	r.message(worker, "Please rebase.")
-	r.ch.take(t, worker)
-	r.d.Took(worker, "From lead:\nPlease rebase.")
+	r.d.Took(worker, "From lead:\nPlease rebase.", r.ch.take(worker)...)
 
 	r.advance(59 * time.Second)
 	r.tick(worker)
@@ -525,7 +521,7 @@ func TestTheLogSaysWhatEmptiedTheUnreadList(t *testing.T) {
 		read func(r *rig)
 		want string
 	}{
-		{"the hook", func(r *rig) { r.ch.take(t, worker) }, "messages taken by the hook of worker-t1"},
+		{"the hook", func(r *rig) { r.hookTakes(worker) }, "messages taken by the hook of worker-t1"},
 		{"sfy inbox", func(r *rig) {
 			if _, err := r.d.Inbox(worker); err != nil {
 				t.Fatal(err)
@@ -555,10 +551,10 @@ func TestTheLogSaysWhatEmptiedTheUnreadList(t *testing.T) {
 	}
 }
 
-// A hook empties the note file before it marks the messages read, so a hook that is killed between the two loses the text.
+// A hook empties the note file before it reports the take, so sfy hears nothing from a hook that is killed between the two.
 func TestAMessageThatStaysUnreadOutsideTheNoteFileIsQueuedAgainAfter30Seconds(t *testing.T) {
-	// hookDies empties the note file and marks nothing read.
-	hookDies := func(r *rig) { r.ch.pending[worker] = nil }
+	// hookDies empties the note file and reports nothing.
+	hookDies := func(r *rig) { r.ch.take(worker) }
 	tests := []struct {
 		name string
 		then func(r *rig)
@@ -571,7 +567,7 @@ func TestAMessageThatStaysUnreadOutsideTheNoteFileIsQueuedAgainAfter30Seconds(t 
 			r.tick(worker)
 			hookDies(r)
 		}, 2},
-		{"the hook took it", func(r *rig) { r.ch.take(t, worker) }, 1},
+		{"the hook took it", func(r *rig) { r.hookTakes(worker) }, 1},
 		{"sfy holds the notes", func(r *rig) { hookDies(r); r.held[worker] = true }, 1},
 		{"the session is gone", func(r *rig) { hookDies(r); r.panes.dead = map[string]bool{worker: true} }, 1},
 		{"the file still holds it", func(*rig) {}, 1},
@@ -627,9 +623,8 @@ func TestAQueuedMessageThatTheTurnEndDrainTookIsNeverTyped(t *testing.T) {
 	r.turnEnded(worker)
 	r.d.Busy(worker)
 	r.message(worker, "Please rebase.")
-	// The Stop hook drains the note, marks the message read and reports the take.
-	r.ch.take(t, worker)
-	r.d.Took(worker, "From lead:\nPlease rebase.")
+	// The Stop hook drains the note and reports the take.
+	r.hookTakes(worker)
 
 	r.advance(10 * time.Minute)
 	r.tick(worker)
@@ -1101,7 +1096,7 @@ func TestAMessageToALeadThatIsNotAliveGoesToItsHookWithNoKeysTyped(t *testing.T)
 		t.Fatalf("log %q", r.log.String())
 	}
 
-	r.ch.take(t, "lead")
+	r.hookTakes("lead")
 	r.tick("lead")
 
 	r.wantNothingTyped()
@@ -1454,11 +1449,10 @@ func newSignRig(t *testing.T) *rig {
 // hookTakes empties the note file of name and reports the take, as the note hook does.
 func (r *rig) hookTakes(name string) {
 	r.t.Helper()
-	ids := r.ch.pending[name]
+	ids := r.ch.take(name)
 	if len(ids) == 0 {
 		return
 	}
-	r.ch.take(r.t, name)
 	r.d.Took(name, "the text of the note file", ids...)
 }
 
@@ -1472,9 +1466,13 @@ func (r *rig) entries(name string) []store.Text {
 }
 
 // wantEntry checks that name has one stored text, with this state and count of sends.
+// An empty state means that name has no stored text.
 func (r *rig) wantEntry(name, state string, sends int) {
 	r.t.Helper()
 	got := r.entries(name)
+	if state == "" && len(got) == 0 {
+		return
+	}
 	if len(got) != 1 || got[0].State != state || got[0].Sends != sends {
 		r.t.Fatalf("entries %+v, want one %s with %d sends", got, state, sends)
 	}
@@ -1632,6 +1630,92 @@ func TestAProviderThatCannotTellKeepsTodaysTake(t *testing.T) {
 	if got := r.entries(worker); len(got) != 0 || len(r.ch.delivered) != 1 {
 		t.Fatalf("entries %+v, delivered %q", got, r.ch.delivered)
 	}
+	if got := r.unread(worker); len(got) != 0 {
+		t.Fatalf("unread after the take: %+v", got)
+	}
+}
+
+// A hook that dies, or a report that sfy does not get, leaves a drained note file as the only trace of the send.
+func TestAQueuedMessageBecomesGivenWhenTheFileIsEmpty(t *testing.T) {
+	// drain empties the note file and reports nothing.
+	drain := func(r *rig) { r.ch.take(worker) }
+	// repeatQueued ends with a repeat of the message in the note file.
+	repeatQueued := func(r *rig) {
+		r.hookTakes(worker)
+		r.advance(arrival.Wait)
+		r.tick(worker)
+	}
+	cases := []struct {
+		name string
+		run  func(r *rig)
+		// delivered counts the texts of the note file.
+		delivered, unread int
+		// state is empty when sfy keeps no entry.
+		state string
+		sends int
+	}{
+		{name: "first delivery, hook drains and dies", run: func(r *rig) {
+			r.wantEntry(worker, "queued", 0)
+			drain(r)
+			r.tick(worker)
+		}, delivered: 1, unread: 1, state: "given", sends: 1},
+		{name: "repeat, hook drains and dies", run: func(r *rig) {
+			repeatQueued(r)
+			drain(r)
+			r.tick(worker)
+			r.wantEntry(worker, "given", 2)
+			r.advance(arrival.Wait)
+			r.tick(worker)
+		}, delivered: 3, unread: 1, state: "queued", sends: 2},
+		{name: "take report lost while sfy is down", run: func(r *rig) {
+			drain(r)
+			r.restart()
+			r.ch.signs[firstID] = arrival.Sign{State: arrival.Arrived}
+			r.tick(worker)
+			r.advance(arrival.Wait)
+			r.tick(worker)
+		}, delivered: 1},
+		{name: "file removed by a new start", run: func(r *rig) {
+			drain(r)
+			r.d.Forget(worker)
+			r.tick(worker)
+			r.wantEntry(worker, "given", 1)
+			r.advance(arrival.Wait)
+			r.tick(worker)
+		}, delivered: 2, unread: 1, state: "queued", sends: 1},
+		{name: "file still holds text", run: func(r *rig) {
+			repeatQueued(r)
+			r.advance(arrival.Wait)
+			r.tick(worker)
+		}, delivered: 2, unread: 1, state: "queued", sends: 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+			r.d.Busy(worker)
+			r.message(worker, "Please rebase.")
+
+			c.run(r)
+
+			if unread := r.unread(worker); len(r.ch.delivered) != c.delivered || len(unread) != c.unread {
+				t.Fatalf("delivered %q, unread %+v", r.ch.delivered, unread)
+			}
+			r.wantEntry(worker, c.state, c.sends)
+		})
+	}
+}
+
+func TestATickBetweenDrainAndTakeCountsOneGive(t *testing.T) {
+	r := newSignRig(t)
+	r.d.Busy(worker)
+	r.message(worker, "Please rebase.")
+	ids := r.ch.take(worker)
+
+	r.tick(worker)
+	r.wantEntry(worker, "given", 1)
+	r.d.Took(worker, "the text of the note file", ids...)
+
+	r.wantEntry(worker, "given", 1)
 }
 
 func TestARepeatKeepsItsEntry(t *testing.T) {
@@ -1823,7 +1907,7 @@ func TestAStartKeepsTheOpenMessages(t *testing.T) {
 			r.advance(arrival.Wait)
 			r.tick(worker)
 			r.hookTakes(worker)
-		}, delivered: 2, state: "given", sends: 1},
+		}, delivered: 2, unread: 1, state: "given", sends: 1},
 		{name: "resume", run: func(r *rig) {
 			taken(r)
 			r.d.Forget(worker)
@@ -1860,11 +1944,7 @@ func TestAStartKeepsTheOpenMessages(t *testing.T) {
 			if unread := r.unread(worker); len(r.ch.delivered) != c.delivered || len(unread) != c.unread {
 				t.Fatalf("delivered %q, unread %+v", r.ch.delivered, unread)
 			}
-			if c.state != "" {
-				r.wantEntry(worker, c.state, c.sends)
-			} else if got := r.entries(worker); len(got) != 0 {
-				t.Fatalf("entries %+v", got)
-			}
+			r.wantEntry(worker, c.state, c.sends)
 		})
 	}
 }

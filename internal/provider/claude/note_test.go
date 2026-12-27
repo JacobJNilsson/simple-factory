@@ -26,9 +26,19 @@ func notePath(t *testing.T) string {
 	return path
 }
 
+// drainEntries empties the note file at path and returns its entries.
+func drainEntries(path string) ([]claude.Entry, error) {
+	var entries []claude.Entry
+	err := claude.DrainNote(path, func(got []claude.Entry) error {
+		entries = got
+		return nil
+	})
+	return entries, err
+}
+
 // drain returns the texts of the drained entries, separated by blank lines.
 func drain(path string) (string, error) {
-	entries, err := claude.DrainNote(path)
+	entries, err := drainEntries(path)
 	texts := make([]string, 0, len(entries))
 	for _, e := range entries {
 		texts = append(texts, e.Text)
@@ -260,7 +270,7 @@ func TestAMessageEntryKeepsItsIDAndStaysApartFromAPlainNote(t *testing.T) {
 		}
 	}
 
-	got, err := claude.DrainNote(path)
+	got, err := drainEntries(path)
 
 	want := []claude.Entry{{ID: "m1", Text: "From main:\none"}, {Text: "plain"}}
 	if err != nil || !slices.Equal(got, want) {
@@ -276,7 +286,7 @@ func TestAppendingAMessageThatTheFileHoldsAddsNothing(t *testing.T) {
 		}
 	}
 
-	got, err := claude.DrainNote(path)
+	got, err := drainEntries(path)
 
 	if want := []claude.Entry{{ID: "m1", Text: "From main:\none"}}; err != nil || !slices.Equal(got, want) {
 		t.Fatalf("got %+v, %v", got, err)
@@ -297,7 +307,7 @@ func TestAppendNoteKeepsHeaderLinesInABody(t *testing.T) {
 				t.Fatalf("AppendNote: %s", err)
 			}
 
-			got, err := claude.DrainNote(path)
+			got, err := drainEntries(path)
 			if err != nil {
 				t.Fatalf("DrainNote: %s", err)
 			}
@@ -316,7 +326,7 @@ func TestANoteFileFromAnOlderSfyCountsAsOnePlainNote(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := claude.DrainNote(path)
+	got, err := drainEntries(path)
 
 	if err != nil || len(got) != 1 || got[0].ID != "" || got[0].Text != "Task t1 is approved.\n\nTask t2 is blocked." {
 		t.Fatalf("got %+v, %v", got, err)
@@ -404,7 +414,7 @@ func TestDeliveredTextIsPendingUntilTheHookDrainsIt(t *testing.T) {
 		t.Fatal("the delivered text does not count as pending")
 	}
 
-	if _, err := claude.DrainNote(path); err != nil {
+	if _, err := drainEntries(path); err != nil {
 		t.Fatal(err)
 	}
 
