@@ -4,7 +4,8 @@
 // It types the text that a note hook took, when no other hook reports within signWait or the session reports that it is idle.
 // A later tick can send that text even when the session then runs a turn.
 // It types nothing else into a session that runs a turn as far as sfy knows.
-// When the provider can tell, a message that left the note file waits for a sign that it arrived, and sfy does not type its text.
+// When the provider can tell, a message that left the note file, or that sfy inbox printed, waits for a sign that it arrived.
+// sfy does not type the text of such a message.
 // Without a sign, sfy sends the message again, arrival.MaxSends times in all.
 package delivery
 
@@ -581,7 +582,7 @@ func (d *Delivery) Took(name, text string, ids ...string) {
 	}
 	s.waiting, s.hookSince, s.busy = false, false, true
 	if d.canTell(name) {
-		d.giveTaken(name, ids)
+		d.giveMessages(name, ids)
 	} else if err := d.d.Mailbox.MarkRead(name, ids); err != nil {
 		d.logf("marking the messages of %s read failed: %v", name, err)
 	}
@@ -748,7 +749,9 @@ func (d *Delivery) requeueUntaken(name string, s *session, unread []store.Messag
 	d.logf("messages queued again in the note file of %s: the file was empty and they stayed unread", name)
 }
 
-// Inbox returns the unread messages of a session, then its stuck text, as sfy inbox prints them. It marks the messages read.
+// Inbox returns the unread messages of a session, then its stuck text, as sfy inbox prints them.
+// When the provider can tell whether texts arrive, each message stays unread until its sign of arrival.
+// Otherwise Inbox marks the messages read.
 func (d *Delivery) Inbox(name string) (string, error) {
 	msgs, err := d.d.Mailbox.Unread(name)
 	if err != nil {
@@ -774,7 +777,12 @@ func (d *Delivery) Inbox(name string) (string, error) {
 	if s := d.session(name); len(msgs) > 0 && !s.hookedAt.IsZero() {
 		s.inboxRead = true
 	}
-	return out, d.d.Mailbox.MarkRead(name, messageIDs(msgs))
+	ids := messageIDs(msgs)
+	if d.canTell(name) {
+		d.giveMessages(name, ids)
+		return out, nil
+	}
+	return out, d.d.Mailbox.MarkRead(name, ids)
 }
 
 // noteOrQueue tells a session that waits about its unread messages. A busy session, or one whose hook holds text, only gets new messages queued.
@@ -950,9 +958,14 @@ func (d *Delivery) typeAfterHook(name string, s *session) error {
 	return d.ignoreGone(name, d.d.Panes.Send(name, newMessageNote))
 }
 
-// deliver asks the channel to deliver text. A registered lead has no sfy session folder, so it gets no delivery.
+// hasChannel reports whether the channel serves the session. A registered lead has no sfy session folder, so it has none.
+func (d *Delivery) hasChannel(name string) bool {
+	return d.d.Channel != nil && (name != lead || !d.d.Registered())
+}
+
+// deliver asks the channel to deliver text, when the session has one.
 func (d *Delivery) deliver(name, text, messageID string) (bool, error) {
-	if d.d.Channel == nil || (name == lead && d.d.Registered()) {
+	if !d.hasChannel(name) {
 		return false, nil
 	}
 	return d.d.Channel.Deliver(name, text, messageID)
