@@ -152,12 +152,9 @@ func TestWhatAReadDecodesAndWhenTheFileIsUnknown(t *testing.T) {
 	const garbage = "not a record\n"
 	notYet := arrival.Sign{State: arrival.NotYet}
 	broken := arrival.Sign{State: arrival.CannotTell, Why: "transcript with more than 5 broken lines in a row"}
-	tooLarge := arrival.Sign{State: arrival.CannotTell, Why: "transcript larger than 512 MiB"}
 	tests := []struct {
-		name  string
-		lines string
-		// grow adds sparse bytes after the lines, so the test writes none of them.
-		grow    int64
+		name    string
+		lines   string
 		decodes int
 		want    arrival.Sign
 	}{
@@ -166,23 +163,17 @@ func TestWhatAReadDecodesAndWhenTheFileIsUnknown(t *testing.T) {
 		{name: "6 broken lines and then a record", lines: strings.Repeat(garbage, 6) + unmarked, want: broken},
 		{name: "a record between broken lines", lines: strings.Repeat(garbage, 5) + unmarked + garbage, want: notYet},
 		{name: "objects without a type", lines: strings.Repeat("{}\n", 6), want: broken},
-		{name: "over the size limit", lines: prompt, grow: 512 << 20, want: tooLarge},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			path := transcriptFile(t, tc.lines)
-			err := os.Truncate(path, int64(len(tc.lines))+tc.grow)
-			if err != nil {
-				t.Fatalf("Truncate: %s", err)
-			}
-			r := Open(path)
+			r := Open(transcriptFile(t, tc.lines))
 			decodes := 0
 			r.classify = func(line []byte) record {
 				decodes++
 				return classify(line)
 			}
 
-			err = r.Read()
+			err := r.Read()
 			if err != nil {
 				t.Fatalf("Read: %s", err)
 			}
@@ -190,6 +181,58 @@ func TestWhatAReadDecodesAndWhenTheFileIsUnknown(t *testing.T) {
 			got, sign := r.Unknown(), r.Sign("none")
 			if got != tc.want.Why || sign != tc.want || decodes != tc.decodes {
 				t.Fatalf("Unknown = %q, Sign = %+v, decodes = %d, want %+v and %d", got, sign, decodes, tc.want, tc.decodes)
+			}
+		})
+	}
+}
+
+// Each row holds the mark 1 before the window, and wants the mark 2 found.
+func TestTheFirstReadTakesTheLinesThatStartInTheWindow(t *testing.T) {
+	const (
+		next    = `{"type":"user","message":{"content":"[sfy-id 2]"}}` + "\n"
+		older   = `{"type":"queue-operation","operation":"enqueue","content":"a task ended"}` + "\n"
+		waiting = `{"type":"queue-operation","operation":"enqueue","content":"[sfy-id 3]"}` + "\n"
+		dequeue = `{"type":"queue-operation","operation":"dequeue"}` + "\n"
+	)
+	garbage := strings.Repeat("not a record\n", maxBroken)
+	long := strings.Repeat("x", 500)
+	tests := []struct {
+		name  string
+		first string
+		// then is the content at the second read, or empty for one read only.
+		then   string
+		window int
+	}{
+		{name: "the window starts with a whole line", first: prompt + unmarked + next, window: len(unmarked + next)},
+		{name: "the first partial line counts as no broken line", first: prompt + garbage + next, window: len(garbage+next) + 5},
+		{name: "later lines are read", first: prompt + unmarked, then: prompt + unmarked + next, window: len(unmarked)},
+		{name: "a shorter file starts over", first: long + "\n" + unmarked, then: prompt + next, window: len(next)},
+		{name: "a window without a line feed", first: prompt + long, then: prompt + long + "x\n" + garbage + next, window: 100},
+		// The dequeue names no text, so it takes the oldest one that the reader knows.
+		{name: "a dequeue of a text before the window", first: prompt + older + waiting + dequeue + next, window: len(waiting + dequeue + next)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			path := transcriptFile(t, tc.first)
+			r := Open(path)
+			r.window = int64(tc.window)
+			err := r.Read()
+			if err != nil {
+				t.Fatalf("Read: %s", err)
+			}
+			if tc.then != "" {
+				write(t, path, tc.then)
+				err = r.Read()
+				if err != nil {
+					t.Fatalf("Read: %s", err)
+				}
+			}
+
+			got := []arrival.Sign{r.Sign("1"), r.Sign("2"), r.Sign("3")}
+
+			want := []arrival.Sign{{State: arrival.NotYet}, {State: arrival.Arrived}, {State: arrival.NotYet}}
+			if !slices.Equal(got, want) {
+				t.Fatalf("signs of 1, 2 and 3 = %+v, want %+v", got, want)
 			}
 		})
 	}
