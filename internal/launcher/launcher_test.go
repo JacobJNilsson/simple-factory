@@ -151,6 +151,10 @@ func (p *fakeProvider) Signs(_ string, ids []string) []arrival.Sign {
 	return make([]arrival.Sign, len(ids))
 }
 
+func (p *fakeProvider) DeliverNote(name, text, id string) (bool, error) {
+	return p.Deliver(name, text, id)
+}
+
 func (p *fakeProvider) Deliver(name, text, _ string) (bool, error) {
 	if p.deliverErr != nil {
 		return false, p.deliverErr

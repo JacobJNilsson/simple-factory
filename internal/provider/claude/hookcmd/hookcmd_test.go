@@ -199,6 +199,37 @@ func TestTheDrainSkipsAGivenMessage(t *testing.T) {
 	}
 }
 
+// A note has no inbox file, so its stored text alone says whether the drain prints it.
+func TestTheDrainPrintsANoteOnlyWhileItIsQueued(t *testing.T) {
+	cases := []struct {
+		state    string
+		wantCode int
+		wantErr  string
+	}{
+		{state: "queued", wantCode: 2, wantErr: "Go on.\n"},
+		{state: "given"},
+	}
+	for _, c := range cases {
+		t.Run(c.state, func(t *testing.T) {
+			env, path := noteEnv(t, "worker-t1")
+			err := os.WriteFile(path, []byte("<!-- sfy-note n1 -->\nGo on.\n\n"), 0o600)
+			if err != nil {
+				t.Fatalf("WriteFile: %s", err)
+			}
+			err = store.Files(env("SFY_HOME")).SaveText(store.Text{ID: "n1", To: "worker-t1", Kind: "note", State: c.state})
+			if err != nil {
+				t.Fatalf("SaveText: %s", err)
+			}
+
+			code, _, errb := noteHookRun(env, "note")
+
+			if code != c.wantCode || errb != c.wantErr {
+				t.Fatalf("code %d, stderr %q", code, errb)
+			}
+		})
+	}
+}
+
 func TestNoteHookSkipsAMessageThatSfyInboxAlreadyShowed(t *testing.T) {
 	env, path := noteEnv(t, "worker-t1")
 	st := storeMessage(t, env)

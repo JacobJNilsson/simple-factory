@@ -358,6 +358,11 @@ func (l launcher) Deliver(name, text, messageID string) (bool, error) {
 	return l.Adapters[l.Fallback].Deliver(name, text, messageID)
 }
 
+// DeliverNote gives a plain note to the session through the provider.
+func (l launcher) DeliverNote(name, text, id string) (bool, error) {
+	return l.Adapters[l.Fallback].DeliverNote(name, text, id)
+}
+
 // Stuck asks the provider whether delivered text waits for a session that cannot take it.
 func (l launcher) Stuck(name string) bool { return l.Adapters[l.Fallback].Stuck(name) }
 
