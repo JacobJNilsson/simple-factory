@@ -253,21 +253,22 @@ func socketPath(env func(string) string) string {
 }
 
 // takeNote empties the note file at path, prints the text that still waits to stderr and reports it to the sfy process.
-// It reports whether text waited, which it may do together with an error.
-// It marks the messages read last, so a hook that dies earlier leaves them unread and sfy queues them again.
+// It reports whether text waited.
+// The messages stay unread, because only sfy knows whether their text arrived.
 func takeNote(env func(string) string, path string, stderr io.Writer, caller func() protocol.Caller) (bool, error) {
-	entries, err := claude.DrainNote(path)
-	if err != nil {
-		return false, err
-	}
-	st := store.Files(config.Home(env))
-	text, ids, err := waitingText(st, agentName(env), entries)
+	var text string
+	var ids []string
+	// waitingText runs while the file still holds the text. Otherwise a tick of sfy could count the send first, and the hook would skip the message.
+	err := claude.DrainNote(path, func(entries []claude.Entry) (err error) {
+		text, ids, err = waitingText(store.Files(config.Home(env)), agentName(env), entries)
+		return err
+	})
 	if err != nil || text == "" {
 		return false, err
 	}
 	_, _ = fmt.Fprintln(stderr, text)
 	reportTook(env, caller(), text, ids)
-	return true, st.MarkRead(agentName(env), ids)
+	return true, nil
 }
 
 // turnEndedHook is the Stop hook of a started session. It drains the note file first, so a message that came during the turn reaches the agent at the turn end at the latest.
@@ -293,7 +294,7 @@ func turnEndedHook(env func(string) string, stdin io.Reader, stderr io.Writer, c
 }
 
 // waitingText returns the text of the entries that still wait, with the ids of their messages.
-// An entry for a message that sfy inbox already showed, or that an earlier entry already carried, adds nothing.
+// An entry adds nothing when its message is read, when sfy counts it as given or lost, or when an earlier entry carried it.
 func waitingText(st store.Store, agent string, entries []claude.Entry) (string, []string, error) {
 	unread := map[string]bool{}
 	if slices.ContainsFunc(entries, func(e claude.Entry) bool { return e.ID != "" }) {
@@ -303,6 +304,16 @@ func waitingText(st store.Store, agent string, entries []claude.Entry) (string, 
 		}
 		for _, m := range msgs {
 			unread[m.ID] = true
+		}
+		stored, err := st.Texts(agent)
+		if err != nil {
+			return "", nil, err
+		}
+		for _, t := range stored {
+			// A queued text waits for this drain. In any other state, sfy gave it already.
+			if t.State != "queued" {
+				delete(unread, t.ID)
+			}
 		}
 	}
 	var texts, ids []string

@@ -110,14 +110,13 @@ func storeMessage(t *testing.T, env func(string) string) store.Store {
 	return st
 }
 
-func TestNoteHookMarksADeliveredMessageReadOnlyWhenItDrains(t *testing.T) {
+// No socket answers here, so sfy never hears of the take.
+func TestATakeWhileSfyIsDownLeavesTheMessageUnread(t *testing.T) {
 	env, path := noteEnv(t, "worker-t1")
 	st := storeMessage(t, env)
-	if err := claude.AppendNote(path, "m1", "From main:\nPlease rebase."); err != nil {
-		t.Fatal(err)
-	}
-	if unread, _ := st.Unread("worker-t1"); len(unread) != 1 {
-		t.Fatalf("unread before the drain: %+v", unread)
+	err := claude.AppendNote(path, "m1", "From main:\nPlease rebase.")
+	if err != nil {
+		t.Fatalf("AppendNote: %s", err)
 	}
 
 	code, _, errb := noteHookRun(env, "note")
@@ -125,8 +124,78 @@ func TestNoteHookMarksADeliveredMessageReadOnlyWhenItDrains(t *testing.T) {
 	if code != 2 || errb != "From main:\nPlease rebase.\n" {
 		t.Fatalf("code %d, stderr %q", code, errb)
 	}
-	if unread, _ := st.Unread("worker-t1"); len(unread) != 0 {
+	unread, err := st.Unread("worker-t1")
+	if err != nil {
+		t.Fatalf("Unread: %s", err)
+	}
+	if len(unread) != 1 {
 		t.Fatalf("unread after the drain: %+v", unread)
+	}
+}
+
+// The hook reads the store while the note file still holds the text, so sfy cannot count the send before the hook decided what to print.
+func TestAHookThatCannotReadTheStoreLeavesTheNoteInTheFile(t *testing.T) {
+	env, path := noteEnv(t, "worker-t1")
+	storeMessage(t, env)
+	err := claude.AppendNote(path, "m1", "From main:\nPlease rebase.")
+	if err != nil {
+		t.Fatalf("AppendNote: %s", err)
+	}
+	// A file in place of the folder of stored texts makes the read of them fail.
+	texts := filepath.Join(env("SFY_HOME"), "outbox")
+	err = os.MkdirAll(texts, 0o700)
+	if err != nil {
+		t.Fatalf("MkdirAll: %s", err)
+	}
+	err = os.WriteFile(filepath.Join(texts, "worker-t1"), nil, 0o600)
+	if err != nil {
+		t.Fatalf("WriteFile: %s", err)
+	}
+
+	code, _, _ := noteHookRun(env, "note")
+
+	note, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %s", err)
+	}
+	if code != 1 || !strings.Contains(string(note), "Please rebase.") {
+		t.Fatalf("code %d, note file %q", code, note)
+	}
+}
+
+func TestTheDrainSkipsAGivenMessage(t *testing.T) {
+	cases := []struct {
+		name string
+		// entry is the state of the stored text of m1. It is empty when sfy keeps none.
+		entry    string
+		wantCode int
+		wantErr  string
+	}{
+		{name: "given, as sfy inbox leaves it", entry: "given"},
+		{name: "queued repeat", entry: "queued", wantCode: 2, wantErr: "From main:\nPlease rebase.\n"},
+		{name: "no entry", wantCode: 2, wantErr: "From main:\nPlease rebase.\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			env, path := noteEnv(t, "worker-t1")
+			st := storeMessage(t, env)
+			err := claude.AppendNote(path, "m1", "From main:\nPlease rebase.")
+			if err != nil {
+				t.Fatalf("AppendNote: %s", err)
+			}
+			if c.entry != "" {
+				err = st.SaveText(store.Text{ID: "m1", To: "worker-t1", Kind: "message", State: c.entry, Sends: 1})
+				if err != nil {
+					t.Fatalf("SaveText: %s", err)
+				}
+			}
+
+			code, _, errb := noteHookRun(env, "note")
+
+			if code != c.wantCode || errb != c.wantErr {
+				t.Fatalf("code %d, stderr %q", code, errb)
+			}
+		})
 	}
 }
 
@@ -187,13 +256,6 @@ func TestABodyWithAHeaderLineArrivesWhole(t *testing.T) {
 			want := first + "\n\nPlease rebase.\n"
 			if errb != want {
 				t.Fatalf("stderr %q, want %q", errb, want)
-			}
-			unread, err := st.Unread("worker-t1")
-			if err != nil {
-				t.Fatalf("Unread: %s", err)
-			}
-			if len(unread) != 0 {
-				t.Fatalf("unread %+v", unread)
 			}
 		})
 	}
@@ -370,12 +432,12 @@ func silentSfy(t *testing.T, home string) <-chan protocol.Request {
 	return reports
 }
 
-// Claude Code kills a hook after 10 seconds. A message must stay unread until the hook printed it and stopped waiting for sfy.
-func TestAHookPrintsItsTextAndMarksItReadAfterAReportThatGetsNoAnswer(t *testing.T) {
+// Claude Code kills a hook after 10 seconds, so the hook stops waiting for sfy and gives its text.
+func TestAHookPrintsItsTextAfterAReportThatGetsNoAnswer(t *testing.T) {
 	for _, event := range []string{"note", "turn-ended"} {
 		t.Run(event, func(t *testing.T) {
 			env, home := socketEnv(t)
-			st := storeMessage(t, env)
+			storeMessage(t, env)
 			path, _ := claude.NotePath(home, "worker-t1")
 			err := claude.AppendNote(path, "m1", "From main:\nPlease rebase.")
 			if err != nil {
@@ -399,13 +461,6 @@ func TestAHookPrintsItsTextAndMarksItReadAfterAReportThatGetsNoAnswer(t *testing
 			case <-deadline:
 				t.Fatal("no report within 2 seconds")
 			}
-			unread, err := st.Unread("worker-t1")
-			if err != nil {
-				t.Fatalf("Unread: %s", err)
-			}
-			if len(unread) != 1 {
-				t.Fatalf("unread during the report: %+v", unread)
-			}
 			var got result
 			select {
 			case got = <-done:
@@ -414,13 +469,6 @@ func TestAHookPrintsItsTextAndMarksItReadAfterAReportThatGetsNoAnswer(t *testing
 			}
 			if got.code != 2 || got.errb != "From main:\nPlease rebase.\n" {
 				t.Fatalf("code %d, stderr %q", got.code, got.errb)
-			}
-			unread, err = st.Unread("worker-t1")
-			if err != nil {
-				t.Fatalf("Unread: %s", err)
-			}
-			if len(unread) != 0 {
-				t.Fatalf("unread after the exit: %+v", unread)
 			}
 		})
 	}

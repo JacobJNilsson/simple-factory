@@ -4,7 +4,7 @@
 // It types the text that a note hook took, when no other hook reports within signWait or the session reports that it is idle.
 // A later tick can send that text even when the session then runs a turn.
 // It types nothing else into a session that runs a turn as far as sfy knows.
-// When the provider can tell, a message that the hook took waits for a sign that it arrived, and sfy does not type its text.
+// When the provider can tell, a message that left the note file waits for a sign that it arrived, and sfy does not type its text.
 // Without a sign, sfy sends the message again, arrival.MaxSends times in all.
 package delivery
 
@@ -33,7 +33,7 @@ const (
 	// It is short because a turn that starts reports busy at once, and a longer wait lets an unrelated turn hide the loss.
 	signWait = time.Minute
 	// requeueWait is how long messages stay unread outside the note file before sfy puts them in it again.
-	// A hook empties the file before it marks them read, so the wait outlasts the 10 seconds that Claude Code gives a hook.
+	// A hook empties the file before it reports the take, so the wait outlasts the 10 seconds that Claude Code gives a hook.
 	requeueWait = 30 * time.Second
 
 	// lead is the one receiver that gets messages from other agents as blocks of data.
@@ -564,6 +564,7 @@ func (d *Delivery) releaseTexts(name string, s *session) {
 // The text may start no turn, so this report is no sign that one runs.
 // For a session that was not busy, Tick types the text when no other hook reports within signWait.
 // When the provider can tell whether texts arrive, each message in ids waits for its sign, and Tick does not type the text.
+// Otherwise the take marks the messages read.
 func (d *Delivery) Took(name, text string, ids ...string) {
 	s := d.hookSession(name)
 	// A session with text already taken is busy only because of the earlier take.
@@ -571,10 +572,10 @@ func (d *Delivery) Took(name, text string, ids ...string) {
 		s.taken = append(s.taken, take{text: text, ids: ids, at: d.d.Now()})
 	}
 	s.waiting, s.hookSince, s.busy = false, false, true
-	if d.d.Channel != nil {
-		if ok, _ := d.d.Channel.CanTell(name); ok {
-			d.giveTaken(name, ids)
-		}
+	if d.canTell(name) {
+		d.giveTaken(name, ids)
+	} else if err := d.d.Mailbox.MarkRead(name, ids); err != nil {
+		d.logf("marking the messages of %s read failed: %v", name, err)
 	}
 	d.releaseTexts(name, s)
 }
@@ -797,7 +798,7 @@ func (d *Delivery) noteOrQueue(name, why string) error {
 }
 
 // noteMessages tells an agent about its unread messages. A typed note makes the agent busy until its next turn ends.
-// The channel takes the sender and text of each message. The message stays unread until the session takes the text,
+// The channel takes the sender and text of each message. The message stays unread until it arrived, or until the take when the provider cannot tell,
 // so a message that never arrives still shows in sfy inbox. When the channel cannot deliver, sfy types the new-message note.
 // A hook may not wake an idle session. So a channel delivery only queues the text, and a later tick types the note when the text stays unread.
 func (d *Delivery) noteMessages(name, why string) error {
@@ -864,12 +865,14 @@ func (d *Delivery) logEmptied(name string, s *session) {
 }
 
 // deliverMessages hands each message to the channel and reports whether all of them went through.
+// When the provider can tell, each delivered message gets a queued text, so a drain without a report still counts as a send.
 func (d *Delivery) deliverMessages(name string, msgs []store.Message) bool {
-	entries, err := d.entries(name)
+	entries, readErr := d.entries(name)
 	// Without the entries a repeat goes out without its first line, which is better than no text.
-	if err != nil {
-		d.logf("reading the texts of %s failed: %v", name, err)
+	if readErr != nil {
+		d.logf("reading the texts of %s failed: %v", name, readErr)
 	}
+	tracked := d.canTell(name)
 	for _, m := range msgs {
 		delivered, err := d.deliver(name, strings.TrimRight(formatMessages(name, []store.Message{m}, entries), "\n"), m.ID)
 		if err != nil {
@@ -879,6 +882,12 @@ func (d *Delivery) deliverMessages(name string, msgs []store.Message) bool {
 			return false
 		}
 		d.session(name).inFile = true
+		// A failed read can hide a stored text, which a new one would overwrite.
+		if _, found := entries[m.ID]; tracked && !found && readErr == nil {
+			if err := d.d.Mailbox.SaveText(d.queuedMessage(name, m.ID)); err != nil {
+				d.logf("storing the text %s of %s failed: %v", m.ID, name, err)
+			}
+		}
 	}
 	return true
 }

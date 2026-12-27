@@ -101,15 +101,17 @@ func (a adapter) Drain(name string) (string, error) {
 	if _, err := os.Stat(filepath.Dir(path)); errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
-	entries, err := DrainNote(path)
+	var texts []string
+	err := DrainNote(path, func(entries []Entry) error {
+		for _, e := range entries {
+			if e.ID == "" {
+				texts = append(texts, e.Text)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return "", fmt.Errorf("claude: %w", err)
-	}
-	var texts []string
-	for _, e := range entries {
-		if e.ID == "" {
-			texts = append(texts, e.Text)
-		}
 	}
 	return strings.Join(texts, "\n\n"), nil
 }
@@ -165,17 +167,18 @@ func AppendNote(path, id, text string) error {
 	return errors.Join(werr, f.Close())
 }
 
-// DrainNote returns the entries of the note file at path and empties the file in place.
+// DrainNote gives the entries of the note file at path to read and then empties the file in place.
 // The file keeps its path and inode, so the watch that Claude Code holds on it survives every drain.
-// A file that an older sfy left behind comes first. It returns no entries when no note waits.
-func DrainNote(path string) ([]Entry, error) {
+// A file that an older sfy left behind comes first. read gets no entries when no note waits.
+// The file holds the notes while read runs, so sfy does not count them as taken yet. read must not add or drain a note, because DrainNote holds the lock.
+// When read fails, the file keeps the notes.
+func DrainNote(path string, read func([]Entry) error) error {
 	unlock, err := lockNote(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer unlock()
-	taken := path + ".taken"
-	leftovers := []string{taken, taken + ".new"}
+	leftovers := []string{path + ".taken", path + ".taken.new"}
 	var out strings.Builder
 	for _, p := range append(leftovers, path) {
 		b, err := os.ReadFile(p)
@@ -183,20 +186,28 @@ func DrainNote(path string) ([]Entry, error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out.Write(b)
 	}
 	// Nothing is emptied or removed until every read worked, so a failed drain loses nothing.
+	if err := read(parseEntries(out.String())); err != nil {
+		return err
+	}
+	return emptyNote(path, leftovers)
+}
+
+// emptyNote empties the note file at path in place and removes the files that an older sfy left behind.
+func emptyNote(path string, leftovers []string) error {
 	if err := os.Truncate(path, 0); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return err
 	}
 	for _, p := range leftovers {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			return err
 		}
 	}
-	return parseEntries(out.String()), nil
+	return nil
 }
 
 // parseEntries splits the text of a note file at its header lines. Text before the first header is one plain note.
