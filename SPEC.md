@@ -336,6 +336,9 @@ An outside program may read the files in this table, and every other name in a f
 - When the provider can tell whether texts arrive, each message that a hook took waits for the sign of its mark. Without a sign 2 minutes after the send, sfy sends the message again with the same mark. The first line of a repeat is "sfy sends this text again. Skip it if you already acted on it." The repeat goes to the note file. When sfy cannot deliver there, it types "New message. Run: sfy inbox" into a session that waits for input, and `sfy inbox` shows the repeat line.
   - A message that waits in Claude Code's queue is not sent again until the session reports a turn end or an idle state, or for 1 hour after the send.
   - sfy sends a message 3 times in all. After that the message is lost. It stays unread, sfy sends it nothing more, and `sfy.log` names it.
+  - For a lost text to a session other than the lead, sfy sends the lead a message from `sfy` with the text's id. For a lost text to the lead, it runs the `notify` template for the lead instead. So a lost report to the lead makes no further report. Neither one holds the body. `sfy status` lists the lost texts.
+  - After 3 lost texts of one session in a row, with no text of that session arrived in between, sfy counts each message that leaves the note file of that session as delivered. It marks the message read, types a taken text that started no turn, and never sends the message again. `sfy.log` says so once.
+  - sfy still looks for the sign of such a message for 24 hours after the send. When one of them or a lost text arrives, sfy waits for signs again. A start of the session does the same. A restart of sfy forgets the count of lost texts.
   - While a message waits for its sign or is lost, the new-message note and the resends below skip it. `sfy inbox` still shows it.
   - When the provider cannot tell about a text that sfy gave, sfy counts it as delivered and writes the reason to `sfy.log` once.
   - A start of the session gives each message that waits for its sign a new count of 3 sends, also a lost one. An end of the session removes its stored texts.
@@ -529,7 +532,7 @@ The CLI is the interface for agents and for the operator. A program such as a ti
 | `sfy claim take <id> <ref>` | operator | Claims a `queued` task for a program and prints what the program needs, as the section Claimed tasks describes. |
 | `sfy claim report <id> <ref> <seq> <event> [<arg>] -` | operator | Applies one event of the program that claimed the task, with the text of the event on stdin, as the section Claimed tasks describes. |
 | `sfy claim return <id> <ref>` | operator, lead | Ends the claim and gives the task back to this factory's queue. The lead ends the claim of a program that stopped. |
-| `sfy status` | anyone | Prints `status.md`. |
+| `sfy status` | anyone | Prints the text of `status.md` as it is now. When a text is lost, the section "Texts with no sign of arrival" follows the table. Each of its lines names the receiver, the kind, the id, the number of sends and the time of the last one. It never shows a body. It lists the sessions that sfy has seen since its own start. |
 | `sfy pause` | operator, lead | Pauses the factory, as the section Tasks describes, and prints who set the pause. It takes no argument and needs no sfy process. |
 | `sfy resume` | operator, lead | Ends the pause. The operator ends any pause, and the lead only a pause that a lead set. Without a pause it succeeds. It takes no argument and needs no sfy process. It is not `sfy task resume`. |
 

@@ -2025,6 +2025,143 @@ func TestACannotTellSignKeepsTheTypedFallback(t *testing.T) {
 	}
 }
 
+// After 3 lost texts in a row, a given text counts as delivered while sfy still looks for its sign.
+func TestTheGuardOfLostTexts(t *testing.T) {
+	const fourthID, fifthID = "000004", "000005"
+	// lose makes the messages with ids lost, to a worker that runs a turn.
+	lose := func(r *rig, ids ...string) {
+		r.d.Busy(worker)
+		for _, id := range ids {
+			r.ch.signs[id] = arrival.Sign{State: arrival.NotYet}
+			r.message(worker, "Please rebase.")
+		}
+		r.hookTakes(worker)
+		for range arrival.MaxSends {
+			r.advance(arrival.Wait)
+			r.tick(worker)
+			r.hookTakes(worker)
+		}
+	}
+	// takeOne gives a new message with id to the worker, which waits for input.
+	takeOne := func(r *rig, id string) {
+		r.ch.signs[id] = arrival.Sign{State: arrival.NotYet}
+		r.turnEnded(worker)
+		r.message(worker, "Please rebase.")
+		r.hookTakes(worker)
+	}
+	// guarded ends with three lost messages and a fourth one that the hook took.
+	guarded := func(r *rig) {
+		lose(r, "000001", "000002", "000003")
+		takeOne(r, fourthID)
+	}
+	const (
+		on      = "sfy saw no text arrive at worker-t1 after 3 lost texts, so it counts given texts as delivered\n"
+		arrived = "text 000004 arrived at worker-t1, so sfy waits for signs again\n"
+		started = "worker-t1 starts anew, so sfy waits for signs again\n"
+	)
+	cases := []struct {
+		name string
+		run  func(r *rig)
+		// log holds the lines about the guard, and unread counts the unread messages.
+		log    []string
+		unread int
+		// entry is the state of the newest message that has an entry besides the three lost ones, and empty for none.
+		entry   string
+		guarded bool
+	}{
+		{name: "three lost texts", run: func(r *rig) {
+			guarded(r)
+			delivered := len(r.ch.delivered)
+			// The take started no turn, so sfy types it as it does without a sign to wait for.
+			r.advance(time.Minute)
+			r.tick(worker)
+			r.wantTyped(worker + ": the text of the note file")
+			r.advance(time.Hour)
+			r.tick(worker)
+			if len(r.ch.delivered) != delivered {
+				r.t.Fatalf("delivered again: %q", r.ch.delivered[delivered:])
+			}
+		}, log: []string{on}, unread: 3, entry: "given", guarded: true},
+		{name: "a guarded text arrives", run: func(r *rig) {
+			guarded(r)
+			r.ch.signs[fourthID] = arrival.Sign{State: arrival.Arrived}
+			r.tick(worker)
+			takeOne(r, fifthID)
+		}, log: []string{on, arrived}, unread: 4, entry: "given"},
+		{name: "a lost text arrives", run: func(r *rig) {
+			lose(r, "000001", "000002", "000003")
+			r.ch.signs["000001"] = arrival.Sign{State: arrival.Arrived}
+			r.tick(worker)
+			takeOne(r, fourthID)
+		}, log: []string{on, "text 000001 arrived at worker-t1, so sfy waits for signs again\n"}, unread: 3, entry: "given"},
+		{name: "a text arrives between the lost ones", run: func(r *rig) {
+			lose(r, "000001", "000002")
+			r.ch.signs["000003"] = arrival.Sign{State: arrival.Arrived}
+			r.message(worker, "Please rebase.")
+			r.tick(worker)
+			lose(r, fourthID)
+		}, unread: 3},
+		{name: "a new start", run: func(r *rig) {
+			guarded(r)
+			r.d.Forget(worker)
+			takeOne(r, fifthID)
+		}, log: []string{on, started}, unread: 4, entry: "given"},
+		{name: "24 hours", run: func(r *rig) {
+			guarded(r)
+			r.advance(24 * time.Hour)
+			r.tick(worker)
+		}, log: []string{on}, unread: 3},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// Each row writes to its store many times, so the rows run at once.
+			t.Parallel()
+			r := newSignRig(t)
+
+			c.run(r)
+
+			var log []string
+			for line := range strings.Lines(r.log.String()) {
+				if strings.Contains(line, "waits for signs again") || strings.Contains(line, "counts given texts") {
+					log = append(log, line)
+				}
+			}
+			if !slices.Equal(log, c.log) {
+				t.Fatalf("log %q, want %q", log, c.log)
+			}
+			if got := r.unread(worker); len(got) != c.unread {
+				t.Fatalf("unread %+v", got)
+			}
+			var newest store.Text
+			for _, e := range r.entries(worker) {
+				if e.State != "lost" {
+					newest = e
+				}
+			}
+			if newest.State != c.entry || newest.Guarded != c.guarded {
+				t.Fatalf("entry %+v", newest)
+			}
+		})
+	}
+}
+
+// A lost message keeps its entry while it is unread, but another lost text is only kept for a day.
+func TestALostTypedTextIsDroppedAfter24Hours(t *testing.T) {
+	r := newSignRig(t)
+	err := r.st.SaveText(store.Text{ID: firstID, To: "lead", Kind: "typed", State: "lost", Sends: 3, LostAt: r.now})
+	if err != nil {
+		t.Fatalf("SaveText: %s", err)
+	}
+
+	r.advance(24 * time.Hour)
+	r.tick("lead")
+
+	r.wantEntry("lead", "", 0)
+	if want := "lost typed text 000001 to lead dropped after 24 hours\n"; r.log.String() != want {
+		t.Fatalf("log %q, want %q", r.log.String(), want)
+	}
+}
+
 // A lost message stays unread, and a new message must not bring it along.
 func TestANewMessageLeavesOutALostOne(t *testing.T) {
 	cases := []struct {

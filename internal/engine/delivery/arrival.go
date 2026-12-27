@@ -2,12 +2,34 @@ package delivery
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/arrival"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 )
+
+// lostLimit is how many texts of a session become lost in a row before sfy stops sending them again.
+// A new transcript format can hide every sign, and then each repeat is a duplicate.
+const lostLimit = 3
+
+// Lost returns the lost texts of the sessions that sfy knows of, ordered by session and then by id.
+func (d *Delivery) Lost() []store.Text {
+	var lost []store.Text
+	for _, name := range slices.Sorted(maps.Keys(d.sessions)) {
+		texts, err := d.d.Mailbox.Texts(name)
+		if err != nil {
+			d.logf("reading the texts of %s failed: %v", name, err)
+		}
+		for _, t := range texts {
+			if t.State == "lost" {
+				lost = append(lost, t)
+			}
+		}
+	}
+	return lost
+}
 
 // entries returns the stored texts of a session by id.
 func (d *Delivery) entries(name string) (map[string]store.Text, error) {
@@ -73,9 +95,16 @@ func (d *Delivery) giveTaken(name string, ids []string) {
 }
 
 // giveQueued counts the send of a queued text that left the note file, and stores it.
+// For a guarded session the send also marks the message read.
 func (d *Delivery) giveQueued(t *store.Text) error {
 	t.Repeat = false
 	d.give(t)
+	if d.session(t.To).guarded {
+		t.Guarded = true
+		if err := d.d.Mailbox.MarkRead(t.To, []string{t.ID}); err != nil {
+			return err
+		}
+	}
 	return d.d.Mailbox.SaveText(*t)
 }
 
@@ -154,7 +183,11 @@ func (d *Delivery) checkSigns(name string, s *session, down bool) error {
 
 // dropTrackedTakes drops each due take when the provider can tell about every message of it.
 // Each of those messages arrived or gets sent again by the arrival wait, so sfy does not type the take.
+// A guarded session gets no send again, so it keeps every take.
 func (d *Delivery) dropTrackedTakes(name string, s *session) {
+	if s.guarded {
+		return
+	}
 	s.due = slices.DeleteFunc(s.due, func(t take) bool {
 		if d.d.Channel == nil || len(t.ids) == 0 {
 			return false
@@ -169,10 +202,14 @@ func (d *Delivery) dropTrackedTakes(name string, s *session) {
 func (d *Delivery) doStep(s *session, down bool, t store.Text, sign arrival.Sign, step arrival.Step) error {
 	switch step {
 	case arrival.Settle:
+		d.countArrival(s, t)
 		return d.settle(t)
 	case arrival.Fallback:
 		return d.fallback(s, t, sign.Why)
 	case arrival.Drop:
+		if t.State == "lost" && t.Kind != "message" {
+			d.logf("lost %s text %s to %s dropped after 24 hours", t.Kind, t.ID, t.To)
+		}
 		return d.d.Mailbox.DropTexts(t.To, []string{t.ID})
 	case arrival.Hold:
 		t.WaitFrom = d.d.Now()
@@ -180,9 +217,19 @@ func (d *Delivery) doStep(s *session, down bool, t store.Text, sign arrival.Sign
 	case arrival.Resend:
 		return d.resendMessage(s, down, t)
 	case arrival.GiveUp:
-		return d.giveUp(t)
+		return d.giveUp(s, t)
 	}
 	return nil
+}
+
+// countArrival starts the count of lost texts again, because t arrived.
+// The guard ends only for a text that became lost or left the note file under the guard.
+func (d *Delivery) countArrival(s *session, t store.Text) {
+	s.lostInRow = 0
+	if s.guarded && (t.Guarded || t.State == "lost") {
+		s.guarded = false
+		d.logf("text %s arrived at %s, so sfy waits for signs again", t.ID, t.To)
+	}
 }
 
 // fallback counts t as delivered, because the provider cannot tell, and says so once in the log.
@@ -259,12 +306,17 @@ func (d *Delivery) typeRepeatNote(s *session, down bool, t *store.Text) error {
 }
 
 // giveUp makes t lost, so sfy sends it nothing more. Its message stays unread.
-func (d *Delivery) giveUp(t store.Text) error {
+func (d *Delivery) giveUp(s *session, t store.Text) error {
 	t.State, t.LostAt = "lost", d.d.Now()
 	if err := d.d.Mailbox.SaveText(t); err != nil {
 		return err
 	}
 	d.logf("text %s to %s did not arrive after %d sends", t.ID, t.To, t.Sends)
+	s.lostInRow++
+	if !s.guarded && s.lostInRow >= lostLimit {
+		s.guarded = true
+		d.logf("sfy saw no text arrive at %s after %d lost texts, so it counts given texts as delivered", t.To, lostLimit)
+	}
 	if d.d.GaveUp != nil {
 		d.d.GaveUp(t)
 	}
