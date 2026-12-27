@@ -133,8 +133,7 @@ func (d *Delivery) give(t *store.Text) {
 }
 
 // restartSends gives each stored message of the session arrival.MaxSends gives again, also a lost one.
-// A new conversation does not hold an earlier message, so sfy needs the sends again.
-// A resumed one may hold it, and then the sign of the message settles it.
+// A new conversation holds no earlier message, and a sign settles one that a resumed conversation holds.
 func (d *Delivery) restartSends(name string) {
 	texts, err := d.d.Mailbox.Texts(name)
 	if err != nil {
