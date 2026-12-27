@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/JacobJNilsson/simple-factory/internal/drop"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
@@ -300,6 +301,36 @@ func (e *Engine) claimed(name string) (task.Task, bool) {
 	}
 	t, err := e.st.Task(id.Task)
 	return t, err == nil && t.Claim.Ref != ""
+}
+
+// claimReply writes a reply on the claimed task t for its program.
+func (e *Engine) claimReply(t task.Task, r drop.Reply) error {
+	r.Re, r.Task = t.Claim.Ref, t.ID
+	return e.writeReply(drop.ClaimSender, r)
+}
+
+// toClaim writes a message for a session of a claimed task as a reply to its program, and reports false for any other receiver.
+func (e *Engine) toClaim(to, from, body string) (bool, error) {
+	t, ok := e.claimed(to)
+	if !ok {
+		return false, nil
+	}
+	return true, e.claimReply(t, drop.Reply{From: from, Kind: drop.ReplyMessage, Agent: to, Body: body})
+}
+
+// claimFeedback keeps feedback on a claimed task for a local worker and writes it to the program.
+// Feedback ends a review and its push wait, because the result may change.
+func (e *Engine) claimFeedback(t task.Task, from, body string) error {
+	t.Pending = append(t.Pending, body)
+	if t.State == task.Review {
+		t.FailReview()
+		t.LeavePush()
+		t.MoveTo(t.StatePosition())
+	}
+	if err := e.save(t); err != nil {
+		return err
+	}
+	return e.claimReply(t, drop.Reply{From: from, Kind: drop.ReplyFeedback, Body: body})
 }
 
 // refuseClaimed fails for a claimed task, for a command that would change what its program works on.

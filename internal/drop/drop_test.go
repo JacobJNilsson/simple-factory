@@ -38,6 +38,7 @@ func TestParseRefusesABadDrop(t *testing.T) {
 	cases := map[string]string{
 		"operator name":  "To: lead\nFrom: operator\nId: a1\n\nx",
 		"sfy name":       "To: lead\nFrom: sfy\nId: a1\n\nx",
+		"claim name":     "To: lead\nFrom: claim\nId: a1\n\nx",
 		"slash in name":  "To: lead\nFrom: a/lead\nId: a1\n\nx",
 		"colon in name":  "To: lead\nFrom: drop:x\nId: a1\n\nx",
 		"upper case":     "To: lead\nFrom: Alerts\nId: a1\n\nx",

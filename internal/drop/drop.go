@@ -32,7 +32,11 @@ const (
 	ReplyRejected = "rejected"
 	ReplyStatus   = "status"
 	ReplyMessage  = "message"
+	ReplyFeedback = "feedback"
 )
+
+// ClaimSender is the receiver of the replies on claimed tasks. No drop may state it as its sender.
+const ClaimSender = "claim"
 
 // SenderPrefix comes before the stated name of a drop's sender wherever sfy shows it, as in drop:alerts.
 // No factory name and no session name holds a colon, so a stated name never looks like a checked one.
@@ -48,7 +52,7 @@ var (
 	fromName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 	idName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	// refused are names that a quick reader might take for a sender that sfy checked.
-	refused = []string{"operator", "sfy", "lead", "main"}
+	refused = []string{"operator", "sfy", "lead", "main", ClaimSender}
 )
 
 // Drop is one parsed drop file.
@@ -103,7 +107,7 @@ func parse(raw []byte, fromAgent bool) (Drop, error) {
 	if from := fields["From"]; validFrom(from) {
 		d.From = from
 	} else if !fromAgent {
-		errs = append(errs, fmt.Errorf("the From name %q is not allowed. A name has 1 to 32 characters from a-z, 0-9 and -, and is not operator, sfy, lead or main", from))
+		errs = append(errs, fmt.Errorf("the From name %q is not allowed. A name has 1 to 32 characters from a-z, 0-9 and -, and is not operator, sfy, lead, main or claim", from))
 	}
 	if id := fields["Id"]; idName.MatchString(id) {
 		d.ID = id
@@ -139,14 +143,16 @@ func isKnown(header string) bool {
 type Reply struct {
 	// ID names the reply file. It sorts in the order that sfy wrote the replies.
 	ID string
-	// From is lead for an answer of the lead, and sfy otherwise.
+	// From is lead for an answer of the lead, operator for feedback of the operator, and sfy otherwise.
 	From string
 	Kind string
-	// Re is the Id of the drop that the reply answers, and empty for an answer of the lead.
+	// Re is the Id of the drop that the reply answers, or the ref of a claim, and empty for an answer of the lead.
 	Re string
-	// Task is the id of the task that the drop created, and State is that task's state.
+	// Task is the id of the task that the drop created or that is claimed, and State is that task's state.
 	Task, State string
-	Body        string
+	// Agent is the session that a message on a claimed task is for.
+	Agent string
+	Body  string
 }
 
 // Folder is the drop folder of one factory folder.
@@ -246,15 +252,19 @@ func (f Folder) Reject(path, why string) error {
 
 // Reply writes replies/<to>/<id>.md through a temporary name that starts with a dot, and a rename.
 func (f Folder) Reply(to string, r Reply) error {
-	if !validFrom(to) {
+	receiver := to
+	switch {
+	case to == ClaimSender:
+		receiver = SenderPrefix + to
+	case !validFrom(to):
 		return fmt.Errorf("drop: no reply to the name %q", to)
 	}
 	if !idName.MatchString(r.ID) {
 		return fmt.Errorf("drop: bad reply id %q", r.ID)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "To: %s\nFrom: %s\nId: %s\nKind: %s\n", to, r.From, r.ID, r.Kind)
-	for _, h := range [][2]string{{"Re", r.Re}, {"Task", r.Task}, {"State", r.State}} {
+	fmt.Fprintf(&b, "To: %s\nFrom: %s\nId: %s\nKind: %s\n", receiver, r.From, r.ID, r.Kind)
+	for _, h := range [][2]string{{"Re", r.Re}, {"Task", r.Task}, {"State", r.State}, {"Agent", r.Agent}} {
 		if h[1] != "" {
 			fmt.Fprintf(&b, "%s: %s\n", h[0], h[1])
 		}

@@ -10,7 +10,8 @@
       "config-json",
       "task-show-json",
       "template-agent",
-      "lead-type"
+      "lead-type",
+      "task-claim"
     ]
   },
   "process": {
