@@ -61,8 +61,9 @@ func TestAPauseParksSessionStartsUntilTheResume(t *testing.T) {
 			if names != c.start || !strings.Contains(prompts, c.prompt) {
 				t.Fatalf("started %q with %q, want %q with %q", names, prompts, c.start, c.prompt)
 			}
-			if c.body == "Tests fail." && len(v.bodies(t, "worker-t1", c.body)) != 1 {
-				t.Fatalf("worker inbox %+v, want the verdict once", v.inbox(t, "worker-t1"))
+			// The task waited for no worker at the pause, so the verdict is all that the worker gets.
+			if c.body == "Tests fail." && (len(v.bodies(t, "worker-t1", c.body)) != 1 || len(v.bodies(t, "worker-t1", goOn)) != 0) {
+				t.Fatalf("worker inbox %+v, want only the verdict", v.inbox(t, "worker-t1"))
 			}
 			if entries, err := v.st.Parked("t1"); err != nil || len(entries) != 0 {
 				t.Fatalf("entries stay: %+v, %v", entries, err)
