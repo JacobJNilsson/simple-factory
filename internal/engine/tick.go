@@ -396,9 +396,14 @@ func (e *Engine) startFailed(t task.Task, err error) error {
 		return err
 	}
 	delete(e.startFails, t.ID)
-	why := fmt.Sprintf("Its worker failed to start %d times. Last error: %v", maxStartFailures, err)
+	// Only the start of a reviewer fails while the task waits for a verdict.
+	who := "worker"
+	if t.AwaitsVerdict() {
+		who = "reviewer"
+	}
+	why := fmt.Sprintf("Its %s failed to start %d times. Last error: %v", who, maxStartFailures, err)
 	if pre != nil {
-		why = fmt.Sprintf("Its worker cannot start. Fix this, then run sfy task resume %s: %v", t.ID, pre.Msg)
+		why = fmt.Sprintf("Its %s cannot start. Fix this, then run sfy task resume %s: %v", who, t.ID, pre.Msg)
 	}
 	return errors.Join(err, e.escalateTask(t, why, true))
 }
