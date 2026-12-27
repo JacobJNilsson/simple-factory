@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
@@ -202,5 +203,36 @@ func TestAFailedResumeIsNotTriedAgain(t *testing.T) {
 	}
 	if got := v.bodies(t, "lead", "could not wake worker-t1"); len(got) != 1 {
 		t.Fatalf("lead notes %q, want one", got)
+	}
+}
+
+func TestTaskResumeRunsAParkedStartThatFailed(t *testing.T) {
+	for who, c := range map[string]struct {
+		name  string
+		state task.State
+		round int
+	}{"worker": {"worker-t1", task.Working, 0}, "reviewer": {"review-t1-1", task.Review, 1}} {
+		t.Run(who, func(t *testing.T) {
+			v := newEnv(t) // wake is off.
+			v.seed(t, c.state, c.round)
+			if err := v.st.Park("t1", c.name, store.ParkEntry{Agent: who, Prompt: "Do this task."}); err != nil {
+				t.Fatal(err)
+			}
+			v.l.dead, v.l.startErr = map[string]bool{c.name: true}, errors.New("no pane")
+			for range 3 {
+				_ = v.e.Tick() // Each start fails.
+			}
+			if got := v.bodies(t, "lead", "Its "+who+" failed to start"); len(got) != 1 {
+				t.Fatalf("lead inbox %+v", v.inbox(t, "lead"))
+			}
+			v.l.startErr = nil
+
+			mustOK(t, v.run("lead", "", "task resume", "", "t1"))
+			v.tick(t)
+
+			if len(v.l.started) == 0 || v.l.started[len(v.l.started)-1].Name != c.name {
+				t.Fatalf("started %+v, want %s", v.l.started, c.name)
+			}
+		})
 	}
 }

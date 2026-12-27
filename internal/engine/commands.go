@@ -655,11 +655,20 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 	if t.Before == "" {
 		return "", fmt.Errorf("task %s has no recorded state to return to", t.ID)
 	}
+	// A parked start, such as one that failed, starts the worker at the next tick.
+	parked, err := e.parkedStart(t)
+	if err != nil {
+		return "", err
+	}
 	// A worker that wakes gets the resume note when its session is gone.
-	if t.Before.Active() && !e.wakes(e.workerOf(t)) {
+	if t.Before.Active() && !parked && !e.wakes(e.workerOf(t)) {
 		if err := e.refuseGone(e.workerOf(t)); err != nil {
 			return "", err
 		}
+	}
+	// The parked start replaces a gone session, so the task needs a slot for it.
+	if parked {
+		t.Gone = ""
 	}
 	pending, err := t.Resume()
 	if err != nil {
