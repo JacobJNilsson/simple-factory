@@ -94,7 +94,7 @@ const usage = `usage:
                        print running or not running (operator and lead). --ready prints ready when the lead
                        runs and proved its start, and not ready otherwise.
   sfy status
-  sfy pause            start no new worker in this factory (operator and lead). Running sessions go on.
+  sfy pause            start no new worker in this factory (operator and lead). Running sessions end their turn.
   sfy resume           end the pause (operator, and the lead for a pause that a lead set)
   sfy down             stop the sfy process, the workers and the reviewers, and keep the lead running (operator only)
   sfy restart [--update] [--headless]

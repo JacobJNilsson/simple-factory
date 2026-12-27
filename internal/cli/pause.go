@@ -30,7 +30,7 @@ func runPause(args []string, env func(string) string, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		_, err = fmt.Fprintf(stdout, "Factory %s is paused by %s. sfy starts no new worker. Running sessions go on.\n", name, p.By)
+		_, err = fmt.Fprintf(stdout, "Factory %s is paused by %s. sfy starts no new worker. Running sessions end their turn and get no new text.\n", name, p.By)
 		return err
 	}
 	if p, paused := pause.Read(home); paused && by == pause.Lead && p.By != pause.Lead {

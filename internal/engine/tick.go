@@ -25,7 +25,7 @@ func (e *Engine) Tick() error {
 	e.inTick = true
 	defer func() { e.inTick, e.tickList = false, nil }()
 	var errs []error
-	for _, step := range []func() error{e.pickUpDrops, e.wakeSessions, e.startQueued, e.noteBlocks, e.resendNotes, e.retryCleanup, e.checkWorkers, e.archiveDone} {
+	for _, step := range []func() error{e.pickUpDrops, e.applyPause, e.wakeSessions, e.startQueued, e.noteBlocks, e.resendNotes, e.retryCleanup, e.checkWorkers, e.archiveDone} {
 		// A step can be slow, so a report that arrived during it takes effect before the next one.
 		e.applyHooks()
 		errs = append(errs, step())
@@ -410,6 +410,10 @@ func (e *Engine) resendNotes() error {
 		return err
 	}
 	names := []string{"lead"}
+	// A paused session gets no resend and no restart line, so its texts wait with their counts until the resume.
+	if _, paused := e.paused(); paused {
+		return e.notes.Tick(names)
+	}
 	for _, t := range tasks {
 		if t.Claim.Ref != "" {
 			continue

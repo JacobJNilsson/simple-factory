@@ -97,6 +97,9 @@ type Store interface {
 	DialogOpen(agent string) (bool, error)
 	// SetDialog records whether such a dialog is open. Hook commands call it while no sfy process may run.
 	SetDialog(agent string, open bool) error
+	// PauseNoted reports whether the engine told the lead of a pause and not yet of its end.
+	PauseNoted() (bool, error)
+	SetPauseNoted(noted bool) error
 	// Texts returns the stored texts of the agent's session ordered by id.
 	Texts(agent string) ([]Text, error)
 	// SaveText adds the text, or replaces the text of the same To and ID.
