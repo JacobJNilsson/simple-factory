@@ -146,7 +146,7 @@ func TestATextThatAlwaysFailsToSendStopsNoTypedNote(t *testing.T) {
 		{"a message during the turn", func(r *rig) { r.message("lead", "hi") }, func(*rig) {}, []string{"lead: New message. Run: sfy inbox"}},
 		// The note is typed when the message arrives, and again after the resend wait.
 		{"a message after the turn", func(*rig) {}, func(r *rig) { r.message("lead", "hi") }, []string{"lead: New message. Run: sfy inbox", "lead: New message. Run: sfy inbox"}},
-		{"a held note", note, func(*rig) {}, []string{"lead: sfy restarted."}},
+		{"a held note", note, func(*rig) {}, []string{marked("lead: sfy restarted.", 1)}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

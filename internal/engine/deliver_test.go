@@ -19,7 +19,7 @@ func TestTheReminderGoesThroughTheProvider(t *testing.T) {
 
 	mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
 
-	if !slices.Equal(v.ch.delivered, []string{"worker-t1: " + reminder}) || len(v.l.sent) != 0 {
+	if !slices.Equal(v.ch.delivered, []string{marked("worker-t1: "+reminder, 1)}) || len(v.l.sent) != 0 {
 		t.Fatalf("delivered %q, typed %q", v.ch.delivered, v.l.sent)
 	}
 }
@@ -31,7 +31,7 @@ func TestTheReminderIsTypedWhenTheProviderCannotDeliver(t *testing.T) {
 
 	mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
 
-	if !slices.Equal(v.l.sent, []string{"worker-t1: " + reminder}) {
+	if !slices.Equal(v.l.sent, []string{marked("worker-t1: "+reminder, 1)}) {
 		t.Fatalf("typed %q", v.l.sent)
 	}
 }

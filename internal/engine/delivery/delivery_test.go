@@ -21,6 +21,11 @@ const (
 	reminderText = "Your turn ended without a report."
 )
 
+// marked returns the text of the nth plain note of a rig, which ends with its mark.
+func marked(text string, nth int) string {
+	return fmt.Sprintf("%s\n[sfy-id note-%d]", text, nth)
+}
+
 // fakePanes records the text that sfy types.
 type fakePanes struct {
 	sent    []string
@@ -78,6 +83,10 @@ func (f *fakeChannel) Deliver(name, text, messageID string) (bool, error) {
 	return true, nil
 }
 
+func (f *fakeChannel) DeliverNote(name, text, id string) (bool, error) {
+	return f.Deliver(name, text, id)
+}
+
 func (f *fakeChannel) Stuck(string) bool { return f.stuck }
 
 func (f *fakeChannel) Pending(name string) bool { return len(f.pending[name]) > 0 }
@@ -122,6 +131,7 @@ type rig struct {
 	now    time.Time
 	log    bytes.Buffer
 	seq    int
+	notes  int
 	norun  map[string]bool
 	regist bool
 	// held lists the sessions for which Holds answers true.
@@ -141,6 +151,10 @@ func newRigWith(t *testing.T, grace time.Duration, withChannel bool) *rig {
 	r.ch = &fakeChannel{pending: map[string][]string{}, signs: map[string]arrival.Sign{}}
 	r.deps = delivery.Deps{
 		Panes: r.panes, Mailbox: st, Now: func() time.Time { return r.now },
+		NewID: func() string {
+			r.notes++
+			return fmt.Sprintf("note-%d", r.notes)
+		},
 		Logf:       func(format string, args ...any) { fmt.Fprintf(&r.log, format+"\n", args...) },
 		Registered: func() bool { return r.regist },
 		Runs:       func(name string) bool { return !r.norun[name] },
@@ -698,7 +712,7 @@ func TestATypedNoteForASessionWithStuckTextPointsToInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r.wantTyped(worker+": "+reminderText, worker+": "+stuckNote)
+	r.wantTyped(marked(worker+": "+reminderText, 1), worker+": "+stuckNote)
 }
 
 // Each row fails the send of a text once. The text stays, and the session gets it once after the pane works again.
@@ -729,7 +743,7 @@ func TestAFailedSendKeepsTheText(t *testing.T) {
 				r.advance(5 * time.Minute)
 				r.tick(worker)
 			},
-			typed: []string{worker + ": one", worker + ": two"},
+			typed: []string{marked(worker+": one", 1), marked(worker+": two", 2)},
 		},
 		{
 			name: "held command",
@@ -750,7 +764,7 @@ func TestAFailedSendKeepsTheText(t *testing.T) {
 				r.advance(5 * time.Minute)
 				r.tick(worker)
 			},
-			typed: []string{worker + ": " + reminderText},
+			typed: []string{marked(worker+": "+reminderText, 1)},
 		},
 		{
 			name:     "reminder that the next turn end brings again",
@@ -762,7 +776,7 @@ func TestAFailedSendKeepsTheText(t *testing.T) {
 					r.t.Fatalf("TurnEnded: %s", err)
 				}
 			},
-			typed: []string{worker + ": " + reminderText},
+			typed: []string{marked(worker+": "+reminderText, 1)},
 		},
 	}
 	for _, tc := range tests {
@@ -804,7 +818,7 @@ func TestACommandThatAlwaysFailsToSendStopsNoHeldNote(t *testing.T) {
 
 	r.tick(worker)
 
-	r.wantTyped(worker + ": sfy restarted.")
+	r.wantTyped(marked(worker+": sfy restarted.", 1))
 }
 
 func TestTheReminderGoesThroughTheChannelWhenItCan(t *testing.T) {
@@ -815,7 +829,7 @@ func TestTheReminderGoesThroughTheChannelWhenItCan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := []string{worker + ": " + reminderText}; !slices.Equal(r.ch.delivered, want) {
+	if want := []string{marked(worker+": "+reminderText, 1)}; !slices.Equal(r.ch.delivered, want) {
 		t.Fatalf("delivered %q, want %q", r.ch.delivered, want)
 	}
 	r.wantNothingTyped()
@@ -1267,7 +1281,7 @@ func TestANoteToABusySessionTypesNothingAndIdleTypesIt(t *testing.T) {
 	}
 	r.wantNothingTyped()
 	r.idle("lead")
-	r.wantTyped("lead: sfy restarted.")
+	r.wantTyped(marked("lead: sfy restarted.", 1))
 }
 
 func TestANoteToASessionThatWaitsIsTypedAtOnce(t *testing.T) {
@@ -1279,7 +1293,7 @@ func TestANoteToASessionThatWaitsIsTypedAtOnce(t *testing.T) {
 	if err != nil || outcome != delivery.Given {
 		t.Fatalf("outcome %v, err %v", outcome, err)
 	}
-	r.wantTyped("lead: sfy restarted.")
+	r.wantTyped(marked("lead: sfy restarted.", 1))
 }
 
 func TestANoteGoesThroughTheChannelWhenItCan(t *testing.T) {
@@ -1288,7 +1302,7 @@ func TestANoteGoesThroughTheChannelWhenItCan(t *testing.T) {
 
 	outcome, err := r.d.Note("lead", "sfy restarted.")
 
-	if err != nil || outcome != delivery.Given || !slices.Equal(r.ch.delivered, []string{"lead: sfy restarted."}) {
+	if err != nil || outcome != delivery.Given || !slices.Equal(r.ch.delivered, []string{marked("lead: sfy restarted.", 1)}) {
 		t.Fatalf("outcome %v, err %v, delivered %q", outcome, err, r.ch.delivered)
 	}
 	r.wantNothingTyped()
@@ -1307,7 +1321,7 @@ func TestANoteToARegisteredBusyLeadWaitsEvenWhenTheChannelCanDeliver(t *testing.
 	}
 	r.wantNothingTyped()
 	r.idle("lead")
-	r.wantTyped("lead: sfy restarted.")
+	r.wantTyped(marked("lead: sfy restarted.", 1))
 }
 
 func TestAHeldNoteIsTypedOnceOverTwoTurnEnds(t *testing.T) {
@@ -1319,7 +1333,7 @@ func TestAHeldNoteIsTypedOnceOverTwoTurnEnds(t *testing.T) {
 	r.turnEnded("lead")
 	r.turnEnded("lead")
 
-	r.wantTyped("lead: sfy restarted.")
+	r.wantTyped(marked("lead: sfy restarted.", 1))
 }
 
 func TestAHeldNoteIsTypedAfterResendWhenNoHookCame(t *testing.T) {
@@ -1336,7 +1350,7 @@ func TestAHeldNoteIsTypedAfterResendWhenNoHookCame(t *testing.T) {
 	r.advance(10 * time.Minute)
 	r.tick("lead")
 
-	r.wantTyped("lead: sfy restarted.")
+	r.wantTyped(marked("lead: sfy restarted.", 1))
 }
 
 func TestAHeldNoteNeverReachesASessionThatAHookReportedBusy(t *testing.T) {
@@ -1351,7 +1365,7 @@ func TestAHeldNoteNeverReachesASessionThatAHookReportedBusy(t *testing.T) {
 
 	r.wantNothingTyped()
 	r.turnEnded("lead")
-	r.wantTyped("lead: sfy restarted.")
+	r.wantTyped(marked("lead: sfy restarted.", 1))
 }
 
 func TestANoteIsNotHeldForADeadSession(t *testing.T) {
@@ -1679,6 +1693,20 @@ func TestARegisteredLeadReadsItsInboxAtOnce(t *testing.T) {
 
 	if unread, entries := r.unread("lead"), r.entries("lead"); len(unread)+len(entries) != 0 {
 		t.Fatalf("unread %+v, entries %+v", unread, entries)
+	}
+}
+
+func TestARegisteredLeadKeepsNoTypedNote(t *testing.T) {
+	r := newSignRig(t)
+	r.regist = true
+	r.turnEnded("lead")
+
+	if _, err := r.d.Note("lead", "Please report."); err != nil {
+		t.Fatalf("Note: %s", err)
+	}
+
+	if entries := r.entries("lead"); len(r.panes.sent) != 1 || len(entries) != 0 {
+		t.Fatalf("typed %q, entries %+v, want the note typed and no entry", r.panes.sent, entries)
 	}
 }
 
@@ -2225,6 +2253,160 @@ func TestALostTypedTextIsDroppedAfter24Hours(t *testing.T) {
 	r.wantEntry("lead", "", 0)
 	if want := "lost typed text 000001 to lead dropped after 24 hours\n"; r.log.String() != want {
 		t.Fatalf("log %q, want %q", r.log.String(), want)
+	}
+}
+
+// summaries lists each stored text of name as its id, state and count of sends.
+func (r *rig) summaries(name string) []string {
+	r.t.Helper()
+	var out []string
+	for _, t := range r.entries(name) {
+		out = append(out, fmt.Sprintf("%s %s %d", t.ID, t.State, t.Sends))
+	}
+	return out
+}
+
+// goOn gives the worker the plain note "Go on.".
+func (r *rig) goOn() {
+	r.t.Helper()
+	if _, err := r.d.Note(worker, "Go on."); err != nil {
+		r.t.Fatalf("Note: %s", err)
+	}
+}
+
+// A plain note has no inbox file, so only its stored text can send it again.
+func TestAPlainNoteWithoutASignIsSentAgain(t *testing.T) {
+	const note = worker + ": Go on.\n[sfy-id note-1]"
+	const repeat = worker + ": " + arrival.Repeat + "\nGo on.\n[sfy-id note-1]"
+	// drained empties the note file with no take report, and then waits for the sign in vain.
+	drained := func(r *rig) {
+		r.ch.take(worker)
+		r.tick(worker)
+		r.advance(arrival.Wait)
+		r.tick(worker)
+	}
+	cases := []struct {
+		name string
+		run  func(r *rig)
+		// delivered holds the texts of the note file, and typed the texts of the pane.
+		delivered, typed, entries []string
+	}{
+		{name: "hook dies", run: func(r *rig) {
+			r.goOn()
+			drained(r)
+		}, delivered: []string{note, repeat}, entries: []string{"note-1 queued 1"}},
+		{name: "session does not wait", run: func(r *rig) {
+			r.goOn()
+			r.ch.canDeliver = false
+			r.d.Busy(worker)
+			drained(r)
+			if got, want := r.summaries(worker), []string{"note-1 held 1"}; !slices.Equal(got, want) {
+				r.t.Fatalf("entries before the turn end %q, want %q", got, want)
+			}
+			r.turnEnded(worker)
+		}, delivered: []string{note}, typed: []string{repeat}, entries: []string{"note-1 given 2"}},
+		{name: "arrives while the repeat is held", run: func(r *rig) {
+			r.goOn()
+			r.ch.canDeliver = false
+			r.d.Busy(worker)
+			drained(r)
+			r.ch.signs["note-1"] = arrival.Sign{State: arrival.Arrived}
+			r.tick(worker)
+			r.turnEnded(worker)
+		}, delivered: []string{note}},
+		{name: "limit", run: func(r *rig) {
+			r.goOn()
+			for range arrival.MaxSends {
+				drained(r)
+			}
+		}, delivered: []string{note, repeat, repeat}, entries: []string{"note-1 lost 3"}},
+		{name: "take shared with a message", run: func(r *rig) {
+			r.message(worker, "Please rebase.")
+			r.goOn()
+			r.hookTakes(worker)
+			r.advance(time.Minute)
+			r.tick(worker)
+			r.advance(arrival.Wait - time.Minute)
+			r.tick(worker)
+		}, delivered: []string{
+			worker + ": From lead:\nPlease rebase.\n[sfy-id 000001]", note,
+			worker + ": " + arrival.Repeat + "\nFrom lead:\nPlease rebase.\n[sfy-id 000001]", repeat,
+		}, entries: []string{"000001 queued 1", "note-1 queued 1"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+			r.ch.signs["note-1"] = arrival.Sign{State: arrival.NotYet}
+			r.turnEnded(worker)
+
+			c.run(r)
+
+			if !slices.Equal(r.ch.delivered, c.delivered) {
+				t.Fatalf("delivered %q, want %q", r.ch.delivered, c.delivered)
+			}
+			if !slices.Equal(r.panes.sent, c.typed) {
+				t.Fatalf("typed %q, want %q", r.panes.sent, c.typed)
+			}
+			if got := r.summaries(worker); !slices.Equal(got, c.entries) {
+				t.Fatalf("entries %q, want %q", got, c.entries)
+			}
+		})
+	}
+}
+
+// A note speaks of the old session, so a start drops it in every state.
+func TestAStartDropsTheNotesOfTheOldSession(t *testing.T) {
+	cases := []struct {
+		name string
+		// state is the state of the note before the start.
+		state string
+		run   func(r *rig)
+	}{
+		{name: "queued", state: "queued", run: func(r *rig) {
+			r.turnEnded(worker)
+			r.goOn()
+		}},
+		{name: "given", state: "given", run: func(r *rig) {
+			r.turnEnded(worker)
+			r.goOn()
+			r.ch.take(worker)
+			r.tick(worker)
+		}},
+		{name: "held", state: "held", run: func(r *rig) {
+			r.ch.canDeliver = false
+			r.d.Busy(worker)
+			r.goOn()
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSignRig(t)
+			r.ch.signs["note-1"] = arrival.Sign{State: arrival.NotYet}
+			c.run(r)
+			if got := r.entries(worker); len(got) != 1 || got[0].State != c.state {
+				t.Fatalf("entries before the start %+v, want one %s", got, c.state)
+			}
+			// A new start removes the note file.
+			r.ch.take(worker)
+			sent := len(r.ch.delivered)
+			r.log.Reset()
+
+			r.d.Forget(worker)
+			r.advance(arrival.Wait)
+			r.tick(worker)
+			r.turnEnded(worker)
+
+			if got := r.entries(worker); len(got) != 0 {
+				t.Fatalf("entries %+v", got)
+			}
+			if len(r.ch.delivered) != sent {
+				t.Fatalf("delivered %q", r.ch.delivered)
+			}
+			r.wantNothingTyped()
+			if got, want := r.log.String(), "dropped 1 notes of worker-t1 at its start\n"; got != want {
+				t.Fatalf("log %q, want %q", got, want)
+			}
+		})
 	}
 }
 

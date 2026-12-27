@@ -52,14 +52,16 @@ func (e *Engine) refreshStatus() error {
 	return errors.Join(jsonErr, e.st.WriteStatus(e.renderStatus(tasks)))
 }
 
-// storeMessage stores a message without a note. Its id sorts in send order and never repeats, because the counter breaks ties within one clock tick.
+// newID returns an id that sorts in the order of the calls and never repeats, because the counter breaks ties within one clock tick.
+func (e *Engine) newID() string {
+	e.counter++
+	return fmt.Sprintf("%019d-%06d", e.c.Now().UnixNano(), e.counter)
+}
+
+// storeMessage stores a message without a note. Its id sorts in send order.
 // It marks the receiver, so the next tick wakes it when its session is closed.
 func (e *Engine) storeMessage(to, from, body string) error {
-	e.counter++
-	now := e.c.Now()
-	if err := e.st.Send(store.Message{
-		ID: fmt.Sprintf("%019d-%06d", now.UnixNano(), e.counter), From: from, To: to, Body: body, Created: now,
-	}); err != nil {
+	if err := e.st.Send(store.Message{ID: e.newID(), From: from, To: to, Body: body, Created: e.c.Now()}); err != nil {
 		return err
 	}
 	e.markWake(to)

@@ -73,8 +73,8 @@ func (d *Delivery) queuedMessage(name, id string) store.Text {
 	return store.Text{ID: id, To: name, Kind: "message", State: "queued", Created: d.d.Now()}
 }
 
-// giveMessages records that the hook took, or sfy inbox printed, the messages with ids, so each one now waits for its sign of arrival.
-// A message that already waits for its sign, or that is lost, stays as it is.
+// giveMessages records that the hook took, or sfy inbox printed, the texts with ids, so each one now waits for its sign of arrival.
+// An id without a stored text is an untracked message. A text that already waits for its sign, or that is lost, stays as it is.
 func (d *Delivery) giveMessages(name string, ids []string) {
 	entries, err := d.entries(name)
 	if err != nil {
@@ -90,15 +90,15 @@ func (d *Delivery) giveMessages(name string, ids []string) {
 		if t.State != "queued" {
 			continue
 		}
-		if err := d.giveQueued(&t); err != nil {
+		if err := d.saveGive(&t); err != nil {
 			d.logf("storing the text %s of %s failed: %v", id, name, err)
 		}
 	}
 }
 
-// giveQueued counts the send of a queued text that left the note file, and stores it.
+// saveGive counts one send of t and stores it.
 // For a guarded session the send also marks the message read.
-func (d *Delivery) giveQueued(t *store.Text) error {
+func (d *Delivery) saveGive(t *store.Text) error {
 	t.Repeat = false
 	d.give(t)
 	if d.session(t.To).guarded {
@@ -120,7 +120,7 @@ func (d *Delivery) promoteDrained(name string, texts []store.Text) error {
 	var errs []error
 	for i := range texts {
 		if texts[i].State == "queued" {
-			errs = append(errs, d.giveQueued(&texts[i]))
+			errs = append(errs, d.saveGive(&texts[i]))
 		}
 	}
 	return errors.Join(errs...)
@@ -132,15 +132,19 @@ func (d *Delivery) give(t *store.Text) {
 	t.GivenAt, t.WaitFrom = d.d.Now(), d.d.Now()
 }
 
-// restartSends gives each stored message of the session arrival.MaxSends gives again, also a lost one.
-// A new conversation holds no earlier message, and a sign settles one that a resumed conversation holds.
-func (d *Delivery) restartSends(name string) {
+// restartTexts drops the plain notes of the session and gives each stored message arrival.MaxSends gives again, also a lost one.
+// A note speaks of the old session, and a new conversation holds no earlier message.
+func (d *Delivery) restartTexts(name string) {
 	texts, err := d.d.Mailbox.Texts(name)
 	if err != nil {
 		d.logf("reading the texts of %s failed: %v", name, err)
 		return
 	}
+	var notes []string
 	for _, t := range texts {
+		if t.Kind == "note" {
+			notes = append(notes, t.ID)
+		}
 		if t.Kind != "message" {
 			continue
 		}
@@ -152,6 +156,14 @@ func (d *Delivery) restartSends(name string) {
 			d.logf("storing the text %s of %s failed: %v", t.ID, name, err)
 		}
 	}
+	if len(notes) == 0 {
+		return
+	}
+	if err := d.d.Mailbox.DropTexts(name, notes); err != nil {
+		d.logf("dropping the notes of %s failed: %v", name, err)
+		return
+	}
+	d.logf("dropped %d notes of %s at its start", len(notes), name)
 }
 
 // checkSigns asks the provider which texts of the session arrived, and takes the next step for each.
@@ -182,8 +194,8 @@ func (d *Delivery) checkSigns(name string, s *session, down bool) error {
 	return errors.Join(errs...)
 }
 
-// dropTrackedTakes drops each due take when the provider can tell about every message of it.
-// Each of those messages arrived or gets sent again by the arrival wait, so sfy does not type the take.
+// dropTrackedTakes drops each due take when the provider can tell about every text of it.
+// Each of those texts arrived or gets sent again by the arrival wait, so sfy does not type the take.
 // A guarded session gets no send again, so it keeps every take.
 func (d *Delivery) dropTrackedTakes(name string, s *session) {
 	if s.guarded {
@@ -216,6 +228,9 @@ func (d *Delivery) doStep(s *session, down bool, t store.Text, sign arrival.Sign
 		t.WaitFrom = d.d.Now()
 		return d.d.Mailbox.SaveText(t)
 	case arrival.Resend:
+		if t.Kind == "note" {
+			return d.resendNote(t)
+		}
 		return d.resendMessage(s, down, t)
 	case arrival.GiveUp:
 		return d.giveUp(s, t)
@@ -283,6 +298,16 @@ func (d *Delivery) resendMessage(s *session, down bool, t store.Text) error {
 	t.State = "given"
 	sendErr := d.typeRepeatNote(s, down, &t)
 	return errors.Join(sendErr, d.d.Mailbox.SaveText(t))
+}
+
+// resendNote gives the plain note again, on the same stored text. A session that is gone gets nothing, so a later tick tries again.
+func (d *Delivery) resendNote(t store.Text) error {
+	if !d.reachable(t.To) {
+		return nil
+	}
+	t.Repeat = true
+	_, err := d.giveNote(t)
+	return d.ignoreGone(t.To, err)
 }
 
 // unreadMessage returns the unread message with id. The result is empty when the message was read or is gone.

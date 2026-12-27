@@ -388,9 +388,10 @@ func (s *sessions) end(name string) error {
 			return err
 		}
 	}
+	// The end comes first, because forget treats the session as one that starts again and logs the notes that it drops.
+	s.endNotes(name)
 	// The mark comes after the stop, for the same reason as in resetLead.
 	s.forget(name, s.hooks.Mark())
-	s.endNotes(name)
 	s.dropEnvToken(name)
 	return nil
 }

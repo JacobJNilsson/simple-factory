@@ -9,7 +9,7 @@ import (
 
 const (
 	restartNote      = "sfy restarted."
-	typedRestartNote = "lead: " + restartNote
+	typedRestartNote = "lead: " + restartNote + "\n[sfy-id 1794744000000000000-000001]"
 	heldAnswer       = "The lead gets the note when it waits."
 )
 
@@ -22,7 +22,7 @@ func TestTheRestartNoteGoesThroughTheProviderAndNothingIsTyped(t *testing.T) {
 	a := v.run("", "", "restarted", restartNote)
 
 	mustOK(t, a)
-	if want := []string{"lead: " + restartNote}; !slices.Equal(v.ch.delivered, want) || len(v.l.sent) != 0 || a.Text != "" {
+	if want := []string{typedRestartNote}; !slices.Equal(v.ch.delivered, want) || len(v.l.sent) != 0 || a.Text != "" {
 		t.Fatalf("delivered %q, typed %q, text %q", v.ch.delivered, v.l.sent, a.Text)
 	}
 }

@@ -91,6 +91,10 @@ func (f *fakeChannel) Drain(string) (string, error) {
 	return d, nil
 }
 
+func (f *fakeChannel) DeliverNote(name, text, id string) (bool, error) {
+	return f.Deliver(name, text, id)
+}
+
 func (f *fakeChannel) Deliver(name, text, _ string) (bool, error) {
 	if f.deliverErr != nil {
 		return false, f.deliverErr
@@ -1105,13 +1109,18 @@ const (
 	note     = "New message. Run: sfy inbox"
 )
 
+// marked returns the text of a plain note with its mark, whose id is the seqth one that the engine made.
+func marked(text string, seq int) string {
+	return fmt.Sprintf("%s\n[sfy-id 1794744000000000000-%06d]", text, seq)
+}
+
 func TestTurnEndedFromAWorkerThatDidNotReportTypesTheReminder(t *testing.T) {
 	v := newEnv(t)
 	v.seed(t, task.Working, 0)
 
 	mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
 
-	if !slices.Equal(v.l.sent, []string{"worker-t1: " + reminder}) {
+	if !slices.Equal(v.l.sent, []string{marked("worker-t1: "+reminder, 1)}) {
 		t.Fatalf("sent %v", v.l.sent)
 	}
 }
@@ -1149,7 +1158,7 @@ func TestTheReminderStopsAfterTwoAndLeadGetsOneMessage(t *testing.T) {
 		mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
 	}
 
-	if !slices.Equal(v.l.sent, []string{"worker-t1: " + reminder, "worker-t1: " + reminder}) {
+	if !slices.Equal(v.l.sent, []string{marked("worker-t1: "+reminder, 1), marked("worker-t1: "+reminder, 2)}) {
 		t.Fatalf("sent %v", v.l.sent)
 	}
 	msgs := v.inbox(t, "lead")
@@ -1158,12 +1167,30 @@ func TestTheReminderStopsAfterTwoAndLeadGetsOneMessage(t *testing.T) {
 	}
 }
 
+// The log names a drop at a start only for a session that starts again.
+func TestAnEndedSessionDropsItsNotesWithoutNamingAStart(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 0)
+	mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
+	lines := v.logLines()
+
+	mustOK(t, v.run("lead", "", "task cancel", "", "t1"))
+
+	texts, err := v.st.Texts("worker-t1")
+	if err != nil || len(texts) != 0 {
+		t.Fatalf("texts %+v, %v", texts, err)
+	}
+	if log := strings.Join(lines(), "\n"); strings.Contains(log, "at its start") {
+		t.Fatalf("log %q", log)
+	}
+}
+
 const waitNote = "The task is in review. Wait for the verdict. Do not run sfy report."
 
 // noReminderTold fails when sfy sent the worker a reminder or told the lead about turns without a report.
 func (v env) noReminderTold(t *testing.T) {
 	t.Helper()
-	if slices.Contains(v.l.sent, "worker-t1: "+reminder) {
+	if slices.ContainsFunc(v.l.sent, func(sent string) bool { return strings.HasPrefix(sent, "worker-t1: "+reminder) }) {
 		t.Errorf("sent %v", v.l.sent)
 	}
 	for _, m := range v.inbox(t, "lead") {
@@ -1184,7 +1211,7 @@ func TestAWorkerWokenInReviewGetsOneWaitNoteAndNoReminder(t *testing.T) {
 		mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
 	}
 
-	if !slices.Equal(v.l.sent, []string{"worker-t1: " + note, "worker-t1: " + waitNote}) {
+	if !slices.Equal(v.l.sent, []string{"worker-t1: " + note, marked("worker-t1: "+waitNote, 2)}) {
 		t.Fatalf("sent %v", v.l.sent)
 	}
 	v.noReminderTold(t)
@@ -1198,7 +1225,7 @@ func TestAWorkerInAReviewThatCountsNoRoundGetsOneWaitNote(t *testing.T) {
 		mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
 	}
 
-	if !slices.Equal(v.l.sent, []string{"worker-t1: " + waitNote}) {
+	if !slices.Equal(v.l.sent, []string{marked("worker-t1: "+waitNote, 1)}) {
 		t.Fatalf("sent %v", v.l.sent)
 	}
 	v.noReminderTold(t)
@@ -1218,7 +1245,7 @@ func TestAWorkerOfAReopenedTaskInReviewGetsNoReminder(t *testing.T) {
 		mustOK(t, v.run("worker-t1", "t1", "hook turn-ended", ""))
 	}
 
-	if !slices.Equal(v.l.sent, []string{"worker-t1: " + waitNote}) {
+	if !slices.Equal(v.l.sent, []string{marked("worker-t1: "+waitNote, 1)}) {
 		t.Fatalf("sent %v", v.l.sent)
 	}
 	v.noReminderTold(t)
