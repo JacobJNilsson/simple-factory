@@ -295,7 +295,7 @@ const pushedSHA = "0123456789abcdef0123456789abcdef01234567"
 func TestPushedApprovesTheTaskAndEndsTheClaim(t *testing.T) {
 	v := claimedIn(t, task.Review, 1, true)
 	v.change(t, func(tk *task.Task) {
-		tk.Pending, tk.Existing, tk.Lease = []string{"Rename it."}, tk.Branch, "old"
+		tk.Pending, tk.Lease = []string{"Rename it."}, "old"
 		tk.Blocked = task.Block{Agent: "worker-t1", Text: "Push?", Worker: true}
 	})
 	v.ws.confirmSHA = pushedSHA

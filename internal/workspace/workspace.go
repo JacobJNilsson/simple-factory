@@ -137,7 +137,8 @@ func (w *Workspaces) requireNoLocalWork(t task.Task, p task.Prepared, repo safeg
 
 // FetchBranch moves the local task branch to the commit sha, which it fetches from the task's push URL.
 // It fails with *BranchBusyError for a checked out branch, and with *BranchHasWorkError when a local commit is in neither sha nor the base.
-func (w *Workspaces) FetchBranch(t task.Task, sha string) error {
+// A branch whose tip is replace moves without that check, and an empty replace names no tip.
+func (w *Workspaces) FetchBranch(t task.Task, sha, replace string) error {
 	repo, base, err := w.source(t.Repo)
 	if err != nil {
 		return err
@@ -152,7 +153,7 @@ func (w *Workspaces) FetchBranch(t task.Task, sha string) error {
 	if err != nil {
 		return err
 	}
-	if tip != "" {
+	if tip != "" && tip != replace {
 		if err := w.requireHeld(repo, t.Branch, base, sha); err != nil {
 			return err
 		}

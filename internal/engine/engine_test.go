@@ -249,7 +249,7 @@ func (f *fakeWorkspaces) Reserve(t task.Task) (task.Prepared, error) {
 	return p, err
 }
 
-func (f *fakeWorkspaces) FetchBranch(_ task.Task, sha string) error {
+func (f *fakeWorkspaces) FetchBranch(_ task.Task, sha, _ string) error {
 	f.fetched = append(f.fetched, sha)
 	return f.fetchErr
 }
