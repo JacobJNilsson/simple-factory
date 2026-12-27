@@ -1,16 +1,18 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
 const (
 	// pauseNote tells the lead that a pause began. It takes who set the pause.
-	pauseNote = "This factory is paused by %s. sfy starts no worker for a queued task, and it sends running workers and reviewers no new text. " +
+	pauseNote = "This factory is paused by %s. sfy starts no worker and no reviewer, and it sends running ones no new text. " +
 		"Do not do the tasks yourself. Run sfy resume only on the operator's word."
 	resumeNote = "The pause of the factory has ended."
 	// goOnNote restarts a session that ended its turn during a pause.
@@ -23,15 +25,24 @@ func (e *Engine) pausedSession(name string) bool {
 	return paused && name != protocol.Lead
 }
 
-// applyPause tells the lead once when a pause begins, and sends what the pause held when it has ended.
-// The store records the first step, so a new sfy process still does the second one.
+// applyPause tells the lead once when a pause begins. After the pause it runs the parked entries and sends what the pause held.
+// The store records the first step, so a new sfy process still does the rest.
+// The parked entries run at every tick without a pause, so a start that failed is tried again.
 func (e *Engine) applyPause() error {
 	p, paused := e.paused()
 	noted, err := e.st.PauseNoted()
-	if err != nil || paused == noted {
+	if err != nil || (paused && noted) {
+		return err
+	}
+	tasks, err := e.tickTasks()
+	if err != nil {
 		return err
 	}
 	if paused {
+		// The entries come first, so after a failure the pause stays unnoted and the next tick writes them.
+		if err := e.parkGoOns(tasks); err != nil {
+			return err
+		}
 		// The record comes first, so a failure to write it cannot send the note at every tick.
 		if err := e.st.SetPauseNoted(true); err != nil {
 			return err
@@ -41,57 +52,131 @@ func (e *Engine) applyPause() error {
 		}
 		return e.notes.Message(protocol.Lead, "new message")
 	}
-	tasks, err := e.tickTasks()
-	if err != nil {
-		return err
-	}
-	var storeErrs, noteErrs []error
+	var errs []error
 	for _, t := range tasks {
-		if !t.State.Active() || t.Claim.Ref != "" {
+		// An escalated task keeps its parked start until sfy task resume.
+		if t.Claim.Ref != "" || (!t.State.Active() && t.State != task.Escalated) {
 			continue
 		}
-		names := []string{e.workerOf(t)}
-		if e.waitsForVerdict(t) {
-			names = append(names, e.reviewerOf(t))
+		parked, err := e.runParked(t)
+		if err == nil && noted && t.State.Active() {
+			err = e.resumeSessions(t, parked)
 		}
-		for _, name := range names {
-			stored, err := e.resumeSession(t, name)
-			if !stored {
-				storeErrs = append(storeErrs, err)
-				continue
-			}
-			noteErrs = append(noteErrs, err)
-		}
+		errs = append(errs, err)
+	}
+	// A failure keeps the record, so the next tick tries again.
+	if err := errors.Join(errs...); !noted || err != nil {
+		return err
+	}
+	// The record goes first, so the lead hears of the end once.
+	if err := e.st.SetPauseNoted(false); err != nil {
+		return err
 	}
 	if err := e.storeMessage(protocol.Lead, "sfy", resumeNote); err != nil {
-		storeErrs = append(storeErrs, err)
-	} else {
-		noteErrs = append(noteErrs, e.notes.Message(protocol.Lead, "new message"))
+		return errors.Join(err, e.st.SetPauseNoted(true))
 	}
-	// A message that is not stored would be lost, so the next tick tries all of them again.
-	if len(storeErrs) == 0 {
-		storeErrs = append(storeErrs, e.st.SetPauseNoted(false))
-	}
-	return errors.Join(append(storeErrs, noteErrs...)...)
+	return e.notes.Message(protocol.Lead, "new message")
 }
 
-// resumeSession tells the waited-on session to go on, and gives any other session its unread messages.
-// A blocked agent gets nothing, because it waits for its answer. stored is false when a message could not be read or stored.
-func (e *Engine) resumeSession(t task.Task, name string) (stored bool, err error) {
-	if t.Blocked.Agent == name {
-		return true, nil
-	}
-	if name == e.waitedOn(t) {
-		if err := e.storeMessage(name, "sfy", goOnNote); err != nil {
-			return false, err
+// parkGoOns records each session that a task waits for, so the resume tells it to go on.
+// A session with an open block waits for its answer, and a parked start already holds what its session gets.
+func (e *Engine) parkGoOns(tasks []task.Task) error {
+	var errs []error
+	for _, t := range tasks {
+		name := e.waitedOn(t)
+		if t.Claim.Ref != "" || name == "" || name == t.Blocked.Agent {
+			continue
 		}
-	} else {
+		entries, err := e.st.Parked(t.ID)
+		if _, parked := entries[name]; err == nil && !parked {
+			err = e.st.Park(t.ID, name, store.ParkEntry{Agent: e.sess.sessionAgent(t, e.waitsForVerdict(t)), GoOn: true})
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// runParked runs the parked entries of a task and returns them as they were. An entry that fails stays for the next tick.
+func (e *Engine) runParked(t task.Task) (map[string]store.ParkEntry, error) {
+	entries, err := e.st.Parked(t.ID)
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for name, p := range entries {
+		if !t.State.Active() && !p.GoOn {
+			continue
+		}
+		// The entry goes first, so a failed removal cannot send its text twice.
+		if err := e.st.Unpark(t.ID, name); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		// An entry that the task no longer needs is dropped.
+		waited := name == e.waitedOn(t)
+		_, checking := e.checking[t.ID]
+		if (p.GoOn && (!waited || checking)) || (!waited && name != e.workerOf(t)) {
+			continue
+		}
+		if err := e.runEntry(t, name, p); err != nil {
+			errs = append(errs, err, e.st.Park(t.ID, name, p))
+		}
+	}
+	return entries, errors.Join(errs...)
+}
+
+// runEntry starts or resumes the session of an entry, or tells a running one to go on.
+func (e *Engine) runEntry(t task.Task, name string, p store.ParkEntry) error {
+	switch {
+	// A task that waits for a slot keeps its session closed, so the message waits for the slot.
+	case p.GoOn && (!t.SlotWait.IsZero() || !e.sess.isGone(name)):
+		return e.storeMessage(name, "sfy", goOnNote)
+	case p.GoOn || p.Resume:
+		return e.resumeParked(t, p.Agent, name, cmp.Or(p.Prompt, goOnNote))
+	}
+	if err := e.sess.start(t, p.Agent, p.Prompt); err != nil {
+		return e.startFailed(t, fmt.Errorf("task %s: start %s: %w", t.ID, name, err))
+	}
+	delete(e.startFails, t.ID)
+	return nil
+}
+
+// resumeParked continues the conversation of a session with note. It ignores the wake settings.
+// When that fails, the note waits in the inbox and the lead hears of it, as after a failed wake.
+func (e *Engine) resumeParked(t task.Task, agent, name, note string) error {
+	err := e.sess.resume(t, agent, note)
+	if err == nil {
+		return nil
+	}
+	// The message gets no wake mark, because a wake would fail in the same way.
+	return errors.Join(e.st.Send(store.Message{ID: e.newID(), From: "sfy", To: name, Body: note, Created: e.c.Now()}),
+		e.message(protocol.Lead, "sfy", fmt.Sprintf("sfy could not wake %s: %v. Its messages wait in its inbox.", name, err)))
+}
+
+// resumeSessions brings back a gone waited-on session that had no entry, and gives each session the note for its unread messages.
+// A blocked agent gets nothing, because it waits for its answer.
+func (e *Engine) resumeSessions(t task.Task, parked map[string]store.ParkEntry) error {
+	names := []string{e.workerOf(t)}
+	if e.waitsForVerdict(t) {
+		names = append(names, e.reviewerOf(t))
+	}
+	var errs []error
+	for _, name := range names {
+		if name == t.Blocked.Agent {
+			continue
+		}
+		_, had := parked[name]
+		_, checking := e.checking[t.ID]
+		if !had && !checking && t.SlotWait.IsZero() && name == e.waitedOn(t) && e.sess.isGone(name) {
+			errs = append(errs, e.resumeParked(t, e.sess.sessionAgent(t, e.waitsForVerdict(t)), name, goOnNote))
+		}
 		unread, err := e.st.Unread(name)
-		if err != nil || len(unread) == 0 {
-			return err == nil, err
+		errs = append(errs, err)
+		if len(unread) > 0 {
+			// The wake of a closed session was dropped during the pause.
+			e.markWake(name)
+			errs = append(errs, e.notes.Message(name, "resume"))
 		}
-		// The wake of a closed session was dropped during the pause.
-		e.markWake(name)
 	}
-	return true, e.notes.Message(name, "resume")
+	return errors.Join(errs...)
 }

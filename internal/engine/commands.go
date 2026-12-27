@@ -771,7 +771,8 @@ func (e *Engine) send(req protocol.Request) (string, error) {
 // refuseGone fails when the session of an agent no longer runs, because nobody would read a message for it.
 // The error suggests the commands that start a new worker or end the task.
 func (e *Engine) refuseGone(agent string) error {
-	if !e.sess.isGone(agent) {
+	// A pause starts no session, and the resume after it brings a gone one back.
+	if _, paused := e.paused(); paused || !e.sess.isGone(agent) {
 		return nil
 	}
 	session, _ := e.sess.proc.ParseSession(agent)
@@ -912,6 +913,14 @@ func (e *Engine) block(t task.Task, agent, question string) error {
 	}
 	t.Blocked.Agent, t.Blocked.Text = agent, question
 	t.Blocked.Worker = agent == e.workerOf(t)
+	// The agent waits for its answer, so it gets no Go on after a pause.
+	entries, err := e.st.Parked(t.ID)
+	if err == nil && entries[agent].GoOn {
+		err = e.st.Unpark(t.ID, agent)
+	}
+	if err != nil {
+		return err
+	}
 	// The block is saved before the message, so an agent whose message failed sees the error and reports again.
 	if err := e.saveUnstamped(t); err != nil {
 		return err

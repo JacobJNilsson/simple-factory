@@ -99,8 +99,15 @@ func TestAPausedSessionGetsNoTextUntilTheResume(t *testing.T) {
 			v.tick(t)
 			v.tick(t)
 
-			if got := v.bodies(t, c.agent, goOn); len(got) != c.goOns {
-				t.Fatalf("%d go on messages, want %d", len(got), c.goOns)
+			// A gone session gets the text as the first message of its resume.
+			got := v.bodies(t, c.agent, goOn)
+			for _, s := range v.resumes() {
+				if s.Name == c.agent {
+					got = append(got, s.ResumePrompt)
+				}
+			}
+			if len(got) != c.goOns {
+				t.Fatalf("go on texts %q, want %d", got, c.goOns)
 			}
 			if got := v.bodies(t, "lead", "The pause of the factory has ended"); len(got) != 1 {
 				t.Fatalf("resume notes %q, want one", got)
