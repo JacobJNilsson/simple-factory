@@ -681,7 +681,9 @@ func (e *Engine) resume(req protocol.Request) (string, error) {
 		t.MoveTo(e.workerPosition(t))
 	}
 	admitted := true
-	if t.HoldsSlot() {
+	// A pause admits no task, also not one with a gone session, so it waits behind the paused slot holders.
+	_, paused := e.paused()
+	if t.HoldsSlot() || (paused && needsPauseWait(t)) {
 		if admitted, err = e.admit(&t); err != nil {
 			return "", err
 		}

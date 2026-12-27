@@ -460,6 +460,8 @@ func (e *Engine) typeRestartLines(tasks []task.Task) error {
 			// A claimed task has no session to type into.
 		case t.Updated.After(e.started):
 			// A task that changed since the restart has sent its agents a message of its own.
+		case !t.SlotWait.IsZero():
+			// The line waits for the slot, because sfy holds it until then.
 		case t.State == task.Feedback:
 			text, err := e.workerRestartText(t)
 			errs = append(errs, err)

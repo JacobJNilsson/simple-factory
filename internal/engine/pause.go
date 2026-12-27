@@ -45,6 +45,9 @@ func (e *Engine) applyPause() error {
 		if err := e.parkGoOns(tasks); err != nil {
 			return err
 		}
+		if err := e.freeSlots(tasks); err != nil {
+			return err
+		}
 		// The record comes first, so a failure to write it cannot send the note at every tick.
 		if err := e.st.SetPauseNoted(true); err != nil {
 			return err
@@ -60,7 +63,13 @@ func (e *Engine) applyPause() error {
 		if t.Claim.Ref != "" || (!t.State.Active() && t.State != task.Escalated) {
 			continue
 		}
-		parked, err := e.runParked(t)
+		// A task with a slot wait keeps its entries until it gets its slot.
+		var parked map[string]store.ParkEntry
+		if t.SlotWait.IsZero() {
+			parked, err = e.runParked(t)
+		} else {
+			parked, err = e.st.Parked(t.ID)
+		}
 		if err == nil && noted && t.State.Active() {
 			err = e.resumeSessions(t, parked)
 		}
@@ -91,9 +100,26 @@ func (e *Engine) parkGoOns(tasks []task.Task) error {
 		}
 		entries, err := e.st.Parked(t.ID)
 		if _, parked := entries[name]; err == nil && !parked {
-			err = e.st.Park(t.ID, name, store.ParkEntry{Agent: e.sess.sessionAgent(t, e.waitsForVerdict(t)), GoOn: true})
+			err = e.parkGoOn(t, name)
 		}
 		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// parkGoOn records that the waited-on session name of t goes on after the pause.
+func (e *Engine) parkGoOn(t task.Task, name string) error {
+	return e.st.Park(t.ID, name, store.ParkEntry{Agent: e.sess.sessionAgent(t, e.waitsForVerdict(t)), GoOn: true})
+}
+
+// freeSlots saves once each task that needs a slot wait, so each gets one.
+// Each save puts its task before the earlier ones, so the reverse order lets the lowest number go on first.
+func (e *Engine) freeSlots(tasks []task.Task) error {
+	var errs []error
+	for _, t := range slices.Backward(tasks) {
+		if needsPauseWait(t) {
+			errs = append(errs, e.saveUnstamped(t))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -148,8 +174,7 @@ func (e *Engine) runParked(t task.Task) (map[string]store.ParkEntry, error) {
 // runEntry starts or resumes the session of an entry, or tells a running one to go on.
 func (e *Engine) runEntry(t task.Task, name string, p store.ParkEntry) error {
 	switch {
-	// A task that waits for a slot keeps its session closed, so the message waits for the slot.
-	case p.GoOn && (!t.SlotWait.IsZero() || !e.sess.isGone(name)):
+	case p.GoOn && !e.sess.isGone(name):
 		return e.storeMessage(name, "sfy", goOnNote)
 	case p.GoOn || p.Resume:
 		return e.resumeParked(t, p.Agent, name, cmp.Or(p.Prompt, goOnNote))
@@ -182,6 +207,11 @@ func (e *Engine) resumeParked(t task.Task, agent, name, note string) error {
 // failedResume ends the id of a message that holds the note of a resume that failed.
 const failedResume = "-unresumed"
 
+// resumeFailed reports whether the unread messages hold the note of a resume that failed.
+func resumeFailed(unread []store.Message) bool {
+	return slices.ContainsFunc(unread, func(m store.Message) bool { return strings.HasSuffix(m.ID, failedResume) })
+}
+
 // resumeSessions brings back a gone waited-on session that had no entry, and gives each session the note for its unread messages.
 // A blocked agent gets nothing, because it waits for its answer.
 func (e *Engine) resumeSessions(t task.Task, parked map[string]store.ParkEntry) error {
@@ -199,10 +229,15 @@ func (e *Engine) resumeSessions(t task.Task, parked map[string]store.ParkEntry) 
 		unread, err := e.st.Unread(name)
 		errs = append(errs, err)
 		// A resume of this gone session failed before, so neither a new try nor a wake can work.
-		if slices.ContainsFunc(unread, func(m store.Message) bool { return strings.HasSuffix(m.ID, failedResume) }) && e.sess.isGone(name) {
+		if resumeFailed(unread) && e.sess.isGone(name) {
 			continue
 		}
-		if !had && !checking && t.SlotWait.IsZero() && name == e.waitedOn(t) && e.sess.isGone(name) {
+		if !had && !checking && name == e.waitedOn(t) && e.sess.isGone(name) {
+			// Without a slot, the resume waits as an entry.
+			if !t.SlotWait.IsZero() {
+				errs = append(errs, e.parkGoOn(t, name))
+				continue
+			}
 			errs = append(errs, e.resumeParked(t, e.sess.sessionAgent(t, e.waitsForVerdict(t)), name, goOnNote))
 			// A session that is still gone did not resume, so a wake for its messages would fail too.
 			if e.sess.isGone(name) {
