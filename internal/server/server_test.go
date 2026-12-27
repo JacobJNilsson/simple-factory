@@ -38,6 +38,7 @@ func (l *launcher) startedNames() []string {
 	defer l.mu.Unlock()
 	return append([]string(nil), l.started...)
 }
+func (l *launcher) Resumes(session.Spec) bool   { return false }
 func (l *launcher) Send(string, string) error   { return nil }
 func (l *launcher) Alive(string) (bool, error)  { return true, nil }
 func (l *launcher) Stop(string) error           { return nil }

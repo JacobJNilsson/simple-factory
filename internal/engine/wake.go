@@ -147,6 +147,7 @@ func (e *Engine) wakeOne(name string) (bool, error) {
 		err = e.sess.resume(t, e.sess.sessionAgent(t, id.Reviewer), wakeNote)
 	}
 	if err != nil {
+		e.sess.agent(name).unresumed = true
 		e.logf("could not wake %s: %v", name, err)
 		return false, e.message("lead", "sfy", fmt.Sprintf(
 			"sfy could not wake %s: %v. Its messages wait in its inbox. Run sfy task feedback %s <text> to start a new worker, or sfy task cancel %s.",

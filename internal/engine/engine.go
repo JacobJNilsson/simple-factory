@@ -30,6 +30,8 @@ import (
 // Launcher controls agent sessions in terminal panes.
 type Launcher interface {
 	Start(session.Spec) error
+	// Resumes reports whether the start of the spec continues a recorded conversation.
+	Resumes(session.Spec) bool
 	Send(name, text string) error
 	Alive(name string) (bool, error)
 	Stop(name string) error

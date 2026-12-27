@@ -201,6 +201,7 @@ func TestRunBadForm(t *testing.T) {
 type quietLauncher struct{}
 
 func (quietLauncher) Start(session.Spec) error    { return nil }
+func (quietLauncher) Resumes(session.Spec) bool   { return false }
 func (quietLauncher) Send(string, string) error   { return nil }
 func (quietLauncher) Alive(string) (bool, error)  { return true, nil }
 func (quietLauncher) Stop(string) error           { return nil }
