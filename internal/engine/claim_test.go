@@ -424,7 +424,8 @@ func TestClaimTakeRefuses(t *testing.T) {
 	}{
 		{"a new task", claimable, "needs queued", func(tk *task.Task) { tk.State = task.New }},
 		{"a task that waits", claimable, "waits for t9", func(tk *task.Task) { tk.After = []string{"t9"} }},
-		{"a reopened task", claimable, "reopened", func(tk *task.Task) { tk.Reopened, tk.State = true, task.Working }},
+		{"a reopened task with no branch", claimable, "has no branch", func(tk *task.Task) { tk.Reopened = true }},
+		{"a reopened task with no push URL", claimable, "has no push URL", func(tk *task.Task) { tk.Reopened, tk.Branch = true, "feat/x" }},
 		{"a push hold", claimable + "\n## Push\n\nhold\n", "holds its push", nil},
 		{"a list", claimable, "default process", func(tk *task.Task) { tk.List = "build" }},
 		{"no repo", taskFile, "no ## Repo", nil},
@@ -475,6 +476,71 @@ func TestAReturnedTaskCanBeTakenAgainAndGoesToALocalWorkerWithItsFeedback(t *tes
 	if got := v.state(t, "t1"); got.Claim != (task.Claim{}) || got.Reopened || len(v.l.started) != 1 || !strings.Contains(v.l.started[0].Prompt, "Keep it small.") {
 		t.Fatalf("t1 %+v, started %+v", got, v.l.started)
 	}
+}
+
+// reopened returns an environment whose t1 a program pushed, and which feedback then reopened.
+func reopened(t *testing.T) env {
+	t.Helper()
+	v := claimedIn(t, task.Review, 1, true)
+	v.ws.confirmSHA = pushedSHA
+	mustOK(t, v.event("1", "pushed "+pushedSHA, "Pushed it."))
+	mustOK(t, v.run("", "", "task feedback", "Rebase it.", "t1"))
+	return v
+}
+
+func TestAReopenedTaskWithPushedWorkIsClaimedAgainAndApproved(t *testing.T) {
+	v := reopened(t)
+	tip := strings.Repeat("a", 40)
+	v.ws.confirmSHA = tip
+
+	a := v.claim("claim take", "r1")
+
+	mustOK(t, a)
+	want := "{\n  \"branch\": \"feat/t1-title\",\n  \"existing\": true,\n  \"push_url\": \"/srv/origin.git\",\n" +
+		"  \"feedback\": [\n    \"Rebase it.\"\n  ]\n}\n"
+	if got := v.state(t, "t1"); a.Text != want || got.State != task.Working || got.Lease != tip || got.Round != 1 {
+		t.Fatalf("answer %+v, t1 %+v", a, got)
+	}
+	for i, event := range []string{"done", "verdict pass", "pushed " + tip} {
+		mustOK(t, v.event(strconv.Itoa(i+1), event, "Again."))
+	}
+	if got := v.state(t, "t1"); got.State != task.Approved || got.Round != 2 || len(got.Pending) != 0 {
+		t.Fatalf("t1 = %+v", got)
+	}
+}
+
+func TestClaimTakeRefusesAReopenedTaskWithWorkOnThisMachineOnly(t *testing.T) {
+	cases := map[string]struct {
+		change  func(env, *task.Task)
+		mention string
+	}{
+		"a lacking tip":            {func(v env, _ *task.Task) { v.ws.pushedErr = errors.New("lacks a commit") }, "lacks a commit"},
+		"a gone remote branch":     {func(v env, _ *task.Task) { v.ws.confirmSHA = "" }, "has no branch feat/t1-title"},
+		"a silent push URL":        {func(v env, _ *task.Task) { v.ws.confirmErr = errors.New("no answer") }, "no answer"},
+		"a workspace":              {func(_ env, tk *task.Task) { tk.Dir = "/work/t1" }, "has a workspace"},
+		"a push URL but no branch": {func(_ env, tk *task.Task) { tk.Branch = "" }, "has no branch"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			v := reopened(t)
+			v.change(t, func(tk *task.Task) { c.change(v, tk) })
+
+			mustFail(t, v.claim("claim take", "r2"), c.mention)
+
+			if got := v.state(t, "t1"); got.Claim != (task.Claim{}) || got.State != task.Queued {
+				t.Fatalf("t1 = %+v", got)
+			}
+		})
+	}
+}
+
+func TestStatusShowsAReopenedTaskThatMayBeClaimedWithNoWait(t *testing.T) {
+	v := reopened(t)
+
+	if got := v.wait(t, "t1"); got.Kind != "" {
+		t.Fatalf("wait %+v\n%s", got, v.status(t))
+	}
+	v.statusShows(t, "t1", "queued")
 }
 
 func TestOnlyReturnAndCancelChangeAClaimedTask(t *testing.T) {
