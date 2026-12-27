@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
@@ -96,6 +98,24 @@ func (e *Engine) parkGoOns(tasks []task.Task) error {
 	return errors.Join(errs...)
 }
 
+// dropPushNotes removes the parked starts that ask task id for a push.
+func (e *Engine) dropPushNotes(id string) error {
+	entries, err := e.st.Parked(id)
+	for name, p := range entries {
+		if p.Push {
+			err = errors.Join(err, e.st.Unpark(id, name))
+		}
+	}
+	return err
+}
+
+// parkedStart reports whether a start waits for the worker of t. It holds more than a renewed push note.
+func (e *Engine) parkedStart(t task.Task) (bool, error) {
+	entries, err := e.st.Parked(t.ID)
+	p, ok := entries[e.workerOf(t)]
+	return ok && !p.GoOn, err
+}
+
 // runParked runs the parked entries of a task and returns them as they were. An entry that fails stays for the next tick.
 func (e *Engine) runParked(t task.Task) (map[string]store.ParkEntry, error) {
 	entries, err := e.st.Parked(t.ID)
@@ -149,9 +169,18 @@ func (e *Engine) resumeParked(t task.Task, agent, name, note string) error {
 		return nil
 	}
 	// The message gets no wake mark, because a wake would fail in the same way.
-	return errors.Join(e.st.Send(store.Message{ID: e.newID(), From: "sfy", To: name, Body: note, Created: e.c.Now()}),
-		e.message(protocol.Lead, "sfy", fmt.Sprintf("sfy could not wake %s: %v. Its messages wait in its inbox.", name, err)))
+	if serr := e.st.Send(store.Message{ID: e.newID() + failedResume, From: "sfy", To: name, Body: note, Created: e.c.Now()}); serr != nil {
+		return errors.Join(err, serr)
+	}
+	// The note waits now, so a failure to tell the lead must not run the resume again.
+	if merr := e.message(protocol.Lead, "sfy", fmt.Sprintf("sfy could not wake %s: %v. Its messages wait in its inbox.", name, err)); merr != nil {
+		e.logf("telling the lead that %s did not resume failed: %v", name, merr)
+	}
+	return nil
 }
+
+// failedResume ends the id of a message that holds the note of a resume that failed.
+const failedResume = "-unresumed"
 
 // resumeSessions brings back a gone waited-on session that had no entry, and gives each session the note for its unread messages.
 // A blocked agent gets nothing, because it waits for its answer.
@@ -167,11 +196,19 @@ func (e *Engine) resumeSessions(t task.Task, parked map[string]store.ParkEntry) 
 		}
 		_, had := parked[name]
 		_, checking := e.checking[t.ID]
-		if !had && !checking && t.SlotWait.IsZero() && name == e.waitedOn(t) && e.sess.isGone(name) {
-			errs = append(errs, e.resumeParked(t, e.sess.sessionAgent(t, e.waitsForVerdict(t)), name, goOnNote))
-		}
 		unread, err := e.st.Unread(name)
 		errs = append(errs, err)
+		// A resume of this gone session failed before, so neither a new try nor a wake can work.
+		if slices.ContainsFunc(unread, func(m store.Message) bool { return strings.HasSuffix(m.ID, failedResume) }) && e.sess.isGone(name) {
+			continue
+		}
+		if !had && !checking && t.SlotWait.IsZero() && name == e.waitedOn(t) && e.sess.isGone(name) {
+			errs = append(errs, e.resumeParked(t, e.sess.sessionAgent(t, e.waitsForVerdict(t)), name, goOnNote))
+			// A session that is still gone did not resume, so a wake for its messages would fail too.
+			if e.sess.isGone(name) {
+				continue
+			}
+		}
 		if len(unread) > 0 {
 			// The wake of a closed session was dropped during the pause.
 			e.markWake(name)
