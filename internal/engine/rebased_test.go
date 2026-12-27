@@ -1,9 +1,6 @@
 package engine_test
 
 import (
-	"context"
-	"os/exec"
-	"strings"
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
@@ -11,17 +8,6 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 	"github.com/JacobJNilsson/simple-factory/internal/workspace"
 )
-
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.CommandContext(context.Background(), "git", args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
 
 func TestPushedAcceptsABranchThatTheProgramRewroteFromTheClaimedCommit(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())

@@ -42,26 +42,36 @@ func reserved(t *testing.T) (repo, remote string, tk task.Task) {
 	return repo, remote, tk
 }
 
-func TestCheckPushedPassesOnlyWhenThePushedCommitHoldsTheLocalBranch(t *testing.T) {
+func TestAdvanceBranchMovesTheBranchOnlyToACommitThatHoldsIt(t *testing.T) {
 	repo, remote, tk := reserved(t)
 	ws := workspace.New(t.TempDir())
 	equal := git(t, repo, "rev-parse", tk.Branch)
-	if err := ws.CheckPushed(tk, equal); err != nil {
-		t.Fatalf("CheckPushed() of the local tip = %v", err)
+	if err := ws.AdvanceBranch(tk, equal); err != nil {
+		t.Fatalf("AdvanceBranch() to the local tip = %v", err)
 	}
 	sha := pushElsewhere(t, remote, tk.Branch)
-	if err := ws.CheckPushed(tk, sha); err != nil {
-		t.Fatalf("CheckPushed() of a later commit = %v", err)
+	err := ws.AdvanceBranch(tk, sha)
+	if got := git(t, repo, "rev-parse", tk.Branch); err != nil || got != sha {
+		t.Fatalf("AdvanceBranch() = %v, branch at %s, want %s", err, got, sha)
 	}
 
 	commitOn(t, repo, tk.Branch)
+	before := heads(t, repo)
 	var hasWork *workspace.BranchHasWorkError
-	if err := ws.CheckPushed(tk, sha); !errors.As(err, &hasWork) {
-		t.Fatalf("CheckPushed() with a local commit = %v", err)
+	err = ws.AdvanceBranch(tk, sha)
+	if after := heads(t, repo); !errors.As(err, &hasWork) || after != before {
+		t.Fatalf("AdvanceBranch() with a local commit = %v\nbefore:\n%s\nafter:\n%s", err, before, after)
 	}
+	other := filepath.Join(t.TempDir(), "other")
+	git(t, repo, "worktree", "add", "-q", other, tk.Branch)
+	var busy *workspace.BranchBusyError
+	if err := ws.AdvanceBranch(tk, sha); !errors.As(err, &busy) {
+		t.Fatalf("AdvanceBranch() of a checked out branch = %v", err)
+	}
+	git(t, repo, "worktree", "remove", other)
 	git(t, repo, "branch", "-q", "-D", tk.Branch)
-	if err := ws.CheckPushed(tk, sha); err == nil {
-		t.Fatalf("CheckPushed() without a local branch = %v", err)
+	if err := ws.AdvanceBranch(tk, sha); err == nil {
+		t.Fatalf("AdvanceBranch() without a local branch = %v", err)
 	}
 }
 
