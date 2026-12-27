@@ -108,6 +108,9 @@ func (e *Engine) label(t task.Task, all []task.Task) string {
 	if run, ok := e.checking[t.ID]; ok {
 		return e.proc.Agents[run.at.Agent].Label(run.at.List, string(t.State))
 	}
+	if !e.slotWaits(t) {
+		t.SlotWait = time.Time{}
+	}
 	if b, ok := e.openBlock(t); ok && t.SlotWait.IsZero() {
 		// The label holds the time and not the age, because sfy does not rewrite status.md as time passes.
 		return fmt.Sprintf("%s (blocked since %s)", t.State, b.Since.In(time.Local).Format("2006-01-02 15:04"))

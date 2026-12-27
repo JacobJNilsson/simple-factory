@@ -86,6 +86,9 @@ func TestAPausedSessionGetsNoTextUntilTheResume(t *testing.T) {
 			if got := v.given(c.agent); len(got) != 0 {
 				t.Fatalf("the paused %s got %q", c.agent, got)
 			}
+			if !c.blocked { // A paused task shows no slot wait.
+				v.statusShows(t, "t1", string(c.state))
+			}
 			if got := v.bodies(t, "lead", "Do not do the tasks yourself"); len(got) != 1 {
 				t.Fatalf("pause notes %q, want one", got)
 			}
@@ -112,6 +115,12 @@ func TestAPausedSessionGetsNoTextUntilTheResume(t *testing.T) {
 			if got := v.bodies(t, "lead", "The pause of the factory has ended"); len(got) != 1 {
 				t.Fatalf("resume notes %q, want one", got)
 			}
+			if c.blocked && c.state == task.Review { // A paused task still shows the block of its reviewer.
+				v.setPause(t, true)
+				v.tick(t)
+				v.statusShows(t, "t1", "review (blocked since "+v.state(t, "t1").Blocked.Since.In(time.Local).Format("2006-01-02 15:04")+")")
+				v.setPause(t, false)
+			}
 			switch {
 			case c.blocked:
 				if got := v.given(c.agent); len(got) != 0 || len(v.bodies(t, "lead", "has waited")) != 1 {
@@ -128,10 +137,23 @@ func TestAPausedSessionGetsNoTextUntilTheResume(t *testing.T) {
 
 // The idle worker of a task in review waits for no one, so only its unread message brings it back.
 func TestAMessageToAClosedIdleWorkerWakesItAfterTheResume(t *testing.T) {
+	// A blocked reviewer gets no entry at the pause, so only the slot grant can bring the worker back.
+	for name, c := range map[string]struct{ blocked, gone bool }{
+		"a waiting reviewer": {}, "a blocked reviewer": {blocked: true}, "a gone blocked reviewer": {blocked: true, gone: true},
+	} {
+		t.Run(name, func(t *testing.T) { wakesTheIdleWorker(t, c.blocked, c.gone) })
+	}
+}
+
+func wakesTheIdleWorker(t *testing.T, blocked, gone bool) {
 	v := newWakeEnv(t, wakeAll)
 	v.pausable()
 	v.seed(t, task.Review, 1)
-	v.l.dead = map[string]bool{"worker-t1": true}
+	if blocked {
+		mustOK(t, v.run("review-t1-1", "t1", "report blocked", "Which branch?"))
+	}
+	v.l.dead = map[string]bool{"worker-t1": true, "review-t1-1": gone}
+	v.tick(t) // It records a gone reviewer.
 	v.setPause(t, true)
 	mustOK(t, v.run("lead", "", "send", "", "worker-t1", "Keep the branch."))
 	v.tick(t)
@@ -140,6 +162,7 @@ func TestAMessageToAClosedIdleWorkerWakesItAfterTheResume(t *testing.T) {
 	}
 
 	v.setPause(t, false)
+	v.tick(t) // The task gets its slot after the wakes of the tick.
 	v.tick(t)
 
 	if got := v.resumes(); len(got) != 1 || got[0].Name != "worker-t1" {
@@ -158,6 +181,7 @@ func TestANewEngineSendsTheResumeTextsAndRewritesTheStatus(t *testing.T) {
 	v.statusShows(t, "t3", "queued (paused)")
 	v.setPause(t, false)
 
+	v.clock.now = v.clock.now.Add(time.Second) // A message id holds the time.
 	v.restart(v.st)
 	v.pausable()
 	v.tick(t)

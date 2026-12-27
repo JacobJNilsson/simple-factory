@@ -29,7 +29,7 @@ func (e *Engine) waitOf(t task.Task, all []task.Task) store.StatusWait {
 	if t.State == task.Escalated {
 		return store.StatusWait{Kind: "escalated", Text: t.Reason}
 	}
-	if !t.SlotWait.IsZero() {
+	if e.slotWaits(t) {
 		return store.StatusWait{Kind: "slot"}
 	}
 	if b, ok := e.openBlock(t); ok {

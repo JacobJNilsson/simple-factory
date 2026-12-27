@@ -47,6 +47,9 @@ func TestAPauseParksSessionStartsUntilTheResume(t *testing.T) {
 			if len(v.l.started) != 0 || slices.Contains(v.l.stopped, "worker-t1") {
 				t.Fatalf("during the pause: started %+v, stopped %v", v.l.started, v.l.stopped)
 			}
+			if v.state(t, "t1").HoldsSlot() {
+				t.Fatal("the paused task holds a slot")
+			}
 
 			v.setPause(t, false)
 			v.clock.now = v.clock.now.Add(time.Second) // A new engine takes over, and a message id holds the time.
