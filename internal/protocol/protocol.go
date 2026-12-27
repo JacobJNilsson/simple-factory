@@ -62,6 +62,9 @@ type Answer struct {
 	Retry bool
 }
 
+// Unmarked is the argument of "hook permission" that says the hook could not set the dialog marker.
+const Unmarked = "unmarked"
+
 // Lead is the session name of the agent that leads a factory.
 const Lead = "lead"
 
