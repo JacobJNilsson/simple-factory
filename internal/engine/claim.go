@@ -42,11 +42,21 @@ func (e *Engine) claimTake(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// The check comes before Reserve, which creates a missing local branch at the base.
+	var tip string
+	if t.Reopened {
+		if tip, err = e.pushedTip(t); err != nil {
+			return "", fmt.Errorf("task %s is reopened and not all of its work is at the push URL, so it runs on this machine: %w", t.ID, err)
+		}
+	}
 	p, err := e.w.Reserve(t)
 	if err != nil {
 		return "", fmt.Errorf("task %s: %w", t.ID, err)
 	}
 	t.Branch, t.Lease, t.PushURL = p.Branch, p.Lease, p.PushURL
+	if t.Reopened {
+		t.Lease = tip
+	}
 	if t.PushURL == "" {
 		// Reserve created the branch, so the record lets the task's local worker use it.
 		return "", errors.Join(fmt.Errorf("task %s has no push URL, so no program can push its branch", t.ID), e.save(t))
@@ -57,18 +67,27 @@ func (e *Engine) claimTake(req protocol.Request) (string, error) {
 	}
 	delete(e.startFails, t.ID)
 	var out strings.Builder
-	err = protocol.WriteJSON(&out, taken{Branch: t.Branch, Existing: t.Existing != "", PushURL: t.PushURL, Feedback: append([]string{}, t.Pending...)})
+	err = protocol.WriteJSON(&out, taken{Branch: t.Branch, Existing: t.Existing != "" || t.Reopened, PushURL: t.PushURL, Feedback: append([]string{}, t.Pending...)})
 	return out.String(), err
 }
 
+// pushedTip returns the tip of the task branch at the push URL, when it holds the whole local task branch.
+func (e *Engine) pushedTip(t task.Task) (string, error) {
+	tip, err := e.w.ConfirmRemote(t, t.PushURL)
+	if err != nil {
+		return "", err
+	}
+	if tip == "" {
+		return "", fmt.Errorf("the push URL has no branch %s", t.Branch)
+	}
+	return tip, e.w.CheckPushed(t, tip)
+}
+
 // claimable returns why no program may claim the task, or nil.
+// For a reopened task, claimTake also asks the push URL.
 func (e *Engine) claimable(t task.Task) error {
 	if _, paused := e.paused(); paused {
 		return fmt.Errorf("the factory is paused, so no program can claim task %s", t.ID)
-	}
-	// A reopened task has earlier work in its branch or workspace, which only this machine has.
-	if t.Reopened {
-		return fmt.Errorf("task %s is reopened, so it runs on this machine", t.ID)
 	}
 	if t.State != task.Queued {
 		return fmt.Errorf("task %s is %s, and a claim needs queued", t.ID, t.State)
@@ -89,6 +108,10 @@ func (e *Engine) claimable(t task.Task) error {
 		return fmt.Errorf("task %s does not run the default process, so no program can claim it", t.ID)
 	case t.Dir != "":
 		return fmt.Errorf("task %s has a workspace, so it runs on this machine", t.ID)
+	case t.Reopened && t.Branch == "":
+		return fmt.Errorf("task %s is reopened and has no branch, so it runs on this machine", t.ID)
+	case t.Reopened && t.PushURL == "":
+		return fmt.Errorf("task %s is reopened and has no push URL, so it runs on this machine", t.ID)
 	}
 	return nil
 }

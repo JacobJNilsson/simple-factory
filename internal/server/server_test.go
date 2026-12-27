@@ -54,6 +54,7 @@ func (workspaces) Reserve(t task.Task) (task.Prepared, error) {
 	return task.Prepared{Branch: t.Branch}, nil
 }
 func (workspaces) FetchBranch(task.Task, string, string) error { return nil }
+func (workspaces) CheckPushed(task.Task, string) error         { return nil }
 func (workspaces) BranchOf(t task.Task) string                 { return t.Branch }
 func (workspaces) Remove(task.Task) error                      { return nil }
 func (workspaces) HoldsWork(task.Task) (bool, error)           { return false, nil }
