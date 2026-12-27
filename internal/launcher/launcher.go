@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
+	"github.com/JacobJNilsson/simple-factory/internal/envrun"
 	"github.com/JacobJNilsson/simple-factory/internal/mux"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
@@ -163,9 +165,18 @@ func (l launcher) resume(spec session.Spec) error {
 		return err
 	}
 	if !alive {
-		return &ResumeError{Name: spec.Name, Why: fmt.Sprintf("the session ended within %s", workerResumeGrace)}
+		why := fmt.Sprintf("the session ended within %s", workerResumeGrace)
+		if e := l.StartError(spec.Name); e != "" {
+			why += ": " + e
+		}
+		return &ResumeError{Name: spec.Name, Why: why}
 	}
 	return nil
+}
+
+// StartError returns why the program of the latest start of the session did not run, or "" when sfy knows of no failure.
+func (l launcher) StartError(name string) string {
+	return envrun.StartError(filepath.Join(l.Home, "sessions", name))
 }
 
 // StartLead starts the lead and resumes its last conversation when the provider can.
