@@ -96,7 +96,7 @@ const usage = `usage:
   sfy status
   sfy pause            start no new worker in this factory (operator and lead). Running sessions go on.
   sfy resume           end the pause (operator, and the lead for a pause that a lead set)
-  sfy down            stop the sfy process, the workers and the reviewers, and keep the lead running (operator only)
+  sfy down             stop the sfy process, the workers and the reviewers, and keep the lead running (operator only)
   sfy restart [--update] [--headless]
                        restart the sfy process and keep the agents running (--update upgrades sfy first,
                        --headless starts the new process detached and no lead)
