@@ -47,11 +47,21 @@ func (a adapter) Ready(name string) bool { return Ready(a.home, name) }
 // A non-empty id names the stored message that the text carries, and the drain delivers the text only while that message is unread.
 // It returns false when the session's hooks never ran, because no hook watches such a session's note file.
 func (a adapter) Deliver(name, text, id string) (bool, error) {
+	return a.deliver(name, func(path string) error { return AppendNote(path, id, text) })
+}
+
+// DeliverNote is Deliver for a plain note that has an id. The drain delivers the text only while the stored text of the note is queued.
+func (a adapter) DeliverNote(name, text, id string) (bool, error) {
+	return a.deliver(name, func(path string) error { return appendEntry(path, noteIDHeader+id+headerEnd, text) })
+}
+
+// deliver runs write on the note file of the session, when its hooks ran.
+func (a adapter) deliver(name string, write func(path string) error) (bool, error) {
 	if !Ready(a.home, name) {
 		return false, nil
 	}
 	path, _ := NotePath(a.home, name)
-	if err := AppendNote(path, id, text); err != nil {
+	if err := write(path); err != nil {
 		return false, fmt.Errorf("claude: %w", err)
 	}
 	return true, nil
@@ -91,7 +101,7 @@ func (a adapter) Pending(name string) bool {
 	return false
 }
 
-// Drain takes the stuck notes that are no stored message and returns their text.
+// Drain takes the stuck notes that are no stored message and returns their text, with or without an id.
 // A stored message stays unread, so sfy inbox shows it from the store.
 func (a adapter) Drain(name string) (string, error) {
 	path, ok := NotePath(a.home, name)
@@ -104,7 +114,7 @@ func (a adapter) Drain(name string) (string, error) {
 	var texts []string
 	err := DrainNote(path, func(entries []Entry) error {
 		for _, e := range entries {
-			if e.ID == "" {
+			if e.ID == "" || e.Note {
 				texts = append(texts, e.Text)
 			}
 		}
@@ -132,28 +142,42 @@ func lockNote(path string) (func(), error) {
 
 const (
 	noteHeader    = "<!-- sfy-note -->"
+	noteIDHeader  = "<!-- sfy-note "
 	messageHeader = "<!-- sfy-message "
+	headerEnd     = " -->"
 )
 
 // headerLike matches a line that starts like a header, also behind backslashes.
 // The note file holds such a body line with one more backslash, so that no body line reads as a header.
 var headerLike = regexp.MustCompile(`(?m)^\\*<!-- sfy-`)
 
-// Entry is one note of a note file. A non-empty ID names the stored message that the text carries.
-type Entry struct{ ID, Text string }
+// Entry is one note of a note file.
+type Entry struct {
+	// ID names the stored message that the text carries, or the stored text of a plain note. A plain note of an older sfy has none.
+	ID, Text string
+	// Note is true when ID names a plain note.
+	Note bool
+}
 
 // AppendNote adds a note to the note file at path and creates the file when it is missing.
 // A header line before the text keeps the entries apart. A file from an older sfy has no header and counts as one plain note.
 // A message that the file already holds is not added again, so a resend does not grow the file.
 func AppendNote(path, id, text string) error {
+	header := noteHeader
+	if id != "" {
+		header = messageHeader + id + headerEnd
+	}
+	return appendEntry(path, header, text)
+}
+
+// appendEntry adds text below header. A header with an id that the file already holds adds nothing.
+func appendEntry(path, header, text string) error {
 	unlock, err := lockNote(path)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	header := noteHeader
-	if id != "" {
-		header = messageHeader + id + " -->"
+	if header != noteHeader {
 		if b, err := os.ReadFile(path); err == nil && slices.Contains(strings.Split(string(b), "\n"), header) {
 			return nil
 		}
@@ -230,9 +254,12 @@ func parseEntries(text string) []Entry {
 		case line == noteHeader:
 			flush()
 			cur = &Entry{}
-		case strings.HasPrefix(line, messageHeader) && strings.HasSuffix(line, " -->"):
+		case strings.HasPrefix(line, messageHeader) && strings.HasSuffix(line, headerEnd):
 			flush()
-			cur = &Entry{ID: strings.TrimSuffix(strings.TrimPrefix(line, messageHeader), " -->")}
+			cur = &Entry{ID: strings.TrimSuffix(strings.TrimPrefix(line, messageHeader), headerEnd)}
+		case strings.HasPrefix(line, noteIDHeader) && strings.HasSuffix(line, headerEnd):
+			flush()
+			cur = &Entry{ID: strings.TrimSuffix(strings.TrimPrefix(line, noteIDHeader), headerEnd), Note: true}
 		default:
 			if cur == nil {
 				cur = &Entry{}

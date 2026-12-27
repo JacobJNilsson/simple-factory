@@ -38,6 +38,8 @@ type Provider interface {
 	// It returns false, with nothing delivered, when the provider has no such way or the running session has no delivery set up. The core then types the note.
 	// A non-empty messageID names the stored message that the text carries. It stays unread until the session takes the text.
 	Deliver(name, text, messageID string) (delivered bool, err error)
+	// DeliverNote is Deliver for a plain note, whose id names the stored text of the note.
+	DeliverNote(name, text, id string) (delivered bool, err error)
 	// Stuck reports whether delivered text waits for a session that cannot take it.
 	Stuck(name string) bool
 	// Pending reports whether delivered text still waits for the session's hook to take it.

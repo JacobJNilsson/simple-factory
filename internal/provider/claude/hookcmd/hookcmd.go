@@ -293,39 +293,54 @@ func turnEndedHook(env func(string) string, stdin io.Reader, stderr io.Writer, c
 	return send(config.Home(env), req, replyFor("turn-ended")), nil
 }
 
-// waitingText returns the text of the entries that still wait, with the ids of their messages.
-// An entry adds nothing when its message is read, when sfy counts it as given or lost, or when an earlier entry carried it.
+// waitingText returns the text of the entries that still wait, with their ids.
+// An entry without an id always waits. An entry adds nothing when an earlier entry had its id.
 func waitingText(st store.Store, agent string, entries []claude.Entry) (string, []string, error) {
-	unread := map[string]bool{}
+	waits := map[string]bool{}
 	if slices.ContainsFunc(entries, func(e claude.Entry) bool { return e.ID != "" }) {
-		msgs, err := st.Unread(agent)
-		if err != nil {
+		var err error
+		if waits, err = waitingIDs(st, agent); err != nil {
 			return "", nil, err
-		}
-		for _, m := range msgs {
-			unread[m.ID] = true
-		}
-		stored, err := st.Texts(agent)
-		if err != nil {
-			return "", nil, err
-		}
-		for _, t := range stored {
-			// A queued text waits for this drain. In any other state, sfy gave it already.
-			if t.State != "queued" {
-				delete(unread, t.ID)
-			}
 		}
 	}
 	var texts, ids []string
 	for _, e := range entries {
 		if e.ID != "" {
-			if !unread[e.ID] {
+			if !waits[e.ID] {
 				continue
 			}
-			delete(unread, e.ID)
+			delete(waits, e.ID)
 			ids = append(ids, e.ID)
 		}
 		texts = append(texts, e.Text)
 	}
 	return strings.Join(texts, "\n\n"), ids, nil
+}
+
+// waitingIDs returns the ids of the messages and plain notes of agent that wait for a drain.
+// A message waits while it is unread, and sfy does not count it as given or lost. A note waits only while its stored text is queued.
+func waitingIDs(st store.Store, agent string) (map[string]bool, error) {
+	msgs, err := st.Unread(agent)
+	if err != nil {
+		return nil, err
+	}
+	waits := map[string]bool{}
+	for _, m := range msgs {
+		waits[m.ID] = true
+	}
+	stored, err := st.Texts(agent)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range stored {
+		switch {
+		// A queued text waits for this drain. In any other state, sfy gave it already.
+		case t.State != "queued":
+			delete(waits, t.ID)
+		// A note has no inbox file, so its stored text alone says that it waits.
+		case t.Kind == "note":
+			waits[t.ID] = true
+		}
+	}
+	return waits, nil
 }

@@ -191,6 +191,24 @@ func TestDeliverAppendsToTheNoteFileOfASessionWhoseHooksRan(t *testing.T) {
 	}
 }
 
+func TestANoteEntryKeepsItsID(t *testing.T) {
+	p, home := setup(t, bin)
+	command(t, p, worker())
+	hooksRan(t, home)
+
+	ok, err := p.DeliverNote("worker-t1", "Go on.", "n1")
+	if err != nil || !ok {
+		t.Fatalf("ok %v, err %v", ok, err)
+	}
+
+	path, _ := claude.NotePath(home, "worker-t1")
+	got, err := drainEntries(path)
+	want := []claude.Entry{{ID: "n1", Text: "Go on.", Note: true}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
 func TestCommandRemovesTheNoteOfAnEarlierSessionWithTheSameName(t *testing.T) {
 	p, home := setup(t, bin)
 	command(t, p, worker())
@@ -339,7 +357,8 @@ func TestStuckTextOfASessionWithoutHooksIsDrainedWithoutItsMessages(t *testing.T
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := claude.AppendNote(path, "", "Task t1 is approved."); err != nil {
+	// A note entry has an id, and sfy inbox must still show it.
+	if err := os.WriteFile(path, []byte("<!-- sfy-note n1 -->\nTask t1 is approved.\n\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := claude.AppendNote(path, "m1", "From worker-t1:\nblocked"); err != nil {
