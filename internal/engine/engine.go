@@ -55,8 +55,8 @@ type Workspaces interface {
 	// FetchBranch moves the local task branch to sha from the push URL, unless a worktree holds it or a local commit would get lost.
 	// A branch whose tip is replace holds no commit to keep.
 	FetchBranch(t task.Task, sha, replace string) error
-	// CheckPushed fails unless sha at the push URL holds every commit of the local task branch.
-	CheckPushed(t task.Task, sha string) error
+	// AdvanceBranch moves the local task branch to sha from the push URL, only when sha holds every commit of that branch.
+	AdvanceBranch(t task.Task, sha string) error
 	// BranchOf returns the recorded branch, or the legacy name of a started task with a repo, or "".
 	BranchOf(task.Task) string
 	Remove(task.Task) error
