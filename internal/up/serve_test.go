@@ -257,8 +257,8 @@ func TestServeSharesNoFileThatAWorkerMayNotRead(t *testing.T) {
 	}
 }
 
-// The next sfy process hands over the texts that a killed one held. A stop hands over the texts that are still held.
-func TestServeHandsAHeldTextToTheLeadWhenItStartsAndStops(t *testing.T) {
+// A stop hands over the texts that are still held, also one that a killed process held.
+func TestServeHandsTheHeldTextsToTheLeadWhenItStops(t *testing.T) {
 	// A short folder keeps the socket path within the system limit.
 	home, err := os.MkdirTemp("", "fh")
 	if err != nil {
@@ -277,7 +277,6 @@ func TestServeHandsAHeldTextToTheLeadWhenItStartsAndStops(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- Serve(ctx, env, io.Discard, "") }()
 	waitAnswering(t, socket(home))
-	atStart := leadNote(t, home)
 	// A starting lead has sent no hook, so sfy holds the text.
 	ans, err := server.Call(socket(home), protocol.Request{Command: "starting"})
 	if err != nil || !ans.OK {
@@ -291,21 +290,13 @@ func TestServeHandsAHeldTextToTheLeadWhenItStartsAndStops(t *testing.T) {
 	cancel()
 
 	waitExited(t, done)
-	if want := "From operator:\nWeb: earlier\nEnd of the message from operator."; !strings.Contains(atStart, want) {
-		t.Errorf("note file %q at the start, want it to hold %q", atStart, want)
-	}
-	note := leadNote(t, home)
-	if want := "From operator:\nWeb: later\nEnd of the message from operator."; !strings.Contains(note, want) {
-		t.Errorf("note file %q at the stop, want it to hold %q", note, want)
-	}
-}
-
-// leadNote returns the note file of the lead in the factory folder home.
-func leadNote(t *testing.T, home string) string {
-	t.Helper()
 	note, err := os.ReadFile(filepath.Join(home, "sessions", "lead", "note.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(note)
+	for _, body := range []string{"Web: earlier", "Web: later"} {
+		if want := "From operator:\n" + body + "\nEnd of the message from operator."; !strings.Contains(string(note), want) {
+			t.Errorf("note file %q at the stop, want it to hold %q", note, want)
+		}
+	}
 }

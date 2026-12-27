@@ -1,64 +1,60 @@
 package engine_test
 
-// These tests check which texts of sfy lead type become messages from the operator.
-// sfy types no stored text while it does not know whether the lead shows a dialog, because the Enter after it could approve a tool call.
-// sfy also types no text that is too long for one send, so that it never blocks a later text.
+// These tests check what a new sfy process does with the lead: with the texts of sfy lead type, and with messages.
+// sfy types no text that is too long for one send, so that it never blocks a later text.
 
 import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/JacobJNilsson/simple-factory/internal/arrival"
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 )
 
-// A new process does not know whether the lead shows a dialog, so it types nothing that the old one held.
-func TestAfterAKillAHeldTextBecomesAMessageFromTheOperator(t *testing.T) {
+func TestAfterAKillAHeldTextIsTypedOnceTheDialogCloses(t *testing.T) {
 	v := newEnv(t)
 	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
 	mustOK(t, v.run("", "", "lead type", "Web: held"))
 
 	v.restart(v.st)
 	v.tick(t)
+	whileOpen := slices.Clone(v.l.sent)
+	mustOK(t, v.run("lead", "", "hook tool-done", ""))
+	v.tick(t)
 
-	got := v.operatorMessages(t)
-	texts, err := v.st.Texts("lead")
-	if err != nil {
-		t.Fatalf("Texts: %s", err)
-	}
-	if want := []string{"Web: held"}; !slices.Equal(got, want) || len(texts) != 0 || len(v.l.sent) != 0 {
-		t.Fatalf("messages %q, stored texts %+v, typed %q", got, texts, v.l.sent)
+	got := unmarked(v.l.sent)
+	if want := []string{"lead: Web: held"}; len(whileOpen) != 0 || !slices.Equal(got, want) {
+		t.Fatalf("typed %q while the dialog was open, then %q", whileOpen, got)
 	}
 }
 
-func TestARepeatThatComesDueAfterARestartNeedsAKnownDialogState(t *testing.T) {
-	const repeat = arrival.Repeat + "\nWeb: x"
-	tests := []struct {
-		name, report    string
-		typed, messages []string
-	}{
-		{name: "a tool call starts", report: "hook working", messages: []string{repeat}},
-		{name: "the turn ended", report: "hook turn-ended", typed: []string{"lead: " + repeat}},
+// No hook reports anything to the new process, so the missing marker alone says that the lead shows no dialog.
+func TestAfterARestartAnIdleLeadGetsItsNotesWithoutAHookReport(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("", "", "send", "", "lead", "hello"))
+
+	v.restart(v.st)
+	v.clock.now = v.clock.now.Add(5 * time.Minute)
+	v.tick(t)
+
+	if want := []string{"lead: New message. Run: sfy inbox"}; !slices.Equal(v.l.sent, want) {
+		t.Fatalf("typed %q, want %q", v.l.sent, want)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			v := newEnv(t)
-			v.ch.canDeliver, v.ch.canTell = true, true
-			mustOK(t, v.run("lead", "", "hook idle", ""))
-			mustOK(t, v.run("", "", "lead type", "Web: x"))
-			v.restart(v.st)
-			before := len(v.l.sent)
+}
 
-			mustOK(t, v.run("lead", "", tc.report, ""))
-			v.clock.now = v.clock.now.Add(arrival.Wait)
-			v.tick(t)
+func TestAPermissionReportWithoutAMarkerStillHoldsTheText(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls", protocol.Unmarked))
+	// env.run stands in for a hook command whose write works, so the marker goes again.
+	if err := v.st.SetDialog(protocol.Lead, false); err != nil {
+		t.Fatal(err)
+	}
 
-			messages := v.operatorMessages(t)
-			typed := unmarked(v.l.sent[before:])
-			if !slices.Equal(typed, tc.typed) || !slices.Equal(messages, tc.messages) {
-				t.Fatalf("typed %q, messages %q", typed, messages)
-			}
-		})
+	mustOK(t, v.run("", "", "lead type", "Web: held"))
+
+	if len(v.l.sent) != 0 {
+		t.Fatalf("typed %q", v.l.sent)
 	}
 }
 
@@ -85,16 +81,4 @@ func TestLeadTypeSendsATextTooLongToTypeAsAMessage(t *testing.T) {
 	if want := []string{"lead: Web: short"}; !slices.Equal(got, want) {
 		t.Fatalf("typed %d lines, want the short text only", len(got))
 	}
-}
-
-// operatorMessages returns the bodies of the lead's unread messages from the operator.
-func (v env) operatorMessages(t *testing.T) []string {
-	t.Helper()
-	var bodies []string
-	for _, m := range v.inbox(t, "lead") {
-		if m.From == "operator" {
-			bodies = append(bodies, m.Body)
-		}
-	}
-	return bodies
 }

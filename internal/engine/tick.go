@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/slots"
-	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
@@ -421,12 +421,7 @@ func (e *Engine) resendNotes() error {
 			names = append(names, e.reviewerOf(t))
 		}
 	}
-	noteErr := e.notes.Tick(names)
-	var handErr error
-	if e.notes.TextsNeedHandOver(protocol.Lead) {
-		handErr = e.handOverTexts("it did not know whether the lead showed a dialog")
-	}
-	return errors.Join(noteErr, handErr, e.typeRestartLines(tasks))
+	return errors.Join(e.notes.Tick(names), e.typeRestartLines(tasks))
 }
 
 // restartWaits opens the text that sfy types after a restart to an agent that its task waits for. It takes the task id.
@@ -445,7 +440,10 @@ func (e *Engine) typeRestartLines(tasks []task.Task) error {
 		}
 		err := e.notes.Restarted(agent, text)
 		e.restartTyped[agent] = err == nil
-		errs = append(errs, err)
+		// An open dialog is no failure, and a later tick tries again.
+		if !errors.Is(err, delivery.ErrDialogOpen) {
+			errs = append(errs, err)
+		}
 	}
 	for _, t := range tasks {
 		switch {

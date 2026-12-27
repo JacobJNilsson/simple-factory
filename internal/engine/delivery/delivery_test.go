@@ -126,7 +126,8 @@ type rig struct {
 	st     store.Store
 	panes  *fakePanes
 	ch     *fakeChannel
-	d      *delivery.Delivery
+	d      hooked
+	dir    string
 	deps   delivery.Deps
 	now    time.Time
 	log    bytes.Buffer
@@ -146,8 +147,9 @@ func newRig(t *testing.T) *rig {
 
 func newRigWith(t *testing.T, grace time.Duration, withChannel bool) *rig {
 	t.Helper()
-	st := store.Files(t.TempDir())
-	r := &rig{t: t, st: st, panes: &fakePanes{}, now: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC), norun: map[string]bool{}, held: map[string]bool{}}
+	dir := t.TempDir()
+	st := store.Files(dir)
+	r := &rig{t: t, st: st, dir: dir, panes: &fakePanes{}, now: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC), norun: map[string]bool{}, held: map[string]bool{}}
 	r.ch = &fakeChannel{pending: map[string][]string{}, signs: map[string]arrival.Sign{}}
 	r.deps = delivery.Deps{
 		Panes: r.panes, Mailbox: st, Now: func() time.Time { return r.now },
@@ -169,7 +171,7 @@ func newRigWith(t *testing.T, grace time.Duration, withChannel bool) *rig {
 }
 
 // restart builds a new Delivery on the same store and fakes, as a restart of sfy does.
-func (r *rig) restart() { r.d = delivery.New(r.deps) }
+func (r *rig) restart() { r.d = hooked{delivery.New(r.deps), r.st} }
 
 func (r *rig) advance(d time.Duration) { r.now = r.now.Add(d) }
 

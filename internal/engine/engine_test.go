@@ -344,6 +344,12 @@ func (v env) seed(t *testing.T, state task.State, round int) {
 }
 
 func (v env) run(agent, taskID, command, body string, args ...string) protocol.Answer {
+	// A hook command of the lead sets or removes the dialog marker before it sends its report.
+	if agent == protocol.Lead && slices.Contains([]string{"hook permission", "hook busy", "hook tool-done", "hook turn-ended", "hook idle"}, command) {
+		if err := v.st.SetDialog(agent, command == "hook permission"); err != nil {
+			panic(err)
+		}
+	}
 	return v.e.Handle(protocol.Request{Caller: protocol.Caller{Agent: agent, Task: taskID}, Command: command, Args: args, Body: body})
 }
 
