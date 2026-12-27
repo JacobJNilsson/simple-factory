@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/drop"
 	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
@@ -1233,7 +1234,11 @@ func (e *Engine) status(protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return e.renderStatus(tasks), nil
+	text := e.renderStatus(tasks)
+	if p, paused := e.paused(); paused {
+		text = fmt.Sprintf("Paused since %s by %s. Run: sfy resume.\n%s", p.Since.In(time.Local).Format("2006-01-02 15:04"), p.By, text)
+	}
+	return text, nil
 }
 
 // maxReminders is how many turns in a row without a report get a reminder before the lead hears of it.

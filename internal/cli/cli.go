@@ -94,7 +94,9 @@ const usage = `usage:
                        print running or not running (operator and lead). --ready prints ready when the lead
                        runs and proved its start, and not ready otherwise.
   sfy status
-  sfy down             stop the sfy process, the workers and the reviewers, and keep the lead running (operator only)
+  sfy pause            start no new worker in this factory (operator and lead). Running sessions go on.
+  sfy resume           end the pause (operator, and the lead for a pause that a lead set)
+  sfy down            stop the sfy process, the workers and the reviewers, and keep the lead running (operator only)
   sfy restart [--update] [--headless]
                        restart the sfy process and keep the agents running (--update upgrades sfy first,
                        --headless starts the new process detached and no lead)
@@ -291,9 +293,12 @@ var ErrRestricted = errors.New("a worker or a reviewer may not run this command"
 func Run(args []string, env func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var code int
 	var err error
-	if len(args) >= 1 && args[0] == "hook" {
+	switch {
+	case len(args) >= 1 && args[0] == "hook":
 		code, err = runHook(args[1:], env, stdin, stdout, stderr)
-	} else {
+	case len(args) >= 1 && (args[0] == "pause" || args[0] == "resume"):
+		err = runPause(args, env, stdout)
+	default:
 		code, err = runCommand(args, env, stdin, stdout, stderr)
 	}
 	var ue *usageError

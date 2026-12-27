@@ -96,7 +96,7 @@ func (a app) run(args []string) int {
 	}
 	// The environment can be faked, so the allow rules of the settings are the real barrier. This check backs them up.
 	switch args[0] {
-	case "run", "serve", "register", "restart", "config", "factory-folder", "label", "factories":
+	case "run", "serve", "register", "restart", "config", "factory-folder", "label", "factories", "pause", "resume":
 		if cli.Restricted(a.getenv) {
 			return a.report(cli.ErrRestricted)
 		}

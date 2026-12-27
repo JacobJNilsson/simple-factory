@@ -217,6 +217,9 @@ var (
 	safeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
+// WriteFile replaces a file of a factory folder, so a reader never sees half of it.
+func WriteFile(path string, data []byte) error { return writeFile(path, data) }
+
 // writeFile writes through a temporary name and a rename, so a reader never sees half a file.
 // It syncs the file and then the folder, so a crash after the rename keeps the data.
 func writeFile(path string, data []byte) error {
