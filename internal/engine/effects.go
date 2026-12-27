@@ -66,8 +66,11 @@ func (e *Engine) storeMessage(to, from, body string) error {
 	return nil
 }
 
-// message stores a message and tells the receiver.
+// message stores a message and tells the receiver. A message for a claimed task goes to its program instead.
 func (e *Engine) message(to, from, body string) error {
+	if claimed, err := e.toClaim(to, from, body); claimed {
+		return err
+	}
 	if err := e.storeMessage(to, from, body); err != nil {
 		return err
 	}

@@ -143,7 +143,7 @@ The disk has 20% free space.
 ```
 
 - `To` is `lead`.
-- `From` is your program's name: 1 to 32 characters from `a-z`, `0-9` and `-`. sfy refuses `operator`, `sfy`, `lead` and `main`.
+- `From` is your program's name: 1 to 32 characters from `a-z`, `0-9` and `-`. sfy refuses `operator`, `sfy`, `lead`, `main` and `claim`.
 - `Id` is your id for this item, such as the id of the source item. It has 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`.
 - `Kind` is `message`, the default, or `task`. For `task`, the body is a task file. The task starts in `new`, and the lead prepares it.
 

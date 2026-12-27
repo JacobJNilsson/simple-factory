@@ -19,4 +19,7 @@ func TestFeaturesAreValidAndUnique(t *testing.T) {
 		}
 		seen[name] = true
 	}
+	if !seen["task-claim"] {
+		t.Error("the features lack task-claim")
+	}
 }
