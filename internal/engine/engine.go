@@ -123,7 +123,7 @@ type Engine struct {
 	pause func() (pause.Pause, bool)
 	// pausedShown is the pause that status.md shows, so a tick rewrites it after a pause or a resume.
 	pausedShown bool
-	// startHook may hold a queued task back.Without it, every ready task starts when a slot is free.
+	// startHook may hold a queued task back. Without it, every ready task starts when a slot is free.
 	startHook StartHook
 	// hookWaits holds when the start hook last told each task to wait, in memory only.
 	hookWaits map[string]time.Time
