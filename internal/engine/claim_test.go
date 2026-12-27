@@ -230,6 +230,65 @@ func TestFeedbackOnAClaimedTaskWritesAReplyAndKeepsItPending(t *testing.T) {
 	}
 }
 
+func TestFeedbackBringsAnEscalatedClaimedTaskBackToApproval(t *testing.T) {
+	// A push wait at the escalation is the case that leaves the most state behind.
+	for _, passed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("escalated after a pass %t", passed), func(t *testing.T) {
+			v := claimEnv(t, claimable)
+			v.withDrops(t)
+			v.ws.confirmSHA = pushedSHA
+			mustOK(t, v.claim("claim take", "r1"))
+			mustOK(t, v.event("1", "done", "Done."))
+			if passed {
+				mustOK(t, v.event("2", "verdict pass", "Good."))
+			}
+			mustOK(t, v.event("3", "escalated", "Stuck."))
+			mustFail(t, v.run("lead", "", "task resume", "", "t1"), "sfy task feedback t1")
+
+			mustOK(t, v.run("lead", "", "task feedback", "Use main.", "t1"))
+
+			got := v.state(t, "t1")
+			if got.State != task.Feedback || got.Round != 1 || got.Claim != (task.Claim{Ref: "r1", Seq: 3}) ||
+				got.Reason != "" || got.Before != "" || got.Pushing {
+				t.Fatalf("t1 = %+v", got)
+			}
+			if replies := v.claimReplies(t); len(replies) != 1 || !strings.Contains(replies[0], "Use main.") {
+				t.Fatalf("replies %q", replies)
+			}
+			mustOK(t, v.event("4", "done", "Done again."))
+			mustOK(t, v.event("5", "verdict pass", "Good."))
+			mustOK(t, v.event("6", "pushed "+pushedSHA, "Pushed it."))
+			if got := v.state(t, "t1"); got.State != task.Approved || got.Round != 2 {
+				t.Fatalf("t1 = %+v", got)
+			}
+		})
+	}
+}
+
+func TestAReturnAfterFeedbackOnAnEscalatedClaimedTaskQueuesIt(t *testing.T) {
+	v := claimedIn(t, task.Working, 1, false)
+	v.withDrops(t)
+	mustOK(t, v.event("1", "escalated", "Stuck."))
+	mustOK(t, v.run("lead", "", "task feedback", "Use main.", "t1"))
+
+	mustOK(t, v.claim("claim return", "r1"))
+
+	if got := v.state(t, "t1"); got.State != task.Queued || !slices.Equal(got.Pending, []string{"Use main."}) {
+		t.Fatalf("t1 = %+v", got)
+	}
+}
+
+func TestFeedbackKeepsAnEscalatedTaskWithoutAClaim(t *testing.T) {
+	v := claimEnv(t, claimable)
+	v.change(t, func(tk *task.Task) { tk.Escalate("Stuck.") })
+
+	mustOK(t, v.run("lead", "", "task feedback", "Use main.", "t1"))
+
+	if got := v.state(t, "t1"); got.State != task.Escalated || got.Before != task.Queued || got.Reason != "Stuck." {
+		t.Fatalf("t1 = %+v", got)
+	}
+}
+
 // unsavingStore fails each Save.
 const pushedSHA = "0123456789abcdef0123456789abcdef01234567"
 
