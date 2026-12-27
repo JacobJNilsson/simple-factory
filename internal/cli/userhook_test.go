@@ -31,6 +31,15 @@ func userHook(env func(string) string, event, input string) (code int, out, errb
 	return code, o.String(), e.String()
 }
 
+// applyHookReports runs status, because a command that takes the engine lock applies the waiting hook reports first.
+func applyHookReports(t *testing.T, env func(string) string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	if code := Run([]string{"status"}, env, strings.NewReader(""), &out, &errb); code != exitOK {
+		t.Fatalf("status: code %d, stderr %q", code, errb.String())
+	}
+}
+
 func TestUserHookActsForTheRegisteredSession(t *testing.T) {
 	var mu sync.Mutex
 	var notes []string
@@ -41,6 +50,7 @@ func TestUserHookActsForTheRegisteredSession(t *testing.T) {
 
 	code, out, errb := userHook(env, "permission", strings.Replace(permissionInput, "%s", "s-main", 1))
 
+	applyHookReports(t, env)
 	mu.Lock()
 	defer mu.Unlock()
 	if code != exitOK || out != "" || errb != "" {
@@ -66,6 +76,7 @@ func TestUserHookIsSilentForAnotherSession(t *testing.T) {
 		}
 	}
 
+	applyHookReports(t, env)
 	mu.Lock()
 	defer mu.Unlock()
 	if len(notes) != 0 {
