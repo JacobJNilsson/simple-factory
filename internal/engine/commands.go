@@ -1301,6 +1301,7 @@ func (e *Engine) runs(name string) bool {
 // The hook already has its answer, so an error goes only to the log.
 func (e *Engine) hookTurnEnded(req protocol.Request) (string, error) {
 	name := req.Caller.Agent
+	e.sess.reportArrived(name)
 	var errs []error
 	reminder := ""
 	if e.runs(name) {
@@ -1346,17 +1347,20 @@ func waitNoteOnce(s *agentState) string {
 // It types no reminder, because no turn just ended.
 // The hook already has its answer, so an error goes only to the log.
 func (e *Engine) hookIdle(req protocol.Request) (string, error) {
+	e.sess.reportArrived(req.Caller.Agent)
 	return "", e.notes.Idle(req.Caller.Agent)
 }
 
 // hookBusy runs when a prompt reaches the session, so a turn starts and no dialog is open.
 func (e *Engine) hookBusy(req protocol.Request) (string, error) {
+	e.sess.reportArrived(req.Caller.Agent)
 	e.notes.Busy(req.Caller.Agent)
 	return "", nil
 }
 
 // hookWorking runs when a tool call of the session's main conversation starts, so the turn runs.
 func (e *Engine) hookWorking(req protocol.Request) (string, error) {
+	e.sess.reportArrived(req.Caller.Agent)
 	e.notes.Working(req.Caller.Agent)
 	return "", nil
 }
@@ -1420,6 +1424,7 @@ func (e *Engine) reminder(name string, s *agentState) (string, error) {
 // The lead hears nothing, so a denial does not wake it.
 func (e *Engine) hookPermission(req protocol.Request) (string, error) {
 	name := req.Caller.Agent
+	e.sess.reportArrived(name)
 	runs := e.runs(name)
 	if name == "lead" {
 		if !runs {

@@ -36,6 +36,9 @@ const aliveErrTicks = 3
 // It keeps the alive checks few, and a tick still notices a gone session within 30 seconds.
 const aliveEvery = 20 * time.Second
 
+// firstReportWithin is how long a started session may send no hook report before sfy tells the lead.
+const firstReportWithin = 3 * time.Minute
+
 // probeState is what the alive checks of one session know.
 type probeState struct {
 	// checkedAt is the time of answer. It is zero before the first answer and after a failed check.
@@ -64,6 +67,8 @@ type agentState struct {
 	probe probeState
 	// unresumed is true after a wake of the session failed. A new start or a check that finds it running clears it.
 	unresumed bool
+	// awaitsFirstReportSince is when sfy started the session. It is zero after a first report or the note about none.
+	awaitsFirstReportSince time.Time
 }
 
 // sessionEvent is what a counted alive check tells that the lead has not heard yet.
@@ -73,6 +78,7 @@ const (
 	nothingNew sessionEvent = iota
 	becameGone
 	cannotTell
+	noFirstReport
 )
 
 // sessions starts, stops and checks agent sessions, and only it and the engine's lead wake call the launcher for that.
@@ -186,8 +192,12 @@ func (s *sessions) timedProbe(name string) liveness {
 // probeGone is timedProbe for a caller that needs to know only whether the session is gone.
 func (s *sessions) probeGone(name string) bool { return s.timedProbe(name) == sessionGone }
 
+// reportArrived ends the wait for the first report of a session.
+func (s *sessions) reportArrived(name string) { s.agent(name).awaitsFirstReportSince = time.Time{} }
+
 // watch runs timedProbe on a session, returns its answer, and reports a change that the lead has not heard of.
 // A session that is gone is told once, until it runs again. A failed check is told once after aliveErrTicks in a row, and then err holds its error.
+// A running session without a first report is told once for each start, after firstReportWithin.
 func (s *sessions) watch(name string) (l liveness, ev sessionEvent, err error) {
 	l = s.timedProbe(name)
 	st := &s.agent(name).probe
@@ -199,6 +209,11 @@ func (s *sessions) watch(name string) (l liveness, ev sessionEvent, err error) {
 		}
 	case sessionRuns:
 		st.goneTold = false
+		a := s.agent(name)
+		if since := a.awaitsFirstReportSince; !since.IsZero() && s.now().Sub(since) >= firstReportWithin {
+			a.awaitsFirstReportSince = time.Time{}
+			return l, noFirstReport, nil
+		}
 	case sessionGone:
 		if !st.goneTold {
 			st.goneTold = true
@@ -399,6 +414,7 @@ func (s *sessions) launch(t task.Task, spec session.Spec) error {
 		return err
 	}
 	s.forget(spec.Name, before)
+	s.agent(spec.Name).awaitsFirstReportSince = s.now()
 	s.startingNotes(spec.Name)
 	// This start replaces a parked one, which must not run too. The session runs, so a failure only goes to the log.
 	if err := s.st.Unpark(t.ID, spec.Name); err != nil {
@@ -541,6 +557,9 @@ func (e *Engine) watchSession(t task.Task, name, role string) (liveness, error) 
 			note += " sfy wakes it when a message arrives for it."
 		}
 		return l, e.message("lead", "sfy", note)
+	case noFirstReport:
+		return l, e.message("lead", "sfy", fmt.Sprintf(
+			"The session %s of task %s runs, but it has not begun its first turn. It may stand at a dialog.", name, t.ID))
 	}
 	return l, nil
 }
