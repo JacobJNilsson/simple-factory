@@ -204,6 +204,11 @@ func (a adapter) writeSettings(spec session.Spec, dir string, texts ...sessionTe
 	s.Hooks["PreToolUse"] = []hookGroup{{Hooks: []hook{a.hook("working")}}}
 	switch {
 	case spec.Kind == "lead":
+		rules, err := a.pageRules()
+		if err != nil {
+			return "", err
+		}
+		s.Permissions.Deny = append(s.Permissions.Deny, rules...)
 		// The merge guard blocks a hand push, merge or rebase in a no-merge repo. sfy task integrate refuses there too.
 		s.Hooks["PreToolUse"] = append(s.Hooks["PreToolUse"], hookGroup{Matcher: "Bash", Hooks: []hook{a.hook("merge-guard")}})
 		// The tool-done hook runs after every tool call. It tells sfy that a prompt of the call closed.
@@ -350,7 +355,7 @@ func (a adapter) sandboxFor(s *settings, spec session.Spec, excluded []string) e
 }
 
 // hiddenFolders lists the sessions and private folders of the session's own factory first, then the rest of config.HiddenFolders.
-// A token of another factory's lead would let a session send as that lead, and a private folder holds files for its lead alone.
+// A token of another factory's lead would let a session send as that lead, and a private folder holds files that no worker may read.
 func (a adapter) hiddenFolders() ([]string, error) {
 	userHome, err := os.UserHomeDir()
 	if err != nil {
@@ -363,6 +368,24 @@ func (a adapter) hiddenFolders() ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// pageRules returns the lead's deny rules for the pages folder in each private folder of hiddenFolders.
+// Claude Code checks deny rules before allow rules, so no allow rule of sfy or of a layer opens these folders.
+// Claude Code checks output redirections, tee and NotebookEdit against Edit rules only, so each folder gets both rules.
+func (a adapter) pageRules() ([]string, error) {
+	hidden, err := a.hiddenFolders()
+	if err != nil {
+		return nil, err
+	}
+	var rules []string
+	for _, f := range hidden {
+		if filepath.Base(f) == config.PrivateFolder {
+			path := rulePath(filepath.Join(f, config.PagesFolder)) + "/**"
+			rules = append(rules, "Read("+path+")", "Edit("+path+")")
+		}
+	}
+	return rules, nil
 }
 
 func expandHome(p string) (string, error) {
@@ -470,7 +493,7 @@ const pushAny = "Bash(git push*)"
 // pushWithGitOptions denies a push that starts with a git option, as in git -C . push or git -c a=b push.
 const pushWithGitOptions = "Bash(git -* push*)"
 
-// deny returns the deny rules of a session. The lead gets none, and its merge guard hook limits no-merge repos.
+// deny returns the deny rules of a session's kind. The lead has none for its kind, and its merge guard hook limits no-merge repos.
 // A worker gets no git push rule, because it pushes its own branch when sfy asks after a pass.
 func deny(spec session.Spec) []string {
 	rules := []string{}

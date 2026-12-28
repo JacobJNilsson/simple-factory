@@ -251,15 +251,42 @@ func TestReviewerSettingsDenyEveryEdit(t *testing.T) {
 	}
 }
 
-func TestLeadSettingsDenyNothingAndGuardMergesWithAHook(t *testing.T) {
+func TestLeadSettingsDenyThePagesFolderOfEveryFactoryAlsoWithALayerThatAllowsMore(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	userHome := os.Getenv("HOME")
+	other := filepath.Join(userHome, ".sfy", "factories", "other")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	cfg := config.Config{
+		SessionRules: map[string]map[string]any{"lead": {"allow": []any{"Read(//**)"}}},
+		SessionSettings: map[string]map[string]any{"lead": {"permissions": map[string]any{
+			"defaultMode": "auto", "allow": []any{"Read"}, "deny": []any{},
+		}}},
+	}
+
+	command(t, claude.New(cfg, home, bin, []string{home}), leadSpec())
+
+	s := readSettings(t, home, "lead")
+	var want []string
+	for _, f := range []string{home, filepath.Join(userHome, ".sfy"), other} {
+		want = append(want, "Read(/"+f+"/private/pages/**)", "Edit(/"+f+"/private/pages/**)")
+	}
+	if !slices.Equal(s.Permissions.Deny, want) {
+		t.Errorf("lead deny rules = %v, want %v", s.Permissions.Deny, want)
+	}
+	if !slices.Contains(s.Permissions.Allow, "Read(//**)") || !slices.Contains(s.Permissions.Allow, "Read") || s.Permissions.DefaultMode != "auto" {
+		t.Errorf("the layer did not allow more: %+v", s.Permissions)
+	}
+}
+
+func TestLeadSettingsGuardMergesWithAHook(t *testing.T) {
 	p, home := setup(t, bin)
 	command(t, p, leadSpec())
 
 	s := readSettings(t, home, "lead")
 
-	if len(s.Permissions.Deny) != 0 {
-		t.Errorf("main deny rules = %v, want none", s.Permissions.Deny)
-	}
 	groups := s.Hooks["PreToolUse"]
 	if len(groups) != 2 || groups[0].Matcher != "" || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].Command != bin+" hook working" || groups[0].Hooks[0].Timeout != 10 ||
 		groups[1].Matcher != "Bash" || len(groups[1].Hooks) != 1 || groups[1].Hooks[0].Command != bin+" hook merge-guard" {
