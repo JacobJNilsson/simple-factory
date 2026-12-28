@@ -105,38 +105,50 @@ func TestTaskArchiveDoneStopsAtAFailedSaveAndShowsTheTasksItSaved(t *testing.T) 
 	}
 }
 
-// An archive_after of 0 turns the archive off. A zero Updated says that the age is unknown, and such a task counts as old.
-func TestTickArchivesADoneOrCancelledTaskThatEndedArchiveAfterAgo(t *testing.T) {
+// A time of 0 turns the archive off for its state. A zero Updated says that the age is unknown, and such a task counts as old.
+func TestTickArchivesADoneOrCancelledTaskThatEndedItsArchiveTimeAgo(t *testing.T) {
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
 	const day = 24 * time.Hour
 	for _, c := range []struct {
-		name    string
-		after   time.Duration
-		state   task.State
-		updated time.Time
-		want    bool
+		name            string
+		after           time.Duration
+		cancelledAfter  time.Duration
+		state           task.State
+		updated         time.Time
+		wantArchivedFor time.Duration // 0 means that the task stays.
 	}{
-		{"done 25 hours ago", day, task.Done, now.Add(-25 * time.Hour), true},
-		{"cancelled 25 hours ago", day, task.Cancelled, now.Add(-25 * time.Hour), true},
-		{"done 23 hours ago", day, task.Done, now.Add(-23 * time.Hour), false},
-		{"approved 25 hours ago", day, task.Approved, now.Add(-25 * time.Hour), false},
-		{"done at an unknown time", day, task.Done, time.Time{}, true},
-		{"turned off", 0, task.Done, now.Add(-25 * time.Hour), false},
+		{"done for a day", day, time.Hour, task.Done, now.Add(-day), day},
+		{"done for less than a day", day, time.Hour, task.Done, now.Add(-23 * time.Hour), 0},
+		{"cancelled for an hour", day, time.Hour, task.Cancelled, now.Add(-time.Hour), time.Hour},
+		{"cancelled for less than an hour", day, time.Hour, task.Cancelled, now.Add(-59 * time.Minute), 0},
+		{"done at an unknown time", day, time.Hour, task.Done, time.Time{}, day},
+		{"approved", day, time.Hour, task.Approved, now.Add(-25 * time.Hour), 0},
+		{"done with archive_after off", 0, time.Hour, task.Done, now.Add(-25 * time.Hour), 0},
+		{"cancelled with archive_after off", 0, time.Hour, task.Cancelled, now.Add(-time.Hour), time.Hour},
+		{"cancelled with archive_cancelled_after off", day, 0, task.Cancelled, now.Add(-25 * time.Hour), 0},
+		{"done with archive_cancelled_after off", day, 0, task.Done, now.Add(-day), day},
+		{"cancelled with a shorter archive_after", time.Minute, time.Hour, task.Cancelled, now.Add(-time.Minute), time.Minute},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			v := newEnv(t)
-			cfg := config.Config{ReviewRounds: 3, MaxWorkers: 2, ResendMinutes: 5, ArchiveAfter: c.after}
+			cfg := config.Config{ReviewRounds: 3, MaxWorkers: 2, ResendMinutes: 5, ArchiveAfter: c.after, ArchiveCancelledAfter: c.cancelledAfter}
 			v.e = engine.New(v.st, v.l, v.ch, v.ws, cfg, v.clock)
+			var log strings.Builder
+			v.e.SetLog(&log)
 			v.clock.now = now
 			v.seedAll(t, task.Task{ID: "t1", State: c.state, Updated: c.updated})
 
 			v.tick(t)
 
-			if got := v.state(t, "t1"); got.Archived != c.want || !got.Updated.Equal(c.updated) {
+			want := c.wantArchivedFor != 0
+			if got := v.state(t, "t1"); got.Archived != want || !got.Updated.Equal(c.updated) {
 				t.Fatalf("got %+v", got)
 			}
-			if c.want && strings.Contains(v.status(t), "| t1 |") {
-				t.Fatalf("status.md still lists t1:\n%s", v.status(t))
+			if line := "archived task t1 after " + c.wantArchivedFor.String(); want && !strings.Contains(log.String(), line) {
+				t.Errorf("want %q in the log:\n%s", line, log.String())
+			}
+			if want && strings.Contains(v.status(t), "| t1 |") {
+				t.Errorf("status.md still lists t1:\n%s", v.status(t))
 			}
 		})
 	}

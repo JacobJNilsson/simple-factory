@@ -39,20 +39,21 @@ func TestLoadGivesSpecDefaultsForAnEmptyFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := config.Config{
-		ReviewRounds:      3,
-		MaxWorkers:        2,
-		MaxWorkersMachine: 6,
-		ResendMinutes:     5,
-		NoteFallbackAfter: 5 * time.Minute,
-		CheckTimeout:      20 * time.Minute,
-		LeadStartTimeout:  90 * time.Second,
-		QueueWaitNote:     10 * time.Minute,
-		NotesMaxLines:     90,
-		ArchiveAfter:      24 * time.Hour,
-		Provider:          "claude",
-		Multiplexer:       "tmux",
-		Models:            config.Models{Lead: "opus", Worker: "sonnet", Reviewer: "sonnet"},
-		Allow:             []string{"git", "make", "go", "gofmt"},
+		ReviewRounds:          3,
+		MaxWorkers:            2,
+		MaxWorkersMachine:     6,
+		ResendMinutes:         5,
+		NoteFallbackAfter:     5 * time.Minute,
+		CheckTimeout:          20 * time.Minute,
+		LeadStartTimeout:      90 * time.Second,
+		QueueWaitNote:         10 * time.Minute,
+		NotesMaxLines:         90,
+		ArchiveAfter:          24 * time.Hour,
+		ArchiveCancelledAfter: time.Hour,
+		Provider:              "claude",
+		Multiplexer:           "tmux",
+		Models:                config.Models{Lead: "opus", Worker: "sonnet", Reviewer: "sonnet"},
+		Allow:                 []string{"git", "make", "go", "gofmt"},
 		DenyRead: []string{
 			"~/.ssh", "~/.aws", "~/.gnupg",
 			"~/.netrc", "~/.docker", "~/.kube", "~/.config/gh", "~/.claude.json",
@@ -334,6 +335,23 @@ func TestLoadAcceptsAnArchiveAfterOfZeroAndRefusesANegativeOne(t *testing.T) {
 	}
 	var bad *config.SettingError
 	if !errors.As(negativeErr, &bad) || bad.Setting != "archive_after" || !bad.NonNegative {
+		t.Errorf("-1h: want a SettingError for a duration of 0 or more, got %v", negativeErr)
+	}
+}
+
+func TestLoadReadsArchiveCancelledAfterAndRefusesANegativeOne(t *testing.T) {
+	value, valueErr := config.Load(writeConfig(t, "archive_cancelled_after = \"5m\"\n"))
+	zero, zeroErr := config.Load(writeConfig(t, "archive_cancelled_after = \"0s\"\n"))
+	_, negativeErr := config.Load(writeConfig(t, "archive_cancelled_after = \"-1h\"\n"))
+
+	if valueErr != nil || value.ArchiveCancelledAfter != 5*time.Minute {
+		t.Errorf("5m: got %v, %v", value.ArchiveCancelledAfter, valueErr)
+	}
+	if zeroErr != nil || zero.ArchiveCancelledAfter != 0 {
+		t.Errorf("0s: got %v, %v", zero.ArchiveCancelledAfter, zeroErr)
+	}
+	var bad *config.SettingError
+	if !errors.As(negativeErr, &bad) || bad.Setting != "archive_cancelled_after" || !bad.NonNegative {
 		t.Errorf("-1h: want a SettingError for a duration of 0 or more, got %v", negativeErr)
 	}
 }
