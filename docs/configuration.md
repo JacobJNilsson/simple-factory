@@ -148,11 +148,11 @@ An outside program lists the factories of the machine with `sfy factories --json
 
 To give a sub-folder of a working folder its own factory, run `sfy factory-folder --create --exact` in the sub-folder. It ignores the factories of the folders above, so it creates a factory for the sub-folder even when the parent's factory has the same name prefix. On stdout it prints the factory folder and nothing else. A later run returns the same factory. After that, a command in the sub-folder finds the new factory, and a command in the parent folder still finds the parent's factory. `sfy factory-folder --check --exact` exits 0 only when a factory is registered for exactly the current folder, and 4 otherwise.
 
-## Keep files for the lead alone
+## Keep files away from workers
 
-Each factory folder has a `private/` folder for files that only the lead may read, such as files that the operator sends to the lead. The sfy process creates it with mode 0700 when it starts, and sets an existing folder to mode 0700. When `private` is a link or a file, sfy does not start and names the path in the error.
+Each factory folder has a `private/` folder for files that workers and reviewers may not read, such as files that the operator sends to the lead. The sfy process creates it with mode 0700 when it starts, and sets an existing folder to mode 0700. When `private` is a link or a file, sfy does not start and names the path in the error.
 
-The sandbox of workers, reviewers and task checks hides the `private/` folder of the session's own factory. It also hides the `private/` folder of the default factory and of each factory in `~/.sfy/factories`. An agent's own `deny_read` list does not change that. The lead's Read tool reaches the folder.
+The sandbox of workers, reviewers and task checks hides the `private/` folder of the session's own factory. It also hides the `private/` folder of the default factory and of each factory in `~/.sfy/factories`. An agent's own `deny_read` list does not change that. `sfy task share` refuses a file from these folders. The lead's Read tool reaches them, except `private/pages/`.
 
 The folder is a sandbox rule and not encryption. These can still read it:
 
@@ -160,7 +160,28 @@ The folder is a sandbox rule and not encryption. These can still read it:
 - a session that an older sfy started, and a session that started before the factory existed,
 - any other program that runs as your user.
 
-After an upgrade, restart every factory with `sfy restart`, so each one creates its folder. Then end or restart each worker and reviewer that the older sfy started, so its sandbox hides the new folders.
+After an upgrade, restart every factory with `sfy restart`, so each one creates its folder and its lead gets the current rules. Then end or restart each worker and reviewer that the older sfy started, so its sandbox hides the new folders.
+
+### Pages that only the operator reads
+
+A program of yours can write pages with personal values to `private/pages/`, for you to read in a browser. sfy does not create this folder.
+
+The lead has no sandbox. Its settings hold a `Read` and an `Edit` deny rule for `private/pages/` of its own factory, the default factory and each factory in `~/.sfy/factories`. Claude Code checks deny rules before allow rules, so auto mode and the allow rules of a layer do not open the folder. A lead gets the rules of a new factory at its next start.
+
+The rules are not a sandbox. According to the [Claude Code documentation](https://code.claude.com/docs/en/permissions), they cover these:
+
+- The Read, Edit, Write and NotebookEdit tools.
+- Grep, Glob and `@file` mentions, on a best-effort basis.
+- In Bash, input and output redirections, and file commands that Claude Code recognizes, such as `cat`, `head`, `tail`, `sed` and `tee`.
+
+They do not stop these:
+
+- A script or program that opens a file itself, such as a Python script.
+- A `sfy` command that takes its text from a file, such as `sfy task new <file>`. The lead runs `sfy` without a prompt.
+- A command that reads files without naming them, such as `grep -r` from a folder above.
+- An MCP server that opens files itself.
+
+The lead may still list the file names in the folder, because it runs `ls` without a prompt. Another Claude Code session that you start yourself does not get the rules. sfy runs a lead only with Claude Code.
 
 ## Override a factory from a folder
 

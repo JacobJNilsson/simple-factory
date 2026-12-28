@@ -241,18 +241,20 @@ func TestServeSharesNoFileThatAWorkerMayNotRead(t *testing.T) {
 	writeTestFile(t, later, "secret")
 	listed := filepath.Join(denied, "key.md")
 	writeTestFile(t, listed, "secret")
+	page := filepath.Join(home, "private", "pages", "page.html")
+	writeTestFile(t, page, "secret")
 	token, err := identity.Folder{Home: home}.Issue("lead")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	lead := protocol.Caller{Agent: "lead", Token: token}
-	ans, err = server.Call(socket(home), protocol.Request{Caller: lead, Command: "task share", Args: []string{ans.Text, later, listed}})
+	ans, err = server.Call(socket(home), protocol.Request{Caller: lead, Command: "task share", Args: []string{ans.Text, later, listed, page}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, path := range []string{later, listed} {
+	for _, path := range []string{later, listed, page} {
 		if !strings.Contains(ans.Error, path+": workers may not read ") {
 			t.Errorf("answer %+v does not refuse %s", ans, path)
 		}

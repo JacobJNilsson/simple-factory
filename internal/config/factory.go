@@ -22,8 +22,11 @@ const namePrefixFile = "name-prefix"
 // LabelFile is the file in a factory folder that holds its display label. The label never addresses the factory.
 const LabelFile = "label"
 
-// PrivateFolder is the folder in a factory folder for files that only the lead may read. The sandbox of workers, reviewers and checks hides it.
+// PrivateFolder is the folder in a factory folder that the sandbox of workers, reviewers and checks hides, so the lead can have files of its own.
 const PrivateFolder = "private"
+
+// PagesFolder is the folder in PrivateFolder for pages that only the operator reads, so the lead's settings deny it too.
+const PagesFolder = "pages"
 
 // StateNames are the names that sfy owns in a factory folder. A factory repo's install must not write them.
 var StateNames = []string{
