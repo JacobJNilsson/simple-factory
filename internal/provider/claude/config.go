@@ -9,6 +9,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/process"
 )
 
 // The keys of a session_rules table. Each holds a list of strings.
@@ -18,8 +19,9 @@ const (
 )
 
 // CheckConfig refuses a session_rules table with an unknown key or with a value that is not a list of strings.
-// A wrong type gives a config.FileError for the file that set the value. The map sources is the one config.Sources returns.
-func CheckConfig(cfg config.Config, sources map[string]string) error {
+// It also refuses a permission rule whose {factory} placeholder cannot stand for the factory folder home.
+// Both errors are a config.FileError for the file that set the value. The map sources is the one config.Sources returns.
+func CheckConfig(cfg config.Config, proc process.Process, home string, sources map[string]string) error {
 	for _, kind := range slices.Sorted(maps.Keys(cfg.SessionRules)) {
 		table := cfg.SessionRules[kind]
 		for _, key := range slices.Sorted(maps.Keys(table)) {
@@ -31,6 +33,38 @@ func CheckConfig(cfg config.Config, sources map[string]string) error {
 				_, isTable := table[key].(map[string]any)
 				return &config.FileError{Path: sourceOf(sources, path, isTable), Err: fmt.Errorf("%s must be a list of strings", path)}
 			}
+		}
+	}
+	return checkPlaceholders(cfg, proc, home, sources)
+}
+
+// checkPlaceholders runs expandRule on each permission rule of the config, so a bad one fails before a session starts.
+func checkPlaceholders(cfg config.Config, proc process.Process, home string, sources map[string]string) error {
+	lists := map[string][]string{}
+	add := func(list []string, key ...string) { lists[toml.Key(key).String()] = list }
+	for kind, table := range cfg.SessionRules {
+		list, _ := stringList(table[allowKey])
+		add(list, "session_rules", kind, allowKey)
+	}
+	for kind, table := range cfg.SessionSettings {
+		permissions, _ := table["permissions"].(map[string]any)
+		for _, key := range []string{"allow", "deny"} {
+			// A value of another shape holds no rule that sfy expands.
+			list, _ := stringList(permissions[key])
+			add(list, "session_settings", kind, "permissions", key)
+		}
+	}
+	for name, a := range proc.Agents {
+		add(a.Permissions.Allow, "agents", name, "permissions", allowKey)
+	}
+	for _, key := range slices.Sorted(maps.Keys(lists)) {
+		// An agent with like has a copy of another agent's list and no file of its own.
+		file, ok := sources[key]
+		if !ok {
+			continue
+		}
+		if _, err := expandRules(lists[key], home); err != nil {
+			return &config.FileError{Path: file, Err: fmt.Errorf("%s: %w", key, err)}
 		}
 	}
 	return nil

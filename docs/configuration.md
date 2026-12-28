@@ -349,6 +349,15 @@ The value `hold` is the only one. Any other value is a task file error. Other ta
 
 A `[session_rules.<kind>]` table adds rules to the settings file of one kind of session. The kinds are `lead`, `worker`, `reviewer` and the name of each `claude` agent of the task process. Its `allow` list adds permission rules. Its `excluded_commands` list adds command patterns that the session runs outside the sandbox. sfy adds no rule for any tool beyond git by itself.
 
+In a `Read` or `Edit` rule, a path may start with `{factory}/`, which stands for the folder of the factory. One layer file can then serve many factories:
+
+```toml
+[session_rules.lead]
+allow = ["Edit({factory}/notes.md)"]
+```
+
+For the factory in `/home/me/.sfy/factories/app`, sfy writes `Edit(//home/me/.sfy/factories/app/notes.md)`. The placeholder works in `session_rules.<kind>.allow`, `session_settings.<kind>.permissions.allow` and `.deny`, and `agents.<name>.permissions.allow`. sfy does not start when `{factory}` stands anywhere else or a `..` follows it. It also refuses another name in braces at the start of such a path, and a factory path with `*?[]{}()`, a backslash or a line break.
+
 For example, a setup can let workers open a pull request and let the lead merge it. Put the rules in the config and the instructions in two prompt additions:
 
 ```toml
