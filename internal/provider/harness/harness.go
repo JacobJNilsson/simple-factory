@@ -22,8 +22,9 @@ type Client struct {
 	// EnvPrefixes are the prefixes of the variables that the agent CLI reads, which the sfy process passes on to its sessions.
 	EnvPrefixes []string
 	// Check refuses a setting of the config that only this agent CLI reads, such as a session_rules table with a bad key.
+	// The permission lists of proc's agents are such settings too, and home is the factory folder.
 	// The map sources is the one config.Sources returns, so an error can name the file that set the value.
-	Check func(cfg config.Config, sources map[string]string) error
+	Check func(cfg config.Config, proc process.Process, home string, sources map[string]string) error
 	// InstallHooks adds sfy's hooks, which run bin, to the user's settings of the agent CLI.
 	// It returns the settings file and one line for each change, and no lines when the hooks are already there.
 	InstallHooks func(env func(string) string, bin string) (path string, changes []string, err error)
@@ -72,9 +73,9 @@ func Adapters(cfg config.Config, home, bin string, layers []string) map[string]p
 }
 
 // Check runs the Check of each registered client and returns the first error. The arguments are those of Client.Check.
-func Check(cfg config.Config, sources map[string]string) error {
+func Check(cfg config.Config, proc process.Process, home string, sources map[string]string) error {
 	for _, name := range slices.Sorted(maps.Keys(clients)) {
-		if err := clients[name].Check(cfg, sources); err != nil {
+		if err := clients[name].Check(cfg, proc, home, sources); err != nil {
 			return err
 		}
 	}

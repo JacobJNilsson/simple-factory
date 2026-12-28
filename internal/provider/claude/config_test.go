@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 )
 
@@ -54,7 +55,7 @@ func TestCheckConfigNamesTheFileOfAWrongType(t *testing.T) {
 				t.Fatalf("Sources: %s", err)
 			}
 
-			err = claude.CheckConfig(cfg, sources)
+			err = claude.CheckConfig(cfg, process.Default(), home, sources)
 
 			file := lower
 			if tc.badInUpper {

@@ -165,7 +165,7 @@ func loadDefinition(home, userHome string) (config.Config, process.Process, erro
 	if err != nil {
 		return cfg, proc, err
 	}
-	if err := harness.Check(cfg, sources); err != nil {
+	if err := harness.Check(cfg, proc, home, sources); err != nil {
 		return cfg, proc, err
 	}
 	if err := engine.Runnable(proc); err != nil {

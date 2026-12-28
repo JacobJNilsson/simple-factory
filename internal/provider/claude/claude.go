@@ -171,8 +171,16 @@ func own(list *[]string, factory []string) []string {
 // writeSettings creates the session folder dir and writes the session's settings file there. It returns the file's path.
 // The session may read the file of each long text of texts without a prompt, and may not edit it.
 func (a adapter) writeSettings(spec session.Spec, dir string, texts ...sessionText) (string, error) {
+	allow, err := a.allow(spec)
+	if err != nil {
+		return "", fmt.Errorf("claude: %w", err)
+	}
+	extra, err := expandSettings(a.extraSettings(spec.Kind, rulesKey(spec)), a.home)
+	if err != nil {
+		return "", fmt.Errorf("claude: %w", err)
+	}
 	s := settings{
-		Permissions: permissions{Allow: a.allow(spec), Deny: deny(spec)},
+		Permissions: permissions{Allow: allow, Deny: deny(spec)},
 		Hooks: map[string][]hookGroup{
 			"Stop":              {{Hooks: []hook{a.hook("turn-ended")}}},
 			"PermissionRequest": {{Hooks: []hook{a.hook("permission")}}},
@@ -209,7 +217,7 @@ func (a adapter) writeSettings(spec session.Spec, dir string, texts ...sessionTe
 			return "", err
 		}
 	}
-	b, err := marshalSettings(s, a.extraSettings(spec.Kind, rulesKey(spec)))
+	b, err := marshalSettings(s, extra)
 	if err != nil {
 		return "", fmt.Errorf("claude: %w", err)
 	}
@@ -390,7 +398,7 @@ func shellWord(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func (a adapter) allow(spec session.Spec) []string {
+func (a adapter) allow(spec session.Spec) ([]string, error) {
 	rules := []string{}
 	if spec.Kind == "lead" {
 		for _, c := range a.cfg.Allow {
@@ -400,8 +408,11 @@ func (a adapter) allow(spec session.Spec) []string {
 	for _, c := range pushCommands(spec.PushBranch) {
 		rules = append(rules, "Bash("+c+")")
 	}
-	rules = append(rules, a.rules(rulesKey(spec), allowKey)...)
-	rules = append(rules, spec.Allow...)
+	configured, err := expandRules(slices.Concat(a.rules(rulesKey(spec), allowKey), spec.Allow), a.home)
+	if err != nil {
+		return nil, err
+	}
+	rules = append(rules, configured...)
 	for _, c := range spec.UnsandboxedCommands {
 		rules = append(rules, "Bash("+c+")")
 	}
@@ -422,7 +433,7 @@ func (a adapter) allow(spec session.Spec) []string {
 			rules = append(rules, "Read("+rulePath(spec.SharedDir)+"/**)")
 		}
 	}
-	return rules
+	return rules, nil
 }
 
 // sfyRules lists the sfy commands that a worker or a reviewer may run, as command patterns.
