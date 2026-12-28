@@ -46,21 +46,36 @@ func (e *Engine) tickTasks() ([]task.Task, error) {
 	return tasks, err
 }
 
-// archiveDone archives the done and cancelled tasks that ended archive_after ago or earlier. A zero Updated counts as old enough.
+// archiveDone archives the done and cancelled tasks that ended their archive time ago or earlier. A zero Updated counts as old enough.
 func (e *Engine) archiveDone() error {
-	if e.cfg.ArchiveAfter == 0 {
-		return nil
-	}
 	tasks, err := e.tickTasks()
 	if err != nil {
 		return err
 	}
 	now := e.c.Now()
-	ids, err := e.archive(tasks, func(t task.Task) bool { return now.Sub(t.Updated) >= e.cfg.ArchiveAfter })
+	applied := map[string]time.Duration{}
+	ids, err := e.archive(tasks, func(t task.Task) bool {
+		after := e.archiveTime(t.State)
+		applied[t.ID] = after
+		return after != 0 && now.Sub(t.Updated) >= after
+	})
 	for _, id := range ids {
-		e.logf("archived task %s after %s", id, e.cfg.ArchiveAfter)
+		e.logf("archived task %s after %s", id, applied[id])
 	}
 	return err
+}
+
+// archiveTime returns how long a task that ended in state stays in the task list, and 0 when sfy keeps it there.
+// A cancelled task takes the shorter of the two settings, unless one of them is 0.
+func (e *Engine) archiveTime(state task.State) time.Duration {
+	done, cancelled := e.cfg.ArchiveAfter, e.cfg.ArchiveCancelledAfter
+	switch {
+	case state != task.Cancelled:
+		return done
+	case done == 0 || cancelled == 0:
+		return cancelled
+	}
+	return min(done, cancelled)
 }
 
 // startQueued gives the free slots under max_workers and max_workers_machine to the tasks that wait for a slot, oldest wait first.

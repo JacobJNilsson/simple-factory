@@ -45,12 +45,15 @@ type Config struct {
 	QueueWaitNote time.Duration `toml:"queue_wait_note"`
 	// NotesMaxLines is the line count of notes.md above which sfy asks the lead to compact it. 0 turns the note off.
 	NotesMaxLines int `toml:"notes_max_lines"`
-	// ArchiveAfter is how long a done or cancelled task stays in the task list before sfy archives it. 0 turns it off.
+	// ArchiveAfter is how long a done task stays in the task list before sfy archives it. 0 turns it off.
+	// A cancelled task also leaves after this time when it is shorter than ArchiveCancelledAfter.
 	ArchiveAfter time.Duration `toml:"archive_after"`
-	Provider     string        `toml:"provider"`
-	Multiplexer  string        `toml:"multiplexer"`
-	Models       Models        `toml:"models"`
-	Allow        []string      `toml:"allow"`
+	// ArchiveCancelledAfter is how long a cancelled task stays in the task list before sfy archives it. 0 turns it off.
+	ArchiveCancelledAfter time.Duration `toml:"archive_cancelled_after"`
+	Provider              string        `toml:"provider"`
+	Multiplexer           string        `toml:"multiplexer"`
+	Models                Models        `toml:"models"`
+	Allow                 []string      `toml:"allow"`
 	// NoMerge stops the lead from integrating approved branches. The operator merges them by hand.
 	// A .sfy.toml file sets it for one repo or for the repos below one folder.
 	NoMerge bool `toml:"no_merge"`
@@ -144,6 +147,9 @@ const DefaultNotesMaxLines = 90
 // DefaultArchiveAfter is the default of archive_after.
 const DefaultArchiveAfter = 24 * time.Hour
 
+// DefaultArchiveCancelledAfter is the default of archive_cancelled_after.
+const DefaultArchiveCancelledAfter = time.Hour
+
 // DefaultNoteFallbackAfter is the default of note_fallback_after.
 // It covers a long tool call, because the hook delivers a note only between tool calls or at the end of the turn.
 const DefaultNoteFallbackAfter = 5 * time.Minute
@@ -175,20 +181,21 @@ func (e *SettingError) Error() string {
 
 func defaults(userTempDir func() (string, error)) Config {
 	return Config{
-		ReviewRounds:      3,
-		MaxWorkers:        2,
-		MaxWorkersMachine: 6,
-		ResendMinutes:     5,
-		NoteFallbackAfter: DefaultNoteFallbackAfter,
-		CheckTimeout:      DefaultCheckTimeout,
-		LeadStartTimeout:  DefaultLeadStartTimeout,
-		QueueWaitNote:     DefaultQueueWaitNote,
-		NotesMaxLines:     DefaultNotesMaxLines,
-		ArchiveAfter:      DefaultArchiveAfter,
-		Provider:          "claude",
-		Multiplexer:       "tmux",
-		Models:            Models{Lead: "opus", Worker: "sonnet", Reviewer: "sonnet"},
-		Allow:             []string{"git", "make", "go", "gofmt"},
+		ReviewRounds:          3,
+		MaxWorkers:            2,
+		MaxWorkersMachine:     6,
+		ResendMinutes:         5,
+		NoteFallbackAfter:     DefaultNoteFallbackAfter,
+		CheckTimeout:          DefaultCheckTimeout,
+		LeadStartTimeout:      DefaultLeadStartTimeout,
+		QueueWaitNote:         DefaultQueueWaitNote,
+		NotesMaxLines:         DefaultNotesMaxLines,
+		ArchiveAfter:          DefaultArchiveAfter,
+		ArchiveCancelledAfter: DefaultArchiveCancelledAfter,
+		Provider:              "claude",
+		Multiplexer:           "tmux",
+		Models:                Models{Lead: "opus", Worker: "sonnet", Reviewer: "sonnet"},
+		Allow:                 []string{"git", "make", "go", "gofmt"},
 		DenyRead: []string{
 			"~/.ssh", "~/.aws", "~/.gnupg",
 			"~/.netrc", "~/.docker", "~/.kube", "~/.config/gh", "~/.claude.json",
@@ -400,6 +407,9 @@ func checkValues(c Config) error {
 	}
 	if c.ArchiveAfter < 0 {
 		return &SettingError{Setting: "archive_after", NonNegative: true}
+	}
+	if c.ArchiveCancelledAfter < 0 {
+		return &SettingError{Setting: "archive_cancelled_after", NonNegative: true}
 	}
 	return checkNumbers(c)
 }

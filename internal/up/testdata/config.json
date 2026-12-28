@@ -29,6 +29,10 @@
       "value": "24h0m0s",
       "source": "default"
     },
+    "archive_cancelled_after": {
+      "value": "1h0m0s",
+      "source": "default"
+    },
     "check_timeout": {
       "value": "20m0s",
       "source": "default"

@@ -444,14 +444,20 @@ queue_wait_note = "30m"
 
 sfy also reminds the lead of a blocked report that has no answer. The first reminder comes after 15 minutes, and one more every 30 minutes. No config key changes these times or turns the reminder off.
 
-## Archive done tasks
+## Archive done and cancelled tasks
 
-sfy archives a task that has been `done` or `cancelled` for `archive_after`. The task then leaves `status.md` and `sfy task list`, and `sfy task list --archived` lists it. Add `--json` to either command to get the tasks as a JSON document. `sfy task show <id> --json` prints one task with its task file and its verdicts and feedback.
+sfy archives a `done` or `cancelled` task some time after it ends. The task then leaves `status.md` and `sfy task list`, and `sfy task list --archived` lists it. Add `--json` to either command to get the tasks as a JSON document. `sfy task show <id> --json` prints one task with its task file and its verdicts and feedback.
 
-`archive_after` in `~/.sfy/config.toml` sets the time. The value is a Go duration. The default is `24h`, and `0` turns the archive off. A per-repo `.sfy.toml` file refuses the key.
+Two settings in `~/.sfy/config.toml` set the times. Each value is a Go duration, and a per-repo `.sfy.toml` file refuses both keys.
+
+- `archive_after` is the time for a `done` task. The default is `24h`, and `0` keeps `done` tasks in the list.
+- `archive_cancelled_after` is the time for a `cancelled` task. The default is `1h`, and `0` keeps `cancelled` tasks in the list.
+
+When `archive_after` is shorter than `archive_cancelled_after` and not `0`, a `cancelled` task also leaves after `archive_after`. A `0` in `archive_cancelled_after` still keeps it in the list.
 
 ```toml
 archive_after = "72h"
+archive_cancelled_after = "15m"
 ```
 
 ## Notes length

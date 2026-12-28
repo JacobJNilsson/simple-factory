@@ -135,6 +135,7 @@ func TestARepoFileRefusesAGlobalOnlyKey(t *testing.T) {
 		{"queue_wait_note = \"5m\"", "queue_wait_note"},
 		{"notes_max_lines = 50", "notes_max_lines"},
 		{"archive_after = \"1h\"", "archive_after"},
+		{"archive_cancelled_after = \"1h\"", "archive_cancelled_after"},
 		{"[multiplexers.x]\nstart = \"y\"", "multiplexers.x"},
 		{"[wake]\nworker = false", "wake"},
 		{"agent_prefix = [\"nice\"]", "agent_prefix"},
