@@ -519,8 +519,17 @@ func TestTurnEndedHookWithoutANoteReportsTheTurnEnd(t *testing.T) {
 func TestPermissionHookWrapsTheDenialReasonForClaude(t *testing.T) {
 	env, home := socketEnv(t)
 	_, bodies := fakeSfyAnswering(t, home, "why")
+	var shellCommand string
+	send := func(_ string, req protocol.Request, _ func(string) string) int {
+		shellCommand = req.ShellCommand
+		return exitOK
+	}
+	input := `{"tool_name":"Bash","tool_input":{"command":"ls"}}`
+	if _, err := Run([]string{"permission"}, env, strings.NewReader(input), &bytes.Buffer{}, &bytes.Buffer{}, func() protocol.Caller { return protocol.Caller{} }, send); err != nil || shellCommand != "ls" {
+		t.Fatalf("shell command %q, %v", shellCommand, err)
+	}
 
-	code, out, _ := noteHookRunWith(env, "permission", `{"tool_name":"Bash","tool_input":{"command":"ls"}}`)
+	code, out, _ := noteHookRunWith(env, "permission", input)
 
 	var got struct {
 		Out struct {

@@ -16,7 +16,7 @@ type MergeTarget struct {
 	Command string
 }
 
-// HookInput is the part of a PreToolUse hook input that the hooks of the lead read.
+// HookInput is the part of the input of a tool call's hook that sfy reads.
 // AgentID is set when a subagent runs the tool call.
 type HookInput struct {
 	AgentID   string `json:"agent_id"`

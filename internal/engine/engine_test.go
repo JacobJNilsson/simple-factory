@@ -1346,6 +1346,30 @@ func TestPermissionHookDeniesAWorkerAndAReviewerWithAReason(t *testing.T) {
 	}
 }
 
+func TestPermissionDenialNamesALineOfAReportThatStartsWithAHash(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 0)
+	reply := func(command string) string {
+		a := v.e.Handle(protocol.Request{Caller: protocol.Caller{Agent: "worker-t1", Task: "t1"}, Command: "hook permission", ShellCommand: command})
+		mustOK(t, a)
+		return a.Text
+	}
+	usual := reply("ls")
+	for command, namesTheHash := range map[string]bool{
+		"sfy report done 'Fixed it.\n## Merge risk\nLow.'": true,
+		"sfy verdict pass 'Good.\n \t# Notes'":             true,
+		"sfy report done 'Fixed it.\nMerge risk: low, #2'": false,
+		"sfy report done '# Fixed it.'":                    false,
+		"sfy inbox\n# read the messages":                   false,
+		"cat notes.md\n## Merge risk":                      false,
+	} {
+		got := reply(command)
+		if named := strings.Contains(got, "starts with #"); named != namesTheHash || (!namesTheHash && got != usual) {
+			t.Errorf("%q: reply %q", command, got)
+		}
+	}
+}
+
 func TestReviewerReportBlockedTellsLead(t *testing.T) {
 	v := newEnv(t)
 	v.seed(t, task.Review, 1)

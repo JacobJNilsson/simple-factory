@@ -104,7 +104,13 @@ func request(event string, stdin io.Reader, caller protocol.Caller) (protocol.Re
 	if err != nil {
 		return protocol.Request{}, err
 	}
-	return protocol.Request{Caller: caller, Command: "hook " + event, Body: claude.HookBody(event, body)}, nil
+	req := protocol.Request{Caller: caller, Command: "hook " + event, Body: claude.HookBody(event, body)}
+	if event == "permission" {
+		// An input that does not parse names no command.
+		in, _ := claude.ParseHookInput(body)
+		req.ShellCommand = in.ToolInput.Command
+	}
+	return req, nil
 }
 
 // replyFor returns the function that turns the sfy process's answer to an event into the output that Claude Code reads.

@@ -1476,3 +1476,7 @@ const unstickNote = "The lead pressed Escape at your permission prompt, so sfy d
 const permissionDenial = "sfy denied this tool call. Change files with the Edit and Write tools inside your folder. " +
 	"Read files only in your folder, in your own task file and in its shared folder. Run only commands that work in the sandbox. " +
 	"For a shell command, put each variable in double quotes or write the literal path, run cd and rm in separate calls, and use no loop. If you need anything else, run sfy report blocked <what and why>."
+
+// hashLineDenial is the reason for a denied report or verdict in which a line starts with "#".
+const hashLineDenial = "sfy denied this tool call, because a line of the text starts with #. " +
+	"Send the same text again, and write each such line as plain words with a colon, such as \"Merge risk:\"."
