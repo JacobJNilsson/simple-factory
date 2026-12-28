@@ -49,6 +49,8 @@ type Request struct {
 	Args    []string
 	// Body carries file contents and long text.
 	Body string
+	// ShellCommand is the command line of the tool call that a permission report names, and empty for a call with none.
+	ShellCommand string
 	// JSON is true when the caller wants a JSON document in the answer's Text.
 	JSON bool
 }

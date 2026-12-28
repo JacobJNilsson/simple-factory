@@ -1,6 +1,11 @@
 package engine
 
-import "github.com/JacobJNilsson/simple-factory/internal/protocol"
+import (
+	"slices"
+	"strings"
+
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
+)
 
 // queueHook records a hook report for the next holder of e.mu, and answers without taking e.mu.
 func (e *Engine) queueHook(req protocol.Request) protocol.Answer {
@@ -22,10 +27,24 @@ func (e *Engine) queueHook(req protocol.Request) protocol.Answer {
 // It is the denial reason for a permission report of an agent other than the lead, and empty for every other report.
 func (e *Engine) hookAnswer(req protocol.Request) string {
 	// A stale agent of a finished task gets the denial too, because its prompt would wait for nobody.
-	if req.Command == "hook permission" && req.Caller.Agent != "lead" {
-		return permissionDenial
+	if req.Command != "hook permission" || req.Caller.Agent == "lead" {
+		return ""
 	}
-	return ""
+	if reportHoldsHashLine(req.ShellCommand) {
+		return hashLineDenial
+	}
+	return permissionDenial
+}
+
+// reportHoldsHashLine reports whether command sends a report or a verdict in which a line after the first starts with "#".
+func reportHoldsHashLine(command string) bool {
+	if !strings.HasPrefix(command, "sfy report ") && !strings.HasPrefix(command, "sfy verdict ") {
+		return false
+	}
+	lines := strings.Split(command, "\n")
+	return slices.ContainsFunc(lines[1:], func(line string) bool {
+		return strings.HasPrefix(strings.TrimSpace(line), "#")
+	})
 }
 
 // startApplier runs a background applier unless one runs already.

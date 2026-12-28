@@ -22,6 +22,7 @@ You may run only these sfy commands.
 
 - Run each sfy command as a command of its own, with nothing added. Never add `2>&1`, a pipe, `;`, `&&`, `cd` or `$(...)`, because the call then stays in the sandbox and fails.
 - Never put a backtick (`` ` ``) in the text of an sfy command, not even inside quotes. The call then stays in the sandbox and fails. Write a code name in plain text or in quotes.
+- Start no line of the text of an sfy command with `#`, because sfy then denies the call. Write a heading as plain words with a colon, such as "Merge risk:".
 - `sfy verdict pass '<verdict>'` records a pass.
 - `sfy verdict fail '<verdict>'` records a fail.
 - `sfy report blocked <what and why>` tells the lead that you cannot go on.
