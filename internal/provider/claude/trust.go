@@ -268,8 +268,9 @@ func replaceFile(path string, b []byte, mode os.FileMode) (err error) {
 // errConfigLocked reports a config lock that another process held for the whole wait.
 var errConfigLocked = errors.New("another process holds the lock on the Claude Code config")
 
-// lockWait bounds the wait for the config lock. Tests shorten it.
-var lockWait = 5 * time.Second
+// lockWait bounds the wait for the config lock, and is long because an agent with an unmarked folder can wait for a person.
+// Tests shorten it.
+var lockWait = 20 * time.Second
 
 // lockConfig takes the lock that Claude Code takes on its config file: a folder named path.lock.
 // It never removes a lock that another process holds, even a stale one, because Claude Code clears its own stale lock.
