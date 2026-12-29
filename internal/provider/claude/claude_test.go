@@ -379,6 +379,9 @@ func TestArgvNamesTheSessionAndSetsTheModel(t *testing.T) {
 	if got := flagValue(t, argv, "--model"); got != "sonnet" {
 		t.Errorf("--model %q", got)
 	}
+	if slices.Contains(argv, "--system-prompt-snapshot") {
+		t.Errorf("worker argv has --system-prompt-snapshot: %v", argv)
+	}
 }
 
 func TestArgvAcceptsEditsAndPointsAtTheSettingsFile(t *testing.T) {

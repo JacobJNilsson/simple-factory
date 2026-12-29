@@ -131,8 +131,11 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 		return provider.Command{}, err
 	}
 	argv := []string{a.claudeCommand(), "--name", spec.Name, "--model", spec.Model}
-	// The lead gets no permission flag, so claude uses the operator's own default mode.
-	if spec.Kind != "lead" {
+	if spec.Kind == "lead" {
+		// A resumed conversation otherwise keeps the system prompt of its first start.
+		argv = append(argv, "--system-prompt-snapshot", "off")
+	} else {
+		// The lead gets no permission flag, so claude uses the operator's own default mode.
 		argv = append(argv, "--permission-mode", "acceptEdits")
 	}
 	argv = append(argv, "--settings", path)
