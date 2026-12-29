@@ -485,9 +485,8 @@ func (e *NamePrefixError) Error() string {
 }
 
 // Lookup returns the factory folder of the environment.
-// SFY_HOME wins. Otherwise the factory of the nearest registered working folder at or above the current folder wins,
-// among the factory folders with the name prefix of SFY_NAME_PREFIX.
-// Without any, the default factory folder, .sfy in the user's home folder, wins. A name prefix has no default factory, so it fails there.
+// SFY_HOME wins. With a name prefix in SFY_NAME_PREFIX, FindFactory chooses, and where it finds none, the lookup fails.
+// Without a name prefix, PickFactory chooses, and where it finds none, the default factory folder wins.
 func Lookup(env func(string) string) (string, error) {
 	if h := env("SFY_HOME"); h != "" {
 		return h, nil
@@ -496,13 +495,19 @@ func Lookup(env func(string) string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if cwd, err := os.Getwd(); err == nil {
-		if state, ok := FindFactory(env("HOME"), cwd, prefix); ok {
-			return state, nil
-		}
-	}
+	cwd, cwdErr := os.Getwd()
 	if prefix != "" {
+		if cwdErr == nil {
+			if state, ok := FindFactory(env("HOME"), cwd, prefix); ok {
+				return state, nil
+			}
+		}
 		return "", &NoFactoryError{Prefix: prefix}
+	}
+	if cwdErr == nil {
+		if state, err := PickFactory(env("HOME"), cwd); state != "" || err != nil {
+			return state, err
+		}
 	}
 	return DefaultHome(env("HOME")), nil
 }

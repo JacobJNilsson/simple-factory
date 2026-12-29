@@ -537,8 +537,9 @@ func warnOldNames(warn io.Writer, home, userHome string) {
 // SFY_HOME wins. The user's home folder and a folder with no factory above it work as the rules say:
 // the first gets the default factory, and the second gets a new factory in the factories folder.
 // The factory has the name prefix of SFY_NAME_PREFIX, and the user's home folder has no factory with a name prefix.
-// In a folder whose factories all have other name prefixes, refuse makes it fail with an otherPrefixError and create nothing.
-// Without refuse, it creates the factory and prints one line to note that names the other factory folder.
+// With refuse, a command without a name prefix takes the factory that config.PickFactory chooses,
+// and a command with one fails with an otherPrefixError in a folder whose factories all have other name prefixes.
+// Without refuse, it creates the factory there and prints one line to note that names the other factory folder.
 func factoryEnv(env func(string) string, getwd func() (string, error), note io.Writer, refuse bool) (func(string) string, error) {
 	if env("SFY_HOME") != "" {
 		return env, nil
@@ -546,6 +547,11 @@ func factoryEnv(env func(string) string, getwd func() (string, error), note io.W
 	p, err := lookPlace(env, getwd)
 	if err != nil {
 		return nil, err
+	}
+	if refuse && p.prefix == "" && !p.inHome {
+		if p.found, err = config.PickFactory(env("HOME"), p.cwd); err != nil {
+			return nil, err
+		}
 	}
 	return placeEnv(env, p, note, refuse)
 }
