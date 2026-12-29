@@ -254,6 +254,35 @@ func FindFactory(userHome, dir, prefix string) (string, bool) {
 	}
 }
 
+// PickFactory returns the factory folder that a command without a name prefix uses in dir, among the factories of FactoriesAt.
+// It is the factory without a name prefix, or else the only factory. It is empty where FactoriesAt finds none,
+// and several factories that all have a name prefix give a SeveralFactoriesError.
+func PickFactory(userHome, dir string) (string, error) {
+	homes := FactoriesAt(userHome, dir)
+	if plain, ok := withPrefix(homes, ""); ok {
+		return plain, nil
+	}
+	switch len(homes) {
+	case 0:
+		return "", nil
+	case 1:
+		return homes[0], nil
+	}
+	return "", &SeveralFactoriesError{Homes: homes}
+}
+
+// SeveralFactoriesError reports a folder that has several factories, all with a name prefix, so no command can choose one.
+type SeveralFactoriesError struct{ Homes []string }
+
+func (e *SeveralFactoriesError) Error() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "this folder has %d factories, and each has a name prefix. Set SFY_HOME to pick one:", len(e.Homes))
+	for _, home := range e.Homes {
+		fmt.Fprintf(&b, "\n  SFY_HOME=%s", home)
+	}
+	return b.String()
+}
+
 // ExactFactory returns the first factory folder with the name prefix whose working folder is dir itself.
 // Unlike FindFactory, it ignores the factories of the folders above dir.
 func ExactFactory(userHome, dir, prefix string) (string, bool) {

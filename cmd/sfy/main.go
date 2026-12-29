@@ -104,9 +104,11 @@ func (a app) run(args []string) int {
 	// Home falls back to the default factory when the lookup fails, so a command reports a failed lookup here.
 	// Only factory-folder --create makes a factory, so it skips the lookup like up does. factory-folder --check reports a failed lookup itself.
 	// sfy restart looks up its factory itself, so a failed lookup can name the factories of other name prefixes.
+	// The user hook runs in every Claude session of the user and tries each factory of the folder itself.
 	mode, known := folderModes[strings.Join(args[1:], " ")]
 	ownLookup := args[0] == "factory-folder" && known && mode != up.FindFolder
-	if !slices.Contains(noFactory, args[0]) && !ownLookup && args[0] != "restart" {
+	userHook := len(args) > 1 && args[0] == "hook" && args[1] == "--user"
+	if !slices.Contains(noFactory, args[0]) && !ownLookup && !userHook && args[0] != "restart" {
 		if _, err := config.Lookup(a.getenv); err != nil {
 			return a.report(err)
 		}

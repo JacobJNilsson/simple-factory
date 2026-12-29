@@ -42,9 +42,9 @@ func inEmptyFolder(t *testing.T, args ...string) (code int, stdout, stderr strin
 	return code, out.String(), errb.String()
 }
 
-// inFolderOfAnotherPrefix runs plain sfy in a working folder whose one factory has the name prefix ex-.
-// It returns the other factory folder and the factories that exist afterwards.
-func inFolderOfAnotherPrefix(t *testing.T, args ...string) (code int, stdout, stderr, other string, factories int) {
+// inFolderOfPrefixes runs sfy with the name prefix run in a working folder that has one factory for each name prefix of has.
+// It returns those factory folders and the number of factories that exist afterwards.
+func inFolderOfPrefixes(t *testing.T, run string, has []string, args ...string) (code int, stdout, stderr string, made []string, factories int) {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -54,8 +54,12 @@ func inFolderOfAnotherPrefix(t *testing.T, args ...string) (code int, stdout, st
 	if err := os.Mkdir(work, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if other, err = config.CreateFactory(home, work, "ex-"); err != nil {
-		t.Fatal(err)
+	for _, prefix := range has {
+		folder, err := config.CreateFactory(home, work, prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made = append(made, folder)
 	}
 	before, err := os.Getwd()
 	if err != nil {
@@ -66,30 +70,34 @@ func inFolderOfAnotherPrefix(t *testing.T, args ...string) (code int, stdout, st
 	}
 	t.Cleanup(func() { _ = os.Chdir(before) })
 	env := func(k string) string {
-		if k == "HOME" {
+		switch k {
+		case "HOME":
 			return home
+		case "SFY_NAME_PREFIX":
+			return run
 		}
 		return ""
 	}
 	var out, errb bytes.Buffer
-	a := app{getenv: env, stdout: &out, stderr: &errb}
+	// Only a hook reads stdin. Its input names a session that no factory has registered as its lead.
+	a := app{getenv: env, stdin: strings.NewReader(`{"session_id":"unregistered"}`), stdout: &out, stderr: &errb}
 	a.start = func(mode up.Mode) error { return up.Command(nil, env, &out, &errb, mode) }
 	code = a.run(args)
 	entries, err := os.ReadDir(config.FactoriesDir(home))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return code, out.String(), errb.String(), other, len(entries)
+	return code, out.String(), errb.String(), made, len(entries)
 }
 
-func TestUpAndRestartRefuseAFolderWithAFactoryOfAnotherNamePrefix(t *testing.T) {
+func TestUpAndRestartWithAPrefixRefuseAFolderWithAFactoryOfAnotherNamePrefix(t *testing.T) {
 	for _, args := range [][]string{{"up"}, {"up", "--headless"}, {"restart"}, {"restart", "--headless"}} {
-		code, stdout, stderr, other, factories := inFolderOfAnotherPrefix(t, args...)
+		code, stdout, stderr, made, factories := inFolderOfPrefixes(t, "no-", []string{"ex-"}, args...)
 
 		if code != 1 || stdout != "" {
 			t.Errorf("%v: code %d, stdout %q, want 1 and nothing", args, code, stdout)
 		}
-		for _, want := range []string{other, "SFY_NAME_PREFIX=ex-", "SFY_HOME", "sfy up --new-factory"} {
+		for _, want := range []string{made[0], "SFY_NAME_PREFIX=ex-", "SFY_HOME", "sfy up --new-factory"} {
 			if !strings.Contains(stderr, want) {
 				t.Errorf("%v: stderr %q lacks %q", args, stderr, want)
 			}
@@ -100,10 +108,43 @@ func TestUpAndRestartRefuseAFolderWithAFactoryOfAnotherNamePrefix(t *testing.T) 
 	}
 }
 
-func TestFactoryFolderCreateStillMakesAFactoryBesideAnotherNamePrefix(t *testing.T) {
-	code, stdout, stderr, other, factories := inFolderOfAnotherPrefix(t, "factory-folder", "--create")
+func TestCommandsWithoutANamePrefixUseTheOnlyFactoryOfTheFolder(t *testing.T) {
+	for _, args := range [][]string{{"factory-folder"}, {"factory-folder", "--check"}, {"factory-folder", "--create"}} {
+		code, stdout, stderr, made, factories := inFolderOfPrefixes(t, "", []string{"ex-"}, args...)
 
-	if code != 0 || strings.TrimSpace(stdout) == other || factories != 2 {
+		if code != 0 || stdout != made[0]+"\n" || factories != 1 {
+			t.Errorf("%v: code %d, stdout %q, stderr %q, %d factories, want 0, %s and 1", args, code, stdout, stderr, factories, made[0])
+		}
+	}
+}
+
+func TestCommandsWithoutANamePrefixNameEveryFactoryWhenNoneIsPlain(t *testing.T) {
+	for _, args := range [][]string{{"up"}, {"restart"}, {"down"}, {"status"}, {"config"}, {"factory-folder", "--check"}, {"factory-folder", "--create"}} {
+		code, stdout, stderr, made, factories := inFolderOfPrefixes(t, "", []string{"ex-", "no-"}, args...)
+
+		if code != 1 || stdout != "" || factories != 2 {
+			t.Errorf("%v: code %d, stdout %q, %d factories, want 1, nothing and 2", args, code, stdout, factories)
+		}
+		for _, want := range []string{"SFY_HOME=" + made[0], "SFY_HOME=" + made[1]} {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("%v: stderr %q lacks %q", args, stderr, want)
+			}
+		}
+	}
+}
+
+func TestTheUserHookStaysSilentInAFolderWithSeveralFactoriesWithAPrefix(t *testing.T) {
+	code, stdout, stderr, _, _ := inFolderOfPrefixes(t, "", []string{"ex-", "no-"}, "hook", "--user", "turn-ended")
+
+	if code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("code %d, stdout %q, stderr %q, want 0 and nothing", code, stdout, stderr)
+	}
+}
+
+func TestFactoryFolderCreateStillMakesAFactoryBesideAnotherNamePrefix(t *testing.T) {
+	code, stdout, stderr, made, factories := inFolderOfPrefixes(t, "no-", []string{"ex-"}, "factory-folder", "--create")
+
+	if code != 0 || strings.TrimSpace(stdout) == made[0] || factories != 2 {
 		t.Errorf("code %d, stdout %q, stderr %q, %d factories, want 0, a new folder and 2", code, stdout, stderr, factories)
 	}
 }
@@ -148,7 +189,8 @@ func TestFactoryFolderCheckExitsWithFourAndPrintsNothingWhereNoFactoryExists(t *
 }
 
 func TestFactoryFolderCheckWithoutANamePrefixCountsTheDefaultFactoryAsNone(t *testing.T) {
-	code, stdout, stderr, _, factories := inFolderOfAnotherPrefix(t, "factory-folder", "--check")
+	// A factory in the folder keeps the factories folder present, and another name prefix keeps it out of reach.
+	code, stdout, stderr, _, factories := inFolderOfPrefixes(t, "no-", []string{"ex-"}, "factory-folder", "--check")
 
 	if code != 4 || stdout != "" || stderr != "" || factories != 1 {
 		t.Errorf("code %d, stdout %q, stderr %q, %d factories, want 4, nothing and 1", code, stdout, stderr, factories)

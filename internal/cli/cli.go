@@ -123,8 +123,9 @@ settings:
 
 factories:
   sfy runs the factory of the current folder. SFY_HOME=<folder> picks a factory folder by hand.
-  A wrapper command sets SFY_NAME_PREFIX, such as ex-. It reaches its own factory, not the one of plain sfy.
-  Run the wrapper's command to reach its factory. The first line of sfy config names the factory.
+  A wrapper command sets SFY_NAME_PREFIX, such as ex-, to reach the factory with that name prefix.
+  Without it, sfy takes the folder's factory without a name prefix, or else its only factory.
+  The first line of sfy config names the factory.
 `
 
 // PrintUsage writes the usage text to w.

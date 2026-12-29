@@ -13,7 +13,7 @@ import (
 type FolderMode int
 
 const (
-	// FindFolder prints the folder that config.Lookup finds, which is ~/.sfy without a name prefix.
+	// FindFolder prints the folder that config.Lookup finds, which is ~/.sfy where a command without a name prefix finds no factory.
 	FindFolder FolderMode = iota
 	// CreateFolder prints the folder that sfy up would start, and makes the factory folder when sfy up would.
 	CreateFolder
@@ -35,8 +35,8 @@ func FactoryFolder(env func(string) string, stdout, stderr io.Writer, mode Folde
 	var home string
 	switch mode {
 	case CreateFolder:
-		// A wrapper's first start runs this in a folder that may have a plain factory, so it never refuses.
-		made, err := factoryEnv(env, os.Getwd, stderr, false)
+		// A wrapper's first start runs this in a folder that may have a plain factory, so a name prefix never refuses.
+		made, err := factoryEnv(env, os.Getwd, stderr, env(config.NamePrefixEnv) == "")
 		if err != nil {
 			return err
 		}

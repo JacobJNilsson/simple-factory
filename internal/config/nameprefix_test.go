@@ -110,6 +110,33 @@ func TestFindFactoryGoesUpPastAFolderThatHasOnlyAFactoryOfAnotherNamePrefix(t *t
 	}
 }
 
+func TestPickFactoryTakesThePlainOrElseTheOnlyFactoryOfTheNearestFolder(t *testing.T) {
+	home := userHome(t)
+	outer := mkdir(t, home, "work")
+	inner := mkdir(t, outer, "web")
+	if _, err := config.CreateFactory(home, outer, ""); err != nil {
+		t.Fatal(err)
+	}
+	other, err := config.CreateFactory(home, inner, "ex-")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	only, err := config.PickFactory(home, inner)
+	if err != nil || only != other {
+		t.Errorf("one factory: got %q, %v, want %q", only, err, other)
+	}
+	// The name web sorts after ex-web, so the plain factory does not win by its place in the list.
+	plain, err := config.CreateFactory(home, inner, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.PickFactory(home, inner)
+	if err != nil || got != plain {
+		t.Errorf("with a plain factory: got %q, %v, want %q", got, err, plain)
+	}
+}
+
 func TestAFactoryWithoutTheNamePrefixFileBelongsToTheEmptyNamePrefix(t *testing.T) {
 	home := userHome(t)
 	dir := mkdir(t, home, "work", "web")

@@ -133,16 +133,19 @@ The name prefix comes from the variable `SFY_NAME_PREFIX`, which a wrapper comma
 Each command picks its factory folder in this order:
 
 1. `SFY_HOME`, when set. Agents get it from sfy.
-2. The factory with the same name prefix of the nearest registered working folder at or above the current folder that has one. The home folder is never a working folder.
-3. The default factory, `~/.sfy`, when the name prefix is empty. With a name prefix, the command fails with "no factory with the name prefix `<prefix>` here".
+2. With a name prefix, the factory with that name prefix of the nearest registered working folder at or above the current folder that has one. The home folder is never a working folder.
+3. With the empty name prefix, a factory of the nearest registered working folder at or above the current folder. It is the factory without a name prefix, or else the folder's only factory.
+4. The default factory, `~/.sfy`, when the name prefix is empty. With a name prefix, the command fails with "no factory with the name prefix `<prefix>` here".
+
+When the folder of rule 3 has several factories and each has a name prefix, the command changes nothing and fails. The error names each factory folder as `SFY_HOME=<folder>`. Set one of them to pick that factory.
 
 So `sfy status` in `~/Developer/acme/web/src` shows `acme`, and `sfy up` in `~/Developer/acme/web` joins `acme` without a new factory. In the home folder or in an unrelated folder, a command with an empty name prefix uses `~/.sfy`. `sfy status` and `sfy task list` print `Factory: <name> (<folder>)` first, so you see which factory answered.
 
-When a folder has factories of other name prefixes only, `sfy up` and `sfy restart` refuse and create nothing. The error names each other factory folder and its name prefix. It tells you to run the wrapper that sets `SFY_NAME_PREFIX=<prefix>`, or to set `SFY_HOME`. This catches a plain `sfy` that you meant to run as a wrapper command. To make the factory on purpose, run `sfy up --new-factory`, or set `SFY_HOME`.
+With a name prefix, `sfy up` and `sfy restart` refuse in a folder whose factories all have other name prefixes, and they create nothing. The error names each other factory folder and its name prefix. It tells you to run the wrapper that sets `SFY_NAME_PREFIX=<prefix>`, or to set `SFY_HOME`. This catches a wrapper command that you run in the folder of another factory. To make a factory on purpose, run `sfy up --new-factory`, also with the empty name prefix, or set `SFY_HOME`.
 
-A wrapper command can ask for the factory folder with `sfy factory-folder`, or with `sfy factory-folder --create` to make it. The second form makes the factory also when the folder has factories of other name prefixes only, so a wrapper's first start works. It then prints one line on stderr that names the other factory folder. On stdout the command prints the folder and nothing else.
+A wrapper command can ask for the factory folder with `sfy factory-folder`, or with `sfy factory-folder --create` to make it. With a name prefix, the second form makes the factory also when the folder has factories of other name prefixes only, so a wrapper's first start works. It then prints one line on stderr that names the other factory folder. On stdout the command prints the folder and nothing else.
 
-A program that must know whether a folder already has a factory runs `sfy factory-folder --check`. It prints the factory folder and exits 0 when a factory exists, also from a sub-folder of the working folder. It prints nothing and exits 4 when the folder has no factory with the name prefix. The default factory `~/.sfy` counts as none. Any other failure exits 1 with the error on stderr.
+A program that must know whether a folder already has a factory runs `sfy factory-folder --check`. It prints the factory folder and exits 0 when a factory exists, also from a sub-folder of the working folder. It prints nothing and exits 4 when the folder has no factory that the command can take. The default factory `~/.sfy` counts as none. Any other failure exits 1 with the error on stderr.
 
 An outside program lists the factories of the machine with `sfy factories --json`. The document holds the default factory, each real folder in `~/.sfy/factories` and the factory of `SFY_HOME`. Each entry has the factory's `name`, `home`, `folder`, `label`, `name_prefix` and `session_prefix`.
 

@@ -129,13 +129,26 @@ func folderWithAnotherPrefix(t *testing.T) (home, dir, other string) {
 	return home, dir, other
 }
 
+func TestFactoryEnvWithoutANamePrefixUsesTheOnlyFactoryOfTheFolder(t *testing.T) {
+	home, dir, other := folderWithAnotherPrefix(t)
+
+	env, err := factoryEnv(prefixedEnv(home, ""), func() (string, error) { return dir, nil }, io.Discard, true)
+
+	if err != nil || env("SFY_HOME") != other {
+		t.Fatalf("SFY_HOME %q, err %v, want %q", env("SFY_HOME"), err, other)
+	}
+	if entries, _ := os.ReadDir(config.FactoriesDir(home)); len(entries) != 1 {
+		t.Errorf("%d factories exist, want only the other one", len(entries))
+	}
+}
+
 func TestFactoryEnvRefusesAFolderWithFactoriesOfOtherNamePrefixesOnly(t *testing.T) {
 	home, dir, other := folderWithAnotherPrefix(t)
 
-	_, err := factoryEnv(prefixedEnv(home, ""), func() (string, error) { return dir, nil }, io.Discard, true)
+	_, err := factoryEnv(prefixedEnv(home, "no-"), func() (string, error) { return dir, nil }, io.Discard, true)
 
 	var refused *otherPrefixError
-	if !errors.As(err, &refused) || refused.prefix != "" || len(refused.others) != 1 || refused.others[0] != other {
+	if !errors.As(err, &refused) || refused.prefix != "no-" || len(refused.others) != 1 || refused.others[0] != other {
 		t.Fatalf("error %#v, want an otherPrefixError that names %s", err, other)
 	}
 	if entries, _ := os.ReadDir(config.FactoriesDir(home)); len(entries) != 1 {
@@ -144,12 +157,12 @@ func TestFactoryEnvRefusesAFolderWithFactoriesOfOtherNamePrefixesOnly(t *testing
 }
 
 func TestOtherPrefixTextNamesEachFactoryAndHowToReachIt(t *testing.T) {
-	text := otherPrefixText("", []string{"/f/web-plain", "/f/web"})
+	text := otherPrefixText("no-", []string{"/f/web-plain", "/f/web"})
 
 	for _, want := range []string{
-		"no factory without a name prefix",
+		"no factory with the name prefix no-",
 		"/f/web-plain has no name prefix. Run sfy with SFY_NAME_PREFIX unset, or set SFY_HOME=/f/web-plain.",
-		"Run sfy up --new-factory to make a factory without a name prefix here.",
+		"Run sfy up --new-factory to make a factory with the name prefix no- here.",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text %q lacks %q", text, want)
@@ -160,7 +173,7 @@ func TestOtherPrefixTextNamesEachFactoryAndHowToReachIt(t *testing.T) {
 func TestOtherPrefixTextNamesTheWrapperOfAPrefix(t *testing.T) {
 	_, _, other := folderWithAnotherPrefix(t)
 
-	text := otherPrefixText("", []string{other})
+	text := otherPrefixText("no-", []string{other})
 
 	want := other + " has the name prefix ex-. Run the wrapper that sets SFY_NAME_PREFIX=ex-, or set SFY_HOME=" + other + "."
 	if !strings.Contains(text, want) {
@@ -200,7 +213,7 @@ func TestFactoryEnvWithSFYHOMEIgnoresTheOtherNamePrefix(t *testing.T) {
 func TestRestartRefusesAFolderWithFactoriesOfOtherNamePrefixesOnly(t *testing.T) {
 	home, dir, other := folderWithAnotherPrefix(t)
 
-	err := checkRestartFactory(prefixedEnv(home, ""), func() (string, error) { return dir, nil })
+	err := checkRestartFactory(prefixedEnv(home, "no-"), func() (string, error) { return dir, nil })
 
 	var refused *otherPrefixError
 	if !errors.As(err, &refused) || len(refused.others) != 1 || refused.others[0] != other {

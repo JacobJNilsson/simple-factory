@@ -139,8 +139,8 @@ func TestUsagePointsAtTheSettingsAndTheDocs(t *testing.T) {
 	}
 }
 
-func TestUsageSaysAWrapperReachesAnotherFactory(t *testing.T) {
-	want := "It reaches its own factory, not the one of plain sfy."
+func TestUsageSaysWhichFactoryPlainSfyTakes(t *testing.T) {
+	want := "Without it, sfy takes the folder's factory without a name prefix, or else its only factory."
 	if !strings.Contains(printedUsage(), want) {
 		t.Errorf("the usage lacks %q", want)
 	}

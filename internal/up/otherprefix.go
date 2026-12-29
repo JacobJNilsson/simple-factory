@@ -8,7 +8,7 @@ import (
 )
 
 // otherPrefixError reports a folder whose factories all have other name prefixes than the command's.
-// sfy up and sfy restart refuse there, because a new empty factory would hide the mistake.
+// sfy up and sfy restart with a name prefix refuse there, because a new empty factory would hide the mistake.
 type otherPrefixError struct {
 	// prefix is the name prefix of the command, and others are the factory folders of the folder.
 	prefix string
@@ -20,7 +20,7 @@ func (e *otherPrefixError) Error() string { return otherPrefixText(e.prefix, e.o
 // otherPrefixText names each factory folder of others with its name prefix, and how to reach it or make a factory with prefix.
 func otherPrefixText(prefix string, others []string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "this folder has no factory %s, only factories of other name prefixes:", describePrefix(prefix))
+	fmt.Fprintf(&b, "this folder has no factory with the name prefix %s, only factories of other name prefixes:", prefix)
 	for _, other := range others {
 		has, run := "no name prefix", "Run sfy with "+config.NamePrefixEnv+" unset"
 		if prefix := config.NamePrefixOf(other); prefix != "" {
@@ -28,16 +28,8 @@ func otherPrefixText(prefix string, others []string) string {
 		}
 		fmt.Fprintf(&b, "\n  %s has %s. %s, or set SFY_HOME=%s.", other, has, run, other)
 	}
-	fmt.Fprintf(&b, "\nRun sfy up --new-factory to make a factory %s here.", describePrefix(prefix))
+	fmt.Fprintf(&b, "\nRun sfy up --new-factory to make a factory with the name prefix %s here.", prefix)
 	return b.String()
-}
-
-// describePrefix names a name prefix in a sentence.
-func describePrefix(prefix string) string {
-	if prefix == "" {
-		return "without a name prefix"
-	}
-	return "with the name prefix " + prefix
 }
 
 // place is what the current folder holds for the name prefix of a command.
@@ -51,9 +43,9 @@ type place struct {
 	others []string
 }
 
-// refusal returns the otherPrefixError for a folder whose factories all have other name prefixes, or nil.
+// refusal returns the otherPrefixError for a command with a name prefix in a folder whose factories all have other name prefixes, or nil.
 func (p place) refusal() error {
-	if p.found != "" || len(p.others) == 0 {
+	if p.prefix == "" || p.found != "" || len(p.others) == 0 {
 		return nil
 	}
 	return &otherPrefixError{prefix: p.prefix, others: p.others}
@@ -83,7 +75,7 @@ func lookPlace(env func(string) string, getwd func() (string, error)) (place, er
 }
 
 // checkRestartFactory fails when sfy restart has no factory to restart.
-// In a folder whose factories all have other name prefixes, it fails with an otherPrefixError. SFY_HOME skips that check.
+// With a name prefix, a folder whose factories all have other name prefixes gives an otherPrefixError. SFY_HOME skips the checks.
 func checkRestartFactory(env func(string) string, getwd func() (string, error)) error {
 	if env("SFY_HOME") != "" {
 		return nil
