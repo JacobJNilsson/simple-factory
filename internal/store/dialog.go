@@ -30,6 +30,28 @@ func (f files) SetPauseNoted(noted bool) error {
 	return nil
 }
 
+// restartNoteFile is the file that holds the restart note that waits for the lead.
+const restartNoteFile = "restart-note"
+
+func (f files) RestartNote() (string, error) {
+	b, err := os.ReadFile(filepath.Join(f.dir, restartNoteFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return string(b), err
+}
+
+func (f files) SetRestartNote(note string) error {
+	path := filepath.Join(f.dir, restartNoteFile)
+	if note != "" {
+		return writeFile(path, []byte(note))
+	}
+	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // dialogMarker returns the path of the empty file that exists while a dialog is open in the session of agent.
 func (f files) dialogMarker(agent string) (string, error) {
 	if !safeName.MatchString(agent) {

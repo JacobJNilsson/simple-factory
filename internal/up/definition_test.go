@@ -39,7 +39,7 @@ func TestRestartReportsAChangedKeyAndTellsTheLead(t *testing.T) {
 	if !strings.HasPrefix(r.out.String(), line+"\nStopped the sfy process.\n") {
 		t.Errorf("output %q, want it to start with %q", r.out.String(), line)
 	}
-	if want := []protocol.Request{noteRequest("sfy restarted. " + line)}; !reflect.DeepEqual(r.calls, want) {
+	if want := []protocol.Request{noteRequest("sfy restarted.\n" + line)}; !reflect.DeepEqual(r.calls, want) {
 		t.Errorf("requests %+v, want %+v", r.calls, want)
 	}
 }
@@ -148,11 +148,11 @@ func TestRestartSaysSoInOneLineWhenNothingChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := noChange + "\nStopped the sfy process.\nStarted the sfy process.\nTold the lead.\n"
+	want := protocol.NoDefinitionChange + "\nStopped the sfy process.\nStarted the sfy process.\nTold the lead.\n"
 	if r.out.String() != want {
 		t.Errorf("output %q, want %q", r.out.String(), want)
 	}
-	if want := []protocol.Request{noteRequest("sfy restarted. " + noChange)}; !reflect.DeepEqual(r.calls, want) {
+	if want := []protocol.Request{noteRequest("sfy restarted.\n" + protocol.NoDefinitionChange)}; !reflect.DeepEqual(r.calls, want) {
 		t.Errorf("requests %+v, want %+v", r.calls, want)
 	}
 }
@@ -218,7 +218,7 @@ func TestTheStartOfTheSfyProcessWritesTheDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{noChange}; !reflect.DeepEqual(got, want) {
+	if want := []string{protocol.NoDefinitionChange}; !reflect.DeepEqual(got, want) {
 		t.Errorf("report %q, want %q", got, want)
 	}
 }

@@ -1385,11 +1385,20 @@ func (e *Engine) starting(protocol.Request) (string, error) {
 }
 
 // restarted runs when a new sfy process tells the lead that sfy restarted. The note waits until the lead waits for input.
+// During a pause the engine keeps the note.
 func (e *Engine) restarted(req protocol.Request) (string, error) {
 	if strings.TrimSpace(req.Body) == "" {
 		return "", errors.New("restarted needs a note")
 	}
-	outcome, err := e.notes.Note("lead", req.Body)
+	kept, err := e.st.RestartNote()
+	if err != nil {
+		return "", err
+	}
+	note := joinRestartNotes(kept, req.Body)
+	if _, paused := e.paused(); paused {
+		return restartKept, e.st.SetRestartNote(note)
+	}
+	outcome, err := e.giveRestartNote(note)
 	switch outcome {
 	case delivery.Held:
 		return restartHeld, err
@@ -1401,6 +1410,9 @@ func (e *Engine) restarted(req protocol.Request) (string, error) {
 
 // restartHeld is the answer to restarted when the note waits for the lead.
 const restartHeld = "The lead gets the note when it waits."
+
+// restartKept is the answer to restarted when a pause keeps the note.
+const restartKept = "The factory is paused, so the lead gets the note after the resume."
 
 // restartSkipped is the answer to restarted when no lead runs to take the note.
 const restartSkipped = "No lead runs, so no note went out."

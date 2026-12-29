@@ -35,6 +35,9 @@ const FeaturesCommand = "features"
 // The server answers it before the engine, and an older process refuses it.
 const PauseProbeCommand = "pause probe"
 
+// NoDefinitionChange is the line of a restart note that says that the definition of the factory did not change.
+const NoDefinitionChange = "The definition did not change since the last start."
+
 // RelayCommand is the request that one factory's sfy process sends to another, to pass on a message of its lead.
 const RelayCommand = "relay"
 

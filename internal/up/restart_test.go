@@ -150,7 +150,7 @@ func TestRestartNotesAChangedPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(r.o.home, "lead-prompt.md")
-	want := []protocol.Request{noteRequest("sfy restarted. Your prompt changed. Read the new text in " + path + " with the Read tool.")}
+	want := []protocol.Request{noteRequest("sfy restarted.\nYour prompt changed. Read the new text in " + path + " with the Read tool.")}
 	if !reflect.DeepEqual(r.calls, want) {
 		t.Fatalf("requests = %+v, want %+v", r.calls, want)
 	}
@@ -176,7 +176,7 @@ func TestRestartNotesAChangedPromptAddition(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(r.o.home, "lead-prompt.md")
-	want := []protocol.Request{noteRequest("sfy restarted. Your prompt changed. Read the new text in " + path + " with the Read tool.")}
+	want := []protocol.Request{noteRequest("sfy restarted.\nYour prompt changed. Read the new text in " + path + " with the Read tool.")}
 	if !reflect.DeepEqual(r.calls, want) {
 		t.Fatalf("requests = %+v, want %+v", r.calls, want)
 	}

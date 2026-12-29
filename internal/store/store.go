@@ -101,6 +101,10 @@ type Store interface {
 	// PauseNoted reports whether the engine told the lead of a pause and not yet of its end.
 	PauseNoted() (bool, error)
 	SetPauseNoted(noted bool) error
+	// RestartNote returns the restart note that waits for the lead, or "" when none waits.
+	RestartNote() (string, error)
+	// SetRestartNote replaces that note, and "" removes it.
+	SetRestartNote(note string) error
 	// Parked returns what a pause holds back for task id, by session. Park replaces the entry of a session, and Unpark removes it.
 	Parked(id string) (map[string]ParkEntry, error)
 	Park(id, session string, p ParkEntry) error
