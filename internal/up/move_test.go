@@ -181,7 +181,7 @@ func TestRestartKeepsALeadThatRunsUnderTheOldName(t *testing.T) {
 	if len(r.l.specs) != 0 || len(r.l.commands) != 0 {
 		t.Errorf("restart started a second lead: %v %v", r.l.specs, r.l.commands)
 	}
-	want := "sfy restarted. Your prompt changed. Read the new text in " + filepath.Join(home, "lead-prompt.md") + " with the Read tool."
+	want := "sfy restarted.\nYour prompt changed. Read the new text in " + filepath.Join(home, "lead-prompt.md") + " with the Read tool."
 	if len(r.calls) != 1 || r.calls[0].Body != want {
 		t.Errorf("requests %v, want the note %q", r.calls, want)
 	}

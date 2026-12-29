@@ -17,6 +17,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 )
 
 // definitionName is the file in the factory folder that holds the flat result that the running sfy process started with.
@@ -24,9 +25,6 @@ const definitionName = "definition.toml"
 
 // unsetValue stands in for the value of a setting that one side of a change report lacks.
 const unsetValue = "unset"
-
-// noChange is the report line when the flat result did not change.
-const noChange = "The definition did not change since the last start."
 
 // definition is the flat result of a factory, as sfy restart compares it.
 type definition struct {
@@ -119,7 +117,7 @@ func readDefinition(home string) (definition, bool, error) {
 }
 
 // definitionReport compares the flat result of cfg, p and layers with the one that the last start wrote.
-// It returns one sentence per change, the noChange line when nothing changed, and nothing on a first start.
+// It returns one sentence per change, the protocol.NoDefinitionChange line when nothing changed, and nothing on a first start.
 func definitionReport(home string, cfg config.Config, p process.Process, layers []string) ([]string, error) {
 	old, found, err := readDefinition(home)
 	if err != nil || !found {
@@ -131,7 +129,7 @@ func definitionReport(home string, cfg config.Config, p process.Process, layers 
 	}
 	lines := definitionChanges(old, current)
 	if len(lines) == 0 {
-		return []string{noChange}, nil
+		return []string{protocol.NoDefinitionChange}, nil
 	}
 	return lines, nil
 }
