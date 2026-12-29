@@ -19,10 +19,12 @@ var claimRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // taken is what sfy claim take prints.
 type taken struct {
-	Branch   string   `json:"branch"`
-	Existing bool     `json:"existing"`
-	PushURL  string   `json:"push_url"`
-	Feedback []string `json:"feedback"`
+	Branch   string `json:"branch"`
+	Existing bool   `json:"existing"`
+	PushURL  string `json:"push_url"`
+	// Workspace is the folder for the result of a task with no repo, and empty for a task with a repo.
+	Workspace string   `json:"workspace"`
+	Feedback  []string `json:"feedback"`
 }
 
 // claimTake moves a ready queued task to working with the claim of a program.
@@ -42,21 +44,8 @@ func (e *Engine) claimTake(req protocol.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// A reopened task has its branch and push URL, so it reserves nothing.
-	if t.Reopened {
-		if t.Lease, err = e.takePushed(t); err != nil {
-			return "", fmt.Errorf("task %s is reopened and sfy cannot move its branch to the tip at the push URL, so it runs on this machine: %w", t.ID, err)
-		}
-	} else {
-		p, err := e.w.Reserve(t)
-		if err != nil {
-			return "", fmt.Errorf("task %s: %w", t.ID, err)
-		}
-		t.Branch, t.Lease, t.PushURL = p.Branch, p.Lease, p.PushURL
-	}
-	if t.PushURL == "" {
-		// Reserve created the branch, so the record lets the task's local worker use it.
-		return "", errors.Join(fmt.Errorf("task %s has no push URL, so no program can push its branch", t.ID), e.save(t))
+	if err := e.prepareTake(&t); err != nil {
+		return "", err
 	}
 	t.TakeClaim(ref, first)
 	if err := e.save(t); err != nil {
@@ -64,8 +53,43 @@ func (e *Engine) claimTake(req protocol.Request) (string, error) {
 	}
 	delete(e.startFails, t.ID)
 	var out strings.Builder
-	err = protocol.WriteJSON(&out, taken{Branch: t.Branch, Existing: t.Existing != "" || t.Reopened, PushURL: t.PushURL, Feedback: append([]string{}, t.Pending...)})
+	got := taken{Branch: t.Branch, Existing: t.Existing != "" || t.Reopened, PushURL: t.PushURL, Feedback: append([]string{}, t.Pending...)}
+	if t.Repo == "" {
+		got.Workspace = t.Dir
+	}
+	err = protocol.WriteJSON(&out, got)
 	return out.String(), err
+}
+
+// prepareTake fixes in t what a program works on: the folder of a task with no repo, or the branch of a repo task.
+func (e *Engine) prepareTake(t *task.Task) error {
+	switch {
+	case t.Repo == "":
+		p, err := e.w.Prepare(*t)
+		if err != nil {
+			return fmt.Errorf("task %s: %w", t.ID, err)
+		}
+		t.Dir = p.Dir
+		return nil
+	case t.Reopened:
+		// A reopened task has its branch and push URL, so it reserves nothing.
+		lease, err := e.takePushed(*t)
+		if err != nil {
+			return fmt.Errorf("task %s is reopened and sfy cannot move its branch to the tip at the push URL, so it runs on this machine: %w", t.ID, err)
+		}
+		t.Lease = lease
+	default:
+		p, err := e.w.Reserve(*t)
+		if err != nil {
+			return fmt.Errorf("task %s: %w", t.ID, err)
+		}
+		t.Branch, t.Lease, t.PushURL = p.Branch, p.Lease, p.PushURL
+	}
+	if t.PushURL == "" {
+		// Reserve created the branch, so the record lets the task's local worker use it.
+		return errors.Join(fmt.Errorf("task %s has no push URL, so no program can push its branch", t.ID), e.save(*t))
+	}
+	return nil
 }
 
 // takePushed moves the local task branch to its tip at the push URL, and returns that tip.
@@ -98,12 +122,12 @@ func (e *Engine) claimable(t task.Task) error {
 	switch {
 	case len(waiting) > 0:
 		return fmt.Errorf("task %s waits for %s", t.ID, strings.Join(waiting, ", "))
-	case t.Repo == "":
-		return fmt.Errorf("task %s has no ## Repo section, so no program can claim it", t.ID)
 	case t.Push == task.PushHold:
 		return fmt.Errorf("task %s holds its push, so it runs on this machine", t.ID)
 	case t.List != "" || !process.IsDefault(e.proc):
 		return fmt.Errorf("task %s does not run the default process, so no program can claim it", t.ID)
+	case t.Repo == "":
+		return nil
 	case t.Dir != "":
 		return fmt.Errorf("task %s has a workspace, so it runs on this machine", t.ID)
 	case t.Reopened && t.Branch == "":
@@ -153,6 +177,9 @@ var claimEvents = map[string]func(task.Task) error{
 var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 func needsPushWait(t task.Task) error {
+	if t.Repo == "" {
+		return fmt.Errorf("task %s has no repo, so it pushes nothing. The event verdict pass approves it", t.ID)
+	}
 	if !t.AwaitsPush() {
 		return fmt.Errorf("task %s is %s, and this event needs a review that waits for its push", t.ID, t.State)
 	}
@@ -273,6 +300,11 @@ func (e *Engine) applyEvent(t task.Task, name, sha, text string) error {
 	case "verdict pass":
 		err = e.st.AddVerdict(t.ID, t.Round, true, text)
 		endBlock(&t, e.reviewerOf(t))
+		// A task with no repo has nothing to push, so the pass approves it.
+		if t.Repo == "" && err == nil {
+			t.Pending = nil
+			return e.approve(t, landPosition, false)
+		}
 		t.AwaitPush()
 	case "verdict fail":
 		err = e.st.AddVerdict(t.ID, t.Round, false, text)
@@ -285,6 +317,9 @@ func (e *Engine) applyEvent(t task.Task, name, sha, text string) error {
 	t.MoveTo(t.StatePosition())
 	return e.save(t)
 }
+
+// landPosition is where the default process waits for the lead, and only that process takes claims.
+var landPosition = process.Position{List: "land", Agent: "integrate"}
 
 // applyPushed brings the commit that the program pushed into the local task branch, and approves the task.
 func (e *Engine) applyPushed(t task.Task, sha, text string) error {
@@ -302,7 +337,7 @@ func (e *Engine) applyPushed(t task.Task, sha, text string) error {
 		t.Lease = sha
 	}
 	t.Pending, t.Blocked = nil, task.Block{}
-	return e.approve(t, process.Position{List: "land", Agent: "integrate"}, true)
+	return e.approve(t, landPosition, true)
 }
 
 // fetchPushed asks the recorded push URL for the tip of the task branch, and fetches it only when it is sha.

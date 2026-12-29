@@ -389,7 +389,7 @@ func TestClaimTakeMovesAQueuedTaskToWorkingAndStartsNoSession(t *testing.T) {
 	a := v.claim("claim take", "r1")
 
 	want := "{\n  \"branch\": \"feat/t1-title\",\n  \"existing\": false,\n  \"push_url\": \"/srv/origin.git\",\n" +
-		"  \"feedback\": [\n    \"Keep it small.\"\n  ]\n}\n"
+		"  \"workspace\": \"\",\n  \"feedback\": [\n    \"Keep it small.\"\n  ]\n}\n"
 	if got := v.state(t, "t1"); a.Text != want || got.State != task.Working || got.Claim.Ref != "r1" || len(v.l.started) != 0 {
 		t.Fatalf("answer %+v, t1 %+v, started %+v", a, got, v.l.started)
 	}
@@ -428,7 +428,6 @@ func TestClaimTakeRefuses(t *testing.T) {
 		{"a reopened task with no push URL", claimable, "has no push URL", func(tk *task.Task) { tk.Reopened, tk.Branch = true, "feat/x" }},
 		{"a push hold", claimable + "\n## Push\n\nhold\n", "holds its push", nil},
 		{"a list", claimable, "default process", func(tk *task.Task) { tk.List = "build" }},
-		{"no repo", taskFile, "no ## Repo", nil},
 		{"a workspace", claimable, "workspace", func(tk *task.Task) { tk.Dir = "/work/t1" }},
 	}
 	for _, c := range cases {
@@ -497,7 +496,7 @@ func TestAReopenedTaskWithPushedWorkIsClaimedAgainAndApproved(t *testing.T) {
 
 	mustOK(t, a)
 	want := "{\n  \"branch\": \"feat/t1-title\",\n  \"existing\": true,\n  \"push_url\": \"/srv/origin.git\",\n" +
-		"  \"feedback\": [\n    \"Rebase it.\"\n  ]\n}\n"
+		"  \"workspace\": \"\",\n  \"feedback\": [\n    \"Rebase it.\"\n  ]\n}\n"
 	if got := v.state(t, "t1"); a.Text != want || got.State != task.Working || got.Lease != tip || got.Round != 1 {
 		t.Fatalf("answer %+v, t1 %+v", a, got)
 	}

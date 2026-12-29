@@ -351,6 +351,8 @@ func (e *Engine) startWorker(t task.Task) error {
 	if a := e.proc.Agents[first.Agent]; a.Message != "" {
 		prompt += "\n" + a.Message + "\n"
 	}
+	// The folder of a reopened task holds earlier work, and so does the folder of a returned claim with no repo.
+	keep := t.Reopened || t.Repo == "" && t.Dir != ""
 	p, err := e.w.Prepare(t)
 	t.Branch, t.Lease, t.PushURL = p.Branch, p.Lease, p.PushURL
 	if err != nil {
@@ -360,11 +362,11 @@ func (e *Engine) startWorker(t task.Task) error {
 	t.StartWork(dir)
 	t.MoveTo(first)
 	if err := e.save(t); err != nil {
-		return errors.Join(err, e.discard(t))
+		return errors.Join(err, e.discard(t, keep))
 	}
 	if err := e.sess.start(t, first.Agent, prompt); err != nil {
-		rmErr := e.discard(t)
-		t.RequeueAfterFailedStart(pending, rmErr == nil && !t.Reopened)
+		rmErr := e.discard(t, keep)
+		t.RequeueAfterFailedStart(pending, rmErr == nil && !keep)
 		return e.startFailed(t, errors.Join(fmt.Errorf("task %s: start worker: %w", t.ID, err), rmErr, e.save(t)))
 	}
 	delete(e.startFails, t.ID)
@@ -372,9 +374,9 @@ func (e *Engine) startWorker(t task.Task) error {
 	return nil
 }
 
-// discard removes the workspace of a task whose start failed, unless it holds the earlier work of a reopened task.
-func (e *Engine) discard(t task.Task) error {
-	if t.Reopened {
+// discard removes the workspace of a task whose start failed, unless keep says that it holds earlier work.
+func (e *Engine) discard(t task.Task, keep bool) error {
+	if keep {
 		return nil
 	}
 	return e.w.Remove(t)
