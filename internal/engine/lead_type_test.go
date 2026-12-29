@@ -29,6 +29,7 @@ func TestLeadTypeNamesWhyItHoldsTheTextForAStartingLead(t *testing.T) {
 	}{
 		{"sfy up started the lead", func(t *testing.T) env {
 			v := newEnv(t)
+			v.l.unproven = map[string]bool{"lead": true}
 			mustOK(t, v.run("", "", "starting", ""))
 			return v
 		}},
@@ -36,7 +37,7 @@ func TestLeadTypeNamesWhyItHoldsTheTextForAStartingLead(t *testing.T) {
 			v := goneLead(t, true, true)
 			mustOK(t, v.run("", "", "send", "", "lead", "hello"))
 			v.tick(t)
-			v.l.dead = nil
+			v.l.dead, v.l.unproven = nil, map[string]bool{"lead": true}
 			v.startLead()
 			return v.env
 		}},

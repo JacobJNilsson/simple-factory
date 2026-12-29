@@ -52,16 +52,35 @@ func (f files) SetRestartNote(note string) error {
 	return nil
 }
 
-// dialogMarker returns the path of the empty file that exists while a dialog is open in the session of agent.
-func (f files) dialogMarker(agent string) (string, error) {
+// The markers of a session are empty files in its folder.
+const (
+	// dialogMarker exists while a dialog is open in the session.
+	dialogMarker = "dialog"
+	// unprovenMarker exists from a start of the session until sfy sees the proof of that start.
+	unprovenMarker = "unproven-start"
+)
+
+func (f files) marker(agent, name string) (string, error) {
 	if !safeName.MatchString(agent) {
 		return "", fmt.Errorf("store: invalid agent name %q", agent)
 	}
-	return filepath.Join(f.dir, "sessions", agent, "dialog"), nil
+	return filepath.Join(f.dir, "sessions", agent, name), nil
 }
 
-func (f files) DialogOpen(agent string) (bool, error) {
-	path, err := f.dialogMarker(agent)
+func (f files) DialogOpen(agent string) (bool, error) { return f.hasMarker(agent, dialogMarker) }
+
+func (f files) SetDialog(agent string, open bool) error {
+	return f.setMarker(agent, dialogMarker, open)
+}
+
+func (f files) StartUnproven(agent string) (bool, error) { return f.hasMarker(agent, unprovenMarker) }
+
+func (f files) SetStartUnproven(agent string, unproven bool) error {
+	return f.setMarker(agent, unprovenMarker, unproven)
+}
+
+func (f files) hasMarker(agent, name string) (bool, error) {
+	path, err := f.marker(agent, name)
 	if err != nil {
 		return false, err
 	}
@@ -72,12 +91,12 @@ func (f files) DialogOpen(agent string) (bool, error) {
 	return err == nil, err
 }
 
-func (f files) SetDialog(agent string, open bool) error {
-	path, err := f.dialogMarker(agent)
+func (f files) setMarker(agent, name string, set bool) error {
+	path, err := f.marker(agent, name)
 	if err != nil {
 		return err
 	}
-	if !open {
+	if !set {
 		if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

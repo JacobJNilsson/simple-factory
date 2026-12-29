@@ -309,17 +309,17 @@ func TestServeHandsTheHeldTextsToTheLeadWhenItStops(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SaveText: %s", err)
 	}
+	// The lead has a dialog open, so sfy holds the texts.
+	err = store.Files(home).SetDialog("lead", true)
+	if err != nil {
+		t.Fatalf("SetDialog: %s", err)
+	}
 	env := func(k string) string { return map[string]string{"HOME": t.TempDir(), "SFY_HOME": home}[k] }
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- Serve(ctx, env, io.Discard, "") }()
 	waitAnswering(t, socket(home))
-	// A starting lead has sent no hook, so sfy holds the text.
-	ans, err := server.Call(socket(home), protocol.Request{Command: "starting"})
-	if err != nil || !ans.OK {
-		t.Fatalf("answer %+v, %v", ans, err)
-	}
-	ans, err = server.Call(socket(home), protocol.Request{Command: "lead type", Body: "Web: later"})
+	ans, err := server.Call(socket(home), protocol.Request{Command: "lead type", Body: "Web: later"})
 	if err != nil || !ans.OK {
 		t.Fatalf("answer %+v, %v", ans, err)
 	}

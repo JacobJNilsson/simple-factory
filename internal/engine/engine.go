@@ -34,6 +34,8 @@ type Launcher interface {
 	Resumes(session.Spec) bool
 	Send(name, text string) error
 	Alive(name string) (bool, error)
+	// Ready reports whether the latest start of the session of name proved that it runs.
+	Ready(name string) bool
 	Stop(name string) error
 	Notify(name, text string) error
 	// Escape presses the Escape key in the session of name.
