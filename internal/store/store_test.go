@@ -40,6 +40,7 @@ func TestATaskThatTheLeadCreatedUnderItsOldNameHasTheSourceLead(t *testing.T) {
 func TestCreateThenTaskReturnsTheSameTask(t *testing.T) {
 	s := store.Files(t.TempDir())
 	in := sample("t1", task.Queued)
+	in.QueuedAt = in.Updated
 
 	if err := s.Create(in); err != nil {
 		t.Fatal(err)
@@ -153,6 +154,34 @@ func TestAStateFileOmitsAnEmptyBlockAndReason(t *testing.T) {
 
 	if err != nil || strings.Contains(string(raw), `"blocked"`) || strings.Contains(string(raw), `"reason"`) {
 		t.Fatalf("state.json %s, %v", raw, err)
+	}
+}
+
+func TestAQueuedTaskWithNoQueueTimeInItsStateFileGetsNoneFromASave(t *testing.T) {
+	home := t.TempDir()
+	s := store.Files(home)
+	if err := s.Create(sample("t1", task.Queued)); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"state": "queued", "round": 0, "source": "lead", "updated": "2026-11-15T12:00:00Z"}`
+	if err := os.WriteFile(filepath.Join(home, "tasks", "t1", "state.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := s.Task("t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(loaded); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.Task("t1")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.State != task.Queued || !saved.QueuedAt.IsZero() {
+		t.Fatalf("got %s queued at %s, want queued with no queue time", saved.State, saved.QueuedAt)
 	}
 }
 

@@ -31,17 +31,24 @@ type StatusTask struct {
 	Agents []string
 	// Updated is zero for a task that never changed.
 	Updated time.Time
-	Wait    StatusWait
+	// QueuedAt is the task's field of the same name.
+	QueuedAt time.Time
+	Wait     StatusWait
 	// Note and Pushed are the worker's latest report and latest push report, and are empty until the worker sends one.
 	Note, Pushed string
 }
 
 // UpdatedText returns Updated in UTC as RFC 3339, or "" for a task that never changed.
-func (t StatusTask) UpdatedText() string {
-	if t.Updated.IsZero() {
+func (t StatusTask) UpdatedText() string { return utcText(t.Updated) }
+
+// QueuedAtText returns QueuedAt in the form of UpdatedText, or "" when the task has no queue time.
+func (t StatusTask) QueuedAtText() string { return utcText(t.QueuedAt) }
+
+func utcText(at time.Time) string {
+	if at.IsZero() {
 		return ""
 	}
-	return t.Updated.UTC().Format(time.RFC3339)
+	return at.UTC().Format(time.RFC3339)
 }
 
 // StatusWait says why a task does not move on. Kind is empty when the task does not wait.
@@ -59,16 +66,17 @@ type statusFile struct {
 }
 
 type statusTaskFile struct {
-	ID      string         `json:"id"`
-	Title   string         `json:"title"`
-	State   string         `json:"state"`
-	Label   string         `json:"label"`
-	Round   int            `json:"round"`
-	Agents  []string       `json:"agents"`
-	Updated string         `json:"updated"`
-	Wait    statusWaitFile `json:"wait"`
-	Note    string         `json:"note"`
-	Pushed  string         `json:"pushed"`
+	ID       string         `json:"id"`
+	Title    string         `json:"title"`
+	State    string         `json:"state"`
+	Label    string         `json:"label"`
+	Round    int            `json:"round"`
+	Agents   []string       `json:"agents"`
+	Updated  string         `json:"updated"`
+	QueuedAt string         `json:"queued_at,omitempty"`
+	Wait     statusWaitFile `json:"wait"`
+	Note     string         `json:"note"`
+	Pushed   string         `json:"pushed"`
 }
 
 type statusWaitFile struct {
@@ -84,7 +92,7 @@ func RenderStatusJSON(tasks []StatusTask) ([]byte, error) {
 	for _, t := range tasks {
 		file.Tasks = append(file.Tasks, statusTaskFile{
 			ID: t.ID, Title: t.Title, State: t.State, Label: t.Label, Round: t.Round,
-			Agents: orEmpty(t.Agents), Updated: t.UpdatedText(),
+			Agents: orEmpty(t.Agents), Updated: t.UpdatedText(), QueuedAt: t.QueuedAtText(),
 			Wait:   statusWaitFile{Kind: t.Wait.Kind, Text: cut(t.Wait.Text, waitTextLimit), Tasks: orEmpty(t.Wait.Tasks)},
 			Note:   cut(strings.Join(strings.Fields(t.Note), " "), noteLimit),
 			Pushed: cut(t.Pushed, pushedLimit),
