@@ -19,7 +19,7 @@ func (e *Engine) statusTasks(all []task.Task) []store.StatusTask {
 func (e *Engine) statusTask(t task.Task, all []task.Task) store.StatusTask {
 	return store.StatusTask{
 		ID: t.ID, Title: t.ShownTitle(), State: string(t.State), Label: e.label(t, all), Round: t.Round,
-		Agents: store.Agents(t), Updated: t.Updated, Wait: e.waitOf(t, all), Note: t.Note, Pushed: t.Pushed,
+		Agents: store.Agents(t), Updated: t.Updated, QueuedAt: t.QueuedAt, Wait: e.waitOf(t, all), Note: t.Note, Pushed: t.Pushed,
 	}
 }
 

@@ -110,6 +110,9 @@ type Task struct {
 	// Dir is the task's workspace folder, empty until sfy creates it.
 	Dir     string
 	Updated time.Time
+	// QueuedAt is when the task entered queued. It is zero in every other state, and for a queued task whose state file holds no such time.
+	// The store sets it at each save. A save that moves a task to queued keeps the time that the value already holds, as after a failed start.
+	QueuedAt time.Time
 	// Checking is true while sfy runs the task's check. The engine sets it on the copies it shows, and no file holds it.
 	Checking bool
 	// At is the position that sfy moved the task to, or zero for a task whose state fields give its position.

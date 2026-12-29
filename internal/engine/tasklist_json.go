@@ -11,7 +11,7 @@ import (
 const taskListVersion = 1
 
 // taskFacts is one task in the sfy task list --json document.
-// The fields from id to updated mean what they mean in status.json.
+// The fields from id to queued_at mean what they mean in status.json.
 // Repo and Push are the texts of the task file's sections, and Branch is empty until sfy picks a branch. Each is empty when there is none.
 type taskFacts struct {
 	ID       string   `json:"id"`
@@ -21,6 +21,7 @@ type taskFacts struct {
 	Round    int      `json:"round"`
 	Agents   []string `json:"agents"`
 	Updated  string   `json:"updated"`
+	QueuedAt string   `json:"queued_at,omitempty"`
 	Archived bool     `json:"archived"`
 	Repo     string   `json:"repo"`
 	Branch   string   `json:"branch"`
@@ -38,7 +39,7 @@ type taskListFile struct {
 func (e *Engine) factsOfTask(t task.Task, all []task.Task) taskFacts {
 	s := e.statusTask(t, all)
 	return taskFacts{
-		ID: s.ID, Title: s.Title, State: s.State, Label: s.Label, Round: s.Round, Agents: s.Agents, Updated: s.UpdatedText(),
+		ID: s.ID, Title: s.Title, State: s.State, Label: s.Label, Round: s.Round, Agents: s.Agents, Updated: s.UpdatedText(), QueuedAt: s.QueuedAtText(),
 		Archived: t.Archived, Repo: t.Repo, Branch: e.w.BranchOf(t), Push: string(t.Push), Claim: t.Claim.Ref,
 	}
 }
