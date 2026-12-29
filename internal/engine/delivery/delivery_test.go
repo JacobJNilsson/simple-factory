@@ -44,6 +44,8 @@ func (f *fakePanes) Send(name, text string) error {
 	return nil
 }
 
+func (f *fakePanes) Ready(string) bool { return false }
+
 func (f *fakePanes) Alive(name string) (bool, error) {
 	if f.aliveErr != nil {
 		return false, f.aliveErr

@@ -41,6 +41,7 @@ func (l *launcher) startedNames() []string {
 func (l *launcher) Resumes(session.Spec) bool   { return false }
 func (l *launcher) Send(string, string) error   { return nil }
 func (l *launcher) Alive(string) (bool, error)  { return true, nil }
+func (l *launcher) Ready(string) bool           { return true }
 func (l *launcher) Stop(string) error           { return nil }
 func (l *launcher) Notify(string, string) error { return nil }
 func (l *launcher) Escape(string) error         { return nil }

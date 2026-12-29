@@ -55,7 +55,11 @@ type fakeLauncher struct {
 	refused []string
 	// unrecorded lists the sessions with no recorded conversation.
 	unrecorded map[string]bool
+	// unproven lists the sessions without a proof of their latest start.
+	unproven map[string]bool
 }
+
+func (f *fakeLauncher) Ready(name string) bool { return !f.unproven[name] }
 
 func (f *fakeLauncher) Resumes(s session.Spec) bool { return !f.unrecorded[s.Name] }
 

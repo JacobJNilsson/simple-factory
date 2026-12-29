@@ -204,6 +204,7 @@ func (quietLauncher) Start(session.Spec) error    { return nil }
 func (quietLauncher) Resumes(session.Spec) bool   { return false }
 func (quietLauncher) Send(string, string) error   { return nil }
 func (quietLauncher) Alive(string) (bool, error)  { return true, nil }
+func (quietLauncher) Ready(string) bool           { return true }
 func (quietLauncher) Stop(string) error           { return nil }
 func (quietLauncher) Notify(string, string) error { return nil }
 func (quietLauncher) Escape(string) error         { return nil }

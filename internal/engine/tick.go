@@ -466,8 +466,8 @@ func (e *Engine) typeRestartLines(tasks []task.Task) error {
 		}
 		err := e.notes.Restarted(agent, text)
 		e.restartTyped[agent] = err == nil
-		// An open dialog is no failure, and a later tick tries again.
-		if !errors.Is(err, delivery.ErrDialogOpen) {
+		// A session that takes no input is no failure, and a later tick tries again.
+		if !errors.Is(err, delivery.ErrNoInput) {
 			errs = append(errs, err)
 		}
 	}

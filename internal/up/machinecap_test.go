@@ -30,6 +30,7 @@ func (l heldLauncher) Start(session.Spec) error {
 func (heldLauncher) Resumes(session.Spec) bool   { return false }
 func (heldLauncher) Send(string, string) error   { return nil }
 func (heldLauncher) Alive(string) (bool, error)  { return true, nil }
+func (heldLauncher) Ready(string) bool           { return true }
 func (heldLauncher) Stop(string) error           { return nil }
 func (heldLauncher) Notify(string, string) error { return nil }
 func (heldLauncher) Escape(string) error         { return nil }

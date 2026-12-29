@@ -98,6 +98,10 @@ type Store interface {
 	DialogOpen(agent string) (bool, error)
 	// SetDialog records whether such a dialog is open. Hook commands call it while no sfy process may run.
 	SetDialog(agent string, open bool) error
+	// StartUnproven reports whether sfy started the session of agent and has seen no proof of that start.
+	// It is false for a session with no record of its start.
+	StartUnproven(agent string) (bool, error)
+	SetStartUnproven(agent string, unproven bool) error
 	// PauseNoted reports whether the engine told the lead of a pause and not yet of its end.
 	PauseNoted() (bool, error)
 	SetPauseNoted(noted bool) error
