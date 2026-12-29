@@ -351,9 +351,9 @@ func (e *Engine) taskShare(req protocol.Request) (string, error) {
 	return strings.Join(copies, "\n"), errors.Join(errs...)
 }
 
-// sharedReaders returns the sessions of the task that run or can resume. A task with no workspace has none.
+// sharedReaders returns the sessions of the task that run or can resume. A claimed task and a task with no workspace have none.
 func (e *Engine) sharedReaders(t task.Task) []string {
-	if t.Dir == "" {
+	if t.Dir == "" || t.Claim.Ref != "" {
 		return nil
 	}
 	switch t.State {
