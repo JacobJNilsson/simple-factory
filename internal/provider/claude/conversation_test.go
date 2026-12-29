@@ -25,6 +25,9 @@ func TestFirstLeadStartCreatesAndRecordsTheConversationID(t *testing.T) {
 	if slices.Contains(argv, "--resume") {
 		t.Errorf("first start resumes: %v", argv)
 	}
+	if got := flagValue(t, argv, "--system-prompt-snapshot"); got != "off" {
+		t.Errorf("--system-prompt-snapshot %q", got)
+	}
 	b, err := os.ReadFile(conversationFile(home))
 	if err != nil || strings.TrimSpace(string(b)) != id {
 		t.Errorf("recorded %q, %v, want %q", b, err, id)
@@ -60,6 +63,9 @@ func TestLeadStartResumesTheRecordedConversation(t *testing.T) {
 	}
 	for _, flag := range []string{"--settings", "--append-system-prompt", "--model", "--name"} {
 		flagValue(t, argv, flag)
+	}
+	if got := flagValue(t, argv, "--system-prompt-snapshot"); got != "off" {
+		t.Errorf("--system-prompt-snapshot %q", got)
 	}
 }
 
