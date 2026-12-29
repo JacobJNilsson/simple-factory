@@ -27,7 +27,7 @@ func TestRenderStatusJSONMatchesTheGoldenFile(t *testing.T) {
 			Note: "The tests pass.\nThe docs are done.", Pushed: "Opened https://github.com/example/project/pull/12",
 		},
 		{
-			ID: "t1", Title: "Example", State: "queued", Label: "queued (after t5)",
+			ID: "t1", Title: "Example", State: "queued", Label: "queued (after t5)", QueuedAt: time.Date(2026, 11, 29, 9, 30, 0, 0, cet),
 			Wait: store.StatusWait{Kind: "after", Tasks: []string{"t5"}},
 		},
 	}

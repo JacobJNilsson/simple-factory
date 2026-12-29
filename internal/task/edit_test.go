@@ -87,6 +87,7 @@ type taskFields struct {
 	Claim    task.Claim
 	Dir      string
 	Updated  time.Time
+	QueuedAt time.Time
 	Checking bool
 	At       process.Position
 }
@@ -99,7 +100,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 		Check: "s-Check", Type: "s-Type", Protected: []string{"s-Protected"}, UnsandboxedCommands: []string{"s-Unsandboxed"}, After: []string{"s-After"},
 		Existing: "s-Existing", Model: "s-Model", ReviewerModel: "s-RModel", List: "s-List", Extra: "s-Extra", State: "s-State", Before: "s-Before", Round: 3,
 		Archived: true, Source: "s-Source", SourceID: "s-SourceID", Progress: "s-Progress", Note: "s-Note", Pushed: "s-Pushed", Blocked: task.Block{Agent: "s-Agent"}, SlotWait: time.Unix(500, 0), Gone: "s-Gone", Reason: "s-Reason", Pending: []string{"s-Pending"},
-		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", PushURL: "s-PushURL", Dir: "s-Dir", Updated: time.Unix(1000, 0),
+		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", PushURL: "s-PushURL", Dir: "s-Dir", Updated: time.Unix(1000, 0), QueuedAt: time.Unix(700, 0),
 		At: process.Position{List: "s-list", Agent: "s-agent"},
 	}
 	edited := task.Task{
@@ -116,7 +117,7 @@ func TestWithFileFieldsOfReplacesExactlyTheFileFields(t *testing.T) {
 		Check: "e-Check", Type: "e-Type", Protected: []string{"e-Protected"}, UnsandboxedCommands: []string{"e-Unsandboxed"}, After: []string{"e-After"}, Push: task.PushHold,
 		Existing: "e-Existing", Model: "e-Model", ReviewerModel: "e-RModel", List: "e-List", Extra: "e-Extra", State: "s-State", Before: "s-Before", Round: 3,
 		Archived: true, Source: "s-Source", SourceID: "s-SourceID", Progress: "s-Progress", Note: "s-Note", Pushed: "s-Pushed", Blocked: task.Block{Agent: "s-Agent"}, SlotWait: time.Unix(500, 0), Gone: "s-Gone", Reason: "s-Reason", Pending: []string{"s-Pending"},
-		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", PushURL: "s-PushURL", Dir: "s-Dir", Updated: time.Unix(1000, 0),
+		Reopened: true, Pushing: true, Released: true, Branch: "s-Branch", Lease: "s-Lease", PushURL: "s-PushURL", Dir: "s-Dir", Updated: time.Unix(1000, 0), QueuedAt: time.Unix(700, 0),
 		At: process.Position{List: "s-list", Agent: "s-agent"},
 	}
 

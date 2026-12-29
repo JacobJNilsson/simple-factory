@@ -2,6 +2,7 @@
 package store
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -153,6 +154,8 @@ type stateFile struct {
 	Blocked *blockFile `json:"blocked,omitempty"`
 	// SlotWait is nil when the task's SlotWait field is zero, so the file leaves it out.
 	SlotWait *time.Time `json:"slot_wait,omitempty"`
+	// QueuedAt is nil when the task's QueuedAt field is zero, so the file leaves it out.
+	QueuedAt *time.Time `json:"queued_at,omitempty"`
 	// Gone is the task's field of the same name.
 	Gone     string   `json:"gone,omitempty"`
 	Reason   string   `json:"reason,omitempty"`
@@ -207,12 +210,38 @@ func blockOf(t task.Task) *blockFile {
 	return &blockFile{Agent: t.Blocked.Agent, Text: t.Blocked.Text, Since: t.Blocked.Since, Worker: t.Blocked.Worker}
 }
 
-// slotWaitOf returns the slot wait that state.json holds for a task, or nil when the task waits for no slot.
-func slotWaitOf(t task.Task) *time.Time {
-	if t.SlotWait.IsZero() {
+// optionalTime returns nil for the zero time, so state.json leaves the key out.
+func optionalTime(at time.Time) *time.Time {
+	if at.IsZero() {
 		return nil
 	}
-	return &t.SlotWait
+	return &at
+}
+
+// queuedTime returns the queue time that a save of t into dir records. It is zero for a task in another state than queued.
+// A task that stays queued keeps the time of its state file, which can be none.
+// A task that moves to queued gets the time of its own value, or else the time of this change.
+func queuedTime(dir string, t task.Task) (time.Time, error) {
+	if t.State != task.Queued {
+		return time.Time{}, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "state.json"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return time.Time{}, err
+	}
+	var old stateFile
+	if err == nil {
+		if err := json.Unmarshal(raw, &old); err != nil {
+			return time.Time{}, err
+		}
+	}
+	switch {
+	case old.State != task.Queued:
+		return cmp.Or(t.QueuedAt, t.Updated), nil
+	case old.QueuedAt == nil:
+		return time.Time{}, nil
+	}
+	return *old.QueuedAt, nil
 }
 
 // ownPosition returns the position that state.json must hold beside the state fields, or the zero position when the state fields give it.
@@ -465,10 +494,14 @@ func writeTask(dir string, t task.Task) error {
 	if err := writeFile(filepath.Join(dir, "task.md"), []byte(t.Markdown())); err != nil {
 		return err
 	}
+	queuedAt, err := queuedTime(dir, t)
+	if err != nil {
+		return err
+	}
 	at := ownPosition(t)
 	b, err := json.MarshalIndent(stateFile{
 		State: t.State, Before: t.Before, Round: t.Round, Archived: t.Archived, Source: t.Source, SourceID: t.SourceID, Progress: t.Progress,
-		Note: t.Note, Pushed: t.Pushed, Blocked: blockOf(t), SlotWait: slotWaitOf(t), Gone: t.Gone, Reason: t.Reason,
+		Note: t.Note, Pushed: t.Pushed, Blocked: blockOf(t), SlotWait: optionalTime(t.SlotWait), QueuedAt: optionalTime(queuedAt), Gone: t.Gone, Reason: t.Reason,
 		Dir: t.Dir, Pending: t.Pending, Reopened: t.Reopened, Pushing: t.Pushing, Released: t.Released, Branch: t.Branch, Lease: t.Lease, PushURL: t.PushURL, Claim: claimOf(t), Updated: t.Updated,
 		List: at.List, Agent: at.Agent,
 	}, "", "  ")
@@ -514,6 +547,9 @@ func (st stateFile) apply(t *task.Task) {
 	}
 	if st.SlotWait != nil {
 		t.SlotWait = *st.SlotWait
+	}
+	if st.QueuedAt != nil {
+		t.QueuedAt = *st.QueuedAt
 	}
 	t.Progress, t.Dir, t.Pending, t.Reopened, t.Pushing, t.Released, t.Branch, t.Lease, t.Updated = st.Progress, st.Dir, st.Pending, st.Reopened, st.Pushing, st.Released, st.Branch, st.Lease, st.Updated
 	t.PushURL = st.PushURL
