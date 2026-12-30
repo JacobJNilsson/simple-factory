@@ -120,7 +120,7 @@ func TestRegisterPrintsThePromptWithAdditions(t *testing.T) {
 	if first, _, _ := strings.Cut(out, "\n"); first != registerIntro {
 		t.Errorf("first line %q", first)
 	}
-	for _, want := range []string{"Extra rule for this operator.", "sfy inbox", "notes.md", r.o.home} {
+	for _, want := range []string{"Extra rule for this operator.", "sfy inbox", "notes.md", r.o.home, "notes and messages by the adapter"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q", want)
 		}

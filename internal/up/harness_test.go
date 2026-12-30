@@ -33,6 +33,8 @@ func (a *fakeClientAdapter) Preflight(string) error { return nil }
 
 func (a *fakeClientAdapter) Trust(string) error { return nil }
 
+func (a *fakeClientAdapter) Rules(string) map[string]string { return nil }
+
 // clientsWithOther returns the registry with a second client, other, which cannot run a lead and whose adapter is a.
 func clientsWithOther(a provider.Provider) map[string]harness.Client {
 	clients := harness.Clients()

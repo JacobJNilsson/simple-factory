@@ -1,13 +1,17 @@
 package prompts_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
+	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 )
 
 func TestForReturnsTheEmbeddedWorkerPrompt(t *testing.T) {
@@ -20,17 +24,41 @@ func TestForReturnsTheEmbeddedWorkerPrompt(t *testing.T) {
 	}
 }
 
-func TestEveryRolePromptSaysThatSfyDeliversNotesAsHookFeedback(t *testing.T) {
-	for _, kind := range []string{"lead", "worker", "reviewer"} {
-		got, err := prompts.For(kind, []string{t.TempDir()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, want := range []string{"hook feedback", "not from the operator", "typed note", "is a repeat"} {
-			if !strings.Contains(got, want) {
-				t.Errorf("%s prompt lacks %q", kind, want)
+// The Claude Code adapter has a text for each slot of a built-in prompt, and for no other slot.
+func TestTheClaudeCodeRulesMatchTheSlotsOfTheBuiltInPrompts(t *testing.T) {
+	rules := claude.New(config.Config{}, t.TempDir(), "/opt/sfy/sfy", nil).Rules
+	slotName := regexp.MustCompile(`\{\{([a-z-]+)`)
+	files, err := filepath.Glob(filepath.Join("defaults", "*.md"))
+	if err != nil {
+		t.Fatalf("Glob: %s", err)
+	}
+	for _, file := range files {
+		kind := strings.TrimSuffix(filepath.Base(file), ".md")
+		t.Run(kind, func(t *testing.T) {
+			text, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("ReadFile: %s", err)
 			}
-		}
+			var slots []string
+			for _, m := range slotName.FindAllStringSubmatch(string(text), -1) {
+				slots = append(slots, m[1])
+			}
+			slices.Sort(slots)
+			slots = slices.Compact(slots)
+
+			named := slices.Sorted(maps.Keys(rules(kind)))
+			neutral, err := prompts.For(kind, []string{t.TempDir()})
+			if err != nil {
+				t.Fatalf("For: %s", err)
+			}
+
+			if !slices.Equal(named, slots) {
+				t.Errorf("Claude Code has texts for %q, and the prompt has the slots %q", named, slots)
+			}
+			if strings.Contains(neutral, "{{") {
+				t.Errorf("the neutral prompt holds a slot that stays unfilled: %q", neutral)
+			}
+		})
 	}
 }
 
@@ -56,44 +84,19 @@ func TestTheLeadPromptSaysWhatToDoWhenAWakeFails(t *testing.T) {
 	}
 }
 
-func TestWorkerAndReviewerPromptsKeepBackticksOutOfSfyCommands(t *testing.T) {
-	for _, kind := range []string{"worker", "reviewer"} {
-		got, err := prompts.Role(kind, []string{t.TempDir()}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(got, "Never put a backtick") {
-			t.Errorf("%s prompt does not name the backtick", kind)
-		}
-	}
-}
-
-func TestWorkerAndReviewerPromptsNameTheShellFormsThatRunWithoutAQuestion(t *testing.T) {
-	for _, kind := range []string{"worker", "reviewer"} {
-		got, err := prompts.Role(kind, []string{t.TempDir()}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, want := range []string{"## Shell commands", `rm -rf "$TMPDIR/build"`, "Run `cd` and `rm` in separate calls.", "Use no shell loop."} {
-			if !strings.Contains(got, want) {
-				t.Errorf("%s prompt lacks %q", kind, want)
-			}
-		}
-	}
-}
-
 func TestForPrefersAFileInTheHomePromptsFolder(t *testing.T) {
 	home := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(home, "prompts"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, "prompts", "worker.md"), []byte("custom"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "prompts", "worker.md"), []byte("custom {{read-tool}}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	rules := prompts.Rules(func(string) map[string]string { return map[string]string{"read-tool": "the Read tool"} })
 
-	got, err := prompts.For("worker", []string{home})
+	got, err := rules.For("worker", []string{home})
 
-	if err != nil || got != "custom" {
+	if err != nil || got != "custom {{read-tool}}" {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }

@@ -3,6 +3,7 @@
 package prompts
 
 import (
+	"cmp"
 	"embed"
 	"errors"
 	"fmt"
@@ -43,13 +44,48 @@ type Addition struct {
 	Removed bool
 }
 
+// Rules returns an agent CLI's text for each slot of the built-in prompt of kind, keyed by slot name.
+// A nil Rules has no text, so each slot keeps its neutral line.
+type Rules func(kind string) map[string]string
+
+// slot matches {{name}} or {{name|neutral text}} in a built-in prompt, with the newlines that follow it.
+var slot = regexp.MustCompile(`\{\{([a-z-]+)(?:\|([^}]*))?\}\}(\n*)`)
+
+// fill puts the text of r in the slots of the built-in prompt of kind. An empty slot also drops the newlines that follow it.
+func (r Rules) fill(kind, text string) string {
+	var texts map[string]string
+	if r != nil {
+		texts = r(kind)
+	}
+	return slot.ReplaceAllStringFunc(text, func(found string) string {
+		parts := slot.FindStringSubmatch(found)
+		name, neutral, newlines := parts[1], parts[2], parts[3]
+		filled := cmp.Or(texts[name], neutral)
+		if filled == "" {
+			return ""
+		}
+		return filled + newlines
+	})
+}
+
+// Lead returns the lead's prompt with the neutral text in each slot.
+func Lead(layers []string, quickList bool) (string, error) { return Rules(nil).Lead(layers, quickList) }
+
+// Role returns the prompt of a session of kind with the neutral text in each slot.
+func Role(kind string, layers []string, hasRepo bool) (string, error) {
+	return Rules(nil).Role(kind, layers, hasRepo)
+}
+
+// For returns the prompt of a name with the neutral text in each slot.
+func For(kind string, layers []string) (string, error) { return Rules(nil).For(kind, layers) }
+
 // Lead returns the lead's prompt. It ends with the steps part only when quickList is true.
-func Lead(layers []string, quickList bool) (string, error) {
-	text, err := Role(lead, layers, false)
+func (r Rules) Lead(layers []string, quickList bool) (string, error) {
+	text, err := r.Role(lead, layers, false)
 	if err != nil || !quickList {
 		return text, err
 	}
-	steps, err := For(LeadStepsPart, layers)
+	steps, err := r.For(LeadStepsPart, layers)
 	if err != nil {
 		return "", err
 	}
@@ -58,8 +94,8 @@ func Lead(layers []string, quickList bool) (string, error) {
 
 // Role returns the prompt for a session of kind. The lead gets its prompt followed by the memory part.
 // A worker on a task with a repo gets the worker prompt followed by the repo part. Any other session gets the prompt of its kind only.
-func Role(kind string, layers []string, hasRepo bool) (string, error) {
-	base, err := For(kind, layers)
+func (r Rules) Role(kind string, layers []string, hasRepo bool) (string, error) {
+	base, err := r.For(kind, layers)
 	if err != nil {
 		return "", err
 	}
@@ -67,7 +103,7 @@ func Role(kind string, layers []string, hasRepo bool) (string, error) {
 	if name == "" {
 		return base, nil
 	}
-	part, err := For(name, layers)
+	part, err := r.For(name, layers)
 	if err != nil {
 		return "", err
 	}
@@ -88,11 +124,12 @@ func partName(kind string, hasRepo bool) string {
 // For returns the prompt of a name: "lead", or the prompt name of an agent such as "worker", "reviewer" or WorkerRepoPart.
 // The last layer with prompts/<kind>.md gives the base, else the embedded default does.
 // The .md files of prompts/<kind>.d/ in all layers follow in name order, each after a blank line, as appendAdditions merges them.
-func For(kind string, layers []string) (string, error) {
+// Only the embedded default has slots for r, so the text of a layer stays as its file has it.
+func (r Rules) For(kind string, layers []string) (string, error) {
 	if err := checkKind(kind); err != nil {
 		return "", err
 	}
-	text, err := base(kind, layers)
+	text, err := r.base(kind, layers)
 	if err != nil {
 		return "", err
 	}
@@ -196,7 +233,7 @@ func lastBase(kind string, layers []string) (string, bool, error) {
 }
 
 // base returns the text of the last layer's replacing file of a kind, or the embedded default.
-func base(kind string, layers []string) (string, error) {
+func (r Rules) base(kind string, layers []string) (string, error) {
 	path, ok, err := lastBase(kind, layers)
 	if err != nil {
 		return "", err
@@ -215,7 +252,7 @@ func base(kind string, layers []string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("prompts: %w", err)
 	}
-	return string(d), nil
+	return r.fill(kind, string(d)), nil
 }
 
 // appendAdditions appends the additions of dirs to text, in name order.

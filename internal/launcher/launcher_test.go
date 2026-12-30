@@ -123,7 +123,11 @@ type fakeProvider struct {
 	// keep is what Command returns as the variables that a clean session keeps. refuse makes Command fail.
 	keep   []string
 	refuse error
+	// rules is what Rules returns for each kind.
+	rules map[string]string
 }
+
+func (p *fakeProvider) Rules(string) map[string]string { return p.rules }
 
 func (p *fakeProvider) Ready(name string) bool {
 	return p.alwaysReady || p.lead != nil && name == "lead" && p.lead.ready()

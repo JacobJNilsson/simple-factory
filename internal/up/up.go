@@ -214,7 +214,7 @@ func (o options) ensure(inPlace bool) (started []string, leadAlive bool, err err
 		}
 		// A failed record stops here, before whoami runs and before a failed start gets its lead-failed text.
 		// Start and Command record again, which changes nothing.
-		if _, err := lead.RecordPrompt(o.home, o.layers, o.config.QuickList); err != nil {
+		if _, err := lead.RecordPrompt(o.home, o.launcher.Rules, o.layers, o.config.QuickList); err != nil {
 			return nil, false, err
 		}
 		// The sfy process holds the operator's text until the lead sends a hook. A failed request must not stop the start.

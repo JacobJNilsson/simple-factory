@@ -17,7 +17,7 @@ import (
 // prepare returns the argv that runs spec: p's command behind sfy run, with the session's environment in a file.
 // It also issues the session's token. It reads the role prompt first, so a missing prompt leaves no session file behind.
 func (l launcher) prepare(p provider.Provider, spec session.Spec) ([]string, error) {
-	role, err := l.role(spec)
+	role, err := l.role(p.Rules, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -97,18 +97,18 @@ func inherited(extra []string) []string {
 }
 
 // role returns the prompt of a session. A spec with a Role takes that prompt, and its RepoRole part for a task with a repo.
-func (l launcher) role(spec session.Spec) (string, error) {
+func (l launcher) role(rules prompts.Rules, spec session.Spec) (string, error) {
 	if spec.Kind == "lead" {
-		return prompts.Lead(l.Layers, l.QuickList)
+		return rules.Lead(l.Layers, l.QuickList)
 	}
 	if spec.Role == "" {
-		return prompts.Role(spec.Kind, l.Layers, spec.HasRepo)
+		return rules.Role(spec.Kind, l.Layers, spec.HasRepo)
 	}
-	base, err := prompts.For(spec.Role, l.Layers)
+	base, err := rules.For(spec.Role, l.Layers)
 	if err != nil || !spec.HasRepo || spec.RepoRole == "" {
 		return base, err
 	}
-	part, err := prompts.For(spec.RepoRole, l.Layers)
+	part, err := rules.For(spec.RepoRole, l.Layers)
 	if err != nil {
 		return "", err
 	}

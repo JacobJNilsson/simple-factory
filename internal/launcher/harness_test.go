@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
@@ -99,7 +100,7 @@ func TestReadyAndDeliverReachTheAdapterOfTheSession(t *testing.T) {
 }
 
 func TestStartPicksTheAdapterOfTheHarness(t *testing.T) {
-	m, claude, other := &fakeMux{}, &fakeProvider{}, &fakeProvider{}
+	m, claude, other := &fakeMux{}, &fakeProvider{}, &fakeProvider{rules: map[string]string{"read-tool": "the open tool"}}
 	o := testOptions(t, claude, nil)
 	o.Adapters["other"] = other
 	l := WithAdapters(m, o)
@@ -113,14 +114,21 @@ func TestStartPicksTheAdapterOfTheHarness(t *testing.T) {
 	if len(other.specs) != 1 || other.specs[0].Name != "worker-t1" || len(claude.specs) != 1 || claude.specs[0].Name != "review-t1-1" {
 		t.Fatalf("other started %v and claude started %v", other.specs, claude.specs)
 	}
+	if !strings.Contains(other.prepared.Role, "Read them with the open tool.") {
+		t.Errorf("the worker prompt lacks the text of its own adapter: %q", other.prepared.Role)
+	}
 }
 
 func TestRefusedCommandAsksTheLeadAdapter(t *testing.T) {
 	lead, other := &fakeProvider{refused: []string{"/clear"}}, &fakeProvider{refused: []string{"/stop"}}
 	o := testOptions(t, lead, nil)
 	o.Adapters["other"] = other
+	lead.rules = map[string]string{"delivery": "the lead's text"}
 	l := WithAdapters(&fakeMux{}, o)
 
+	if got := l.Rules("lead")["delivery"]; got != "the lead's text" {
+		t.Errorf("Rules returned %q, want the text of the lead adapter", got)
+	}
 	if !l.RefusedCommand("/clear") || l.RefusedCommand("/stop") {
 		t.Fatalf("/clear refused %v, /stop refused %v", l.RefusedCommand("/clear"), l.RefusedCommand("/stop"))
 	}

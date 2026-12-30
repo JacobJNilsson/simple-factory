@@ -33,6 +33,9 @@ type Command struct {
 type Provider interface {
 	// Command prepares the session's files and returns the command of the agent CLI.
 	Command(s Session) (Command, error)
+	// Rules returns the agent CLI's text for each slot of the built-in prompt of kind, keyed by slot name.
+	// A slot that the map lacks keeps its neutral line.
+	Rules(kind string) map[string]string
 	// Resumes reports whether Command would resume the recorded conversation of the session in spec.
 	Resumes(spec session.Spec) bool
 	// Ready reports whether the session of name proved that its latest start runs, for example with a marker from a start hook.
