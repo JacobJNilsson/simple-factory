@@ -184,6 +184,7 @@ type Engine struct {
 	notesFile string
 	// notesNoted is when sfy last told the lead that notes.md is too long, in memory only.
 	notesNoted time.Time
+	toLead     leadTexts
 }
 
 // lock takes e.mu and applies the waiting hook reports, so its caller sees every report that arrived before.

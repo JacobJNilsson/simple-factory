@@ -72,6 +72,8 @@ type parts struct {
 	move func() error
 	// agentPrefix is agent_prefix with the user's home folder filled in. Its zero value adds nothing.
 	agentPrefix agentprefix.Prefix
+	// envWarner takes the launcher's warnings, and newEngine connects it to the lead.
+	envWarner *envWarner
 }
 
 // stdioIsTerminal reports whether both stdin and stdout of sfy are a terminal.
@@ -147,16 +149,19 @@ func newParts(env func(string) string) (parts, error) {
 	agentPrefix := agentprefix.New(cfg.AgentPrefix, env("HOME"))
 	tempDirs := sessiontmp.Folders{Home: home, Root: config.TempRoot(env("HOME"))}
 	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
+	log := logAppender{path: filepath.Join(home, logName)}
+	warner := &envWarner{home: home, log: log}
 	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), launcher.Options{
+		Warn:     warner.warn,
 		Home:     home,
 		Layers:   layers,
 		Bin:      bin,
 		PassEnv:  cfg.PassEnv,
 		Adapters: adapters, Fallback: cfg.Provider, LeadWait: cfg.LeadStartTimeout, Prefix: agentPrefix,
-		Log:      logAppender{path: filepath.Join(home, logName)},
+		Log:      log,
 		TempDirs: tempDirs,
 	})
-	return parts{tempDirs: tempDirs, home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, move: move, launcher: l, agentPrefix: agentPrefix}, nil
+	return parts{tempDirs: tempDirs, home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, move: move, launcher: l, agentPrefix: agentPrefix, envWarner: warner}, nil
 }
 
 // loadDefinition loads the settings and the task process, and refuses a process that the engine cannot run.
@@ -331,7 +336,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 	}
 	ws := workspace.NewPrefixed(p.home, config.Prefix(p.home, env))
 	ws.SetLog(log)
-	eng := engine.New(store.Files(p.home), p.launcher, p.launcher, ws, p.cfg, systemClock{})
+	eng := newEngine(p, ws)
 	eng.SetLog(log)
 	eng.SetRepoConfig(repoConfig(p.cfg, p.home, env))
 	eng.SetChecker(checker(ctx, p, env("HOME")))
