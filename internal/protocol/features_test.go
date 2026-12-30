@@ -19,7 +19,9 @@ func TestFeaturesAreValidAndUnique(t *testing.T) {
 		}
 		seen[name] = true
 	}
-	if !seen["task-claim"] {
-		t.Error("the features lack task-claim")
+	for _, name := range []string{"task-claim", "up-with"} {
+		if !seen[name] {
+			t.Errorf("the features lack %s", name)
+		}
 	}
 }

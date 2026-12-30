@@ -500,11 +500,13 @@ type Mode struct {
 	Headless bool
 	// NewFactory makes a factory in a folder whose factories all have other name prefixes, as sfy up --new-factory does.
 	NewFactory bool
+	// With holds the folders of each --with of sfy up, lowest first.
+	With []string
 }
 
 // Command runs a plain sfy for the factory folder that env names.
 func Command(environ []string, env func(string) string, stdout, stderr io.Writer, mode Mode) error {
-	env, err := factoryEnv(env, os.Getwd, stderr, !mode.NewFactory)
+	env, err := factoryEnv(env, os.Getwd, stderr, !mode.NewFactory, mode.With...)
 	if err != nil {
 		return err
 	}
@@ -540,9 +542,14 @@ func warnOldNames(warn io.Writer, home, userHome string) {
 // With refuse, a command without a name prefix takes the factory that config.PickFactory chooses,
 // and a command with one fails with an otherPrefixError in a folder whose factories all have other name prefixes.
 // Without refuse, it creates the factory there and prints one line to note that names the other factory folder.
-func factoryEnv(env func(string) string, getwd func() (string, error), note io.Writer, refuse bool) (func(string) string, error) {
-	if env("SFY_HOME") != "" {
-		return env, nil
+// The folders of with become bases of the factory, as sfy up --with says. A new factory also gets those of the machine's key with.
+func factoryEnv(env func(string) string, getwd func() (string, error), note io.Writer, refuse bool, with ...string) (func(string) string, error) {
+	if home := env("SFY_HOME"); home != "" {
+		dirs, err := wantedBases(env("HOME"), home, "", with)
+		if err != nil {
+			return nil, err
+		}
+		return env, listBases(home, dirs, note)
 	}
 	p, err := lookPlace(env, getwd)
 	if err != nil {
@@ -553,11 +560,11 @@ func factoryEnv(env func(string) string, getwd func() (string, error), note io.W
 			return nil, err
 		}
 	}
-	return placeEnv(env, p, note, refuse)
+	return placeEnv(env, p, note, refuse, with...)
 }
 
 // placeEnv returns env with SFY_HOME set to the factory that p finds, as factoryEnv says, and creates it where p finds none.
-func placeEnv(env func(string) string, p place, note io.Writer, refuse bool) (func(string) string, error) {
+func placeEnv(env func(string) string, p place, note io.Writer, refuse bool, with ...string) (func(string) string, error) {
 	userHome := env("HOME")
 	state := config.DefaultHome(userHome)
 	switch {
@@ -568,18 +575,21 @@ func placeEnv(env func(string) string, p place, note io.Writer, refuse bool) (fu
 			}
 		}
 		state = p.found
-		if state == "" {
-			made, err := config.CreateFactory(userHome, p.cwd, p.prefix)
-			if err != nil {
-				return nil, err
-			}
-			state = made
-			if len(p.others) > 0 {
-				_, _ = fmt.Fprintf(note, "sfy: this folder has another factory at %s. This command made its own, %s.\n", p.others[0], state)
-			}
-		}
 	case p.prefix != "":
 		return nil, &config.NoFactoryError{Prefix: p.prefix}
+	}
+	// The check of the bases comes first, so a refused folder leaves no new factory.
+	dirs, err := wantedBases(userHome, state, p.cwd, with)
+	if err != nil {
+		return nil, err
+	}
+	if state == "" {
+		if state, err = createFactory(userHome, p, note); err != nil {
+			return nil, err
+		}
+	}
+	if err := listBases(state, dirs, note); err != nil {
+		return nil, err
 	}
 	return func(key string) string {
 		if key == "SFY_HOME" {
@@ -587,6 +597,18 @@ func placeEnv(env func(string) string, p place, note io.Writer, refuse bool) (fu
 		}
 		return env(key)
 	}, nil
+}
+
+// createFactory creates the factory folder of the place p, and names on note another factory of the folder.
+func createFactory(userHome string, p place, note io.Writer) (string, error) {
+	state, err := config.CreateFactory(userHome, p.cwd, p.prefix)
+	if err != nil {
+		return "", err
+	}
+	if len(p.others) > 0 {
+		_, _ = fmt.Fprintf(note, "sfy: this folder has another factory at %s. This command made its own, %s.\n", p.others[0], state)
+	}
+	return state, nil
 }
 
 // Restart runs sfy restart for the factory folder that env names. The operator and the lead may run it.

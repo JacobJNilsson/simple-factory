@@ -54,6 +54,7 @@ type handFlag struct {
 var handFlags = []handFlag{
 	{command: "up", flag: "--headless"},
 	{command: "up", flag: "--new-factory"},
+	{command: "up", flag: "--with"},
 	{command: "restart", flag: "--update"},
 	{command: "restart", flag: "--headless"},
 	{command: "lead status", flag: "--ready"},
@@ -83,16 +84,17 @@ func (a app) run(args []string) int {
 		if len(args) > 1 {
 			flags = args[1:]
 		}
+		flags, with, valued := cutWith(flags)
 		set, ok := flagSet(flags, "--headless", "--new-factory")
-		if !ok {
-			return cli.Misuse(a.stderr, "usage: sfy up [--headless] [--new-factory]")
+		if !ok || !valued {
+			return cli.Misuse(a.stderr, "usage: sfy up [--headless] [--new-factory] [--with <folder>]...")
 		}
 		// An agent that runs sfy by accident must not start a second sfy. A registered agent counts as an agent.
 		if cli.Agent(a.getenv) != "" {
 			cli.PrintUsage(a.stderr)
 			return 1
 		}
-		return a.report(a.start(up.Mode{Headless: set["--headless"], NewFactory: set["--new-factory"]}))
+		return a.report(a.start(up.Mode{Headless: set["--headless"], NewFactory: set["--new-factory"], With: with}))
 	}
 	// The environment can be faked, so the allow rules of the settings are the real barrier. This check backs them up.
 	switch args[0] {
@@ -233,6 +235,23 @@ func (a app) runConfig(flags []string) int {
 		return a.report(up.ShowEnvTokens(a.getenv, a.stdout, a.stderr))
 	}
 	return cli.Misuse(a.stderr, "usage: sfy config [--json | --env-tokens]")
+}
+
+// cutWith takes each pair of --with and a folder out of args, and returns the other words and the folders in order.
+// It reports false for a --with without a folder.
+func cutWith(args []string) (rest, folders []string, ok bool) {
+	for i := 0; i < len(args); i++ {
+		if args[i] != "--with" {
+			rest = append(rest, args[i])
+			continue
+		}
+		i++
+		if i == len(args) || args[i] == "" || strings.HasPrefix(args[i], "--") {
+			return nil, nil, false
+		}
+		folders = append(folders, args[i])
+	}
+	return rest, folders, true
 }
 
 // flagSet reads args as flags from names, in any order. It reports false for any other word and for a repeated flag.

@@ -280,9 +280,21 @@ To share settings, prompts and skills between factories without a copy, put them
 /home/you/shared/team-defaults
 ```
 
+`sfy up --with <folder>` adds a folder to the file for you. Repeat the flag to add several. A later one wins over an earlier one, and a relative path becomes absolute. It adds only a folder that the file does not list, at the end of the file, and keeps the other lines. So it does not move a folder that the file lists already. When the sfy process runs already, sfy says that the settings apply after `sfy restart`.
+
+To give a set to each new factory, list it in the key `with` of `~/.sfy/config.toml`:
+
+```toml
+with = ["~/shared/team-defaults"]
+```
+
+A new factory lists the folders of `with` first and the folders of `--with` after them. A factory that exists does not change. The key counts only in this file, and a `~` at the start of a folder means your home folder.
+
 A later base wins over an earlier one. The factory folder, `~/.sfy`, each folder override and the local layer all win over every base. sfy reads the folders at each load, so a new or renamed file in a base counts without a change to `bases`.
 
 sfy skips empty lines and lines that start with `#`. It refuses a path that is not absolute, and it does not expand `~`. It refuses a folder that is missing or is not a folder. It refuses a folder that another user owns, that group or others can write, or that you cannot read and search. It refuses the factory folder, a folder that is listed twice, an override of the walk such as `~/.sfy`, and the local layer.
+
+`sfy up` checks each folder of `--with`, and of `with` for a new factory, before it creates or starts anything. A refused folder stops it with one line that names the folder and the fix.
 
 A refused line fails the load, and the error names the file and the line. `sfy restart` then keeps the old process. Only the `bases` file of the factory folder counts, so a base cannot name further bases. `sfy config` lists each `bases` file that sfy ignores, and `sfy up` and `sfy restart` warn about each one.
 

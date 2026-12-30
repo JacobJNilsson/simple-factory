@@ -323,6 +323,8 @@ func loadWithProcess(userTempDir func() (string, error), paths ...string) (Confi
 		merged = mergeTables(merged, raw)
 	}
 	merged, agentModels := splitAgentModels(merged)
+	// MachineWith alone reads this key, and only from the config.toml of ~/.sfy.
+	delete(merged, withKey)
 	c := defaults(userTempDir)
 	var text strings.Builder
 	if err := toml.NewEncoder(&text).Encode(merged); err != nil {
