@@ -148,9 +148,9 @@ func newParts(env func(string) string) (parts, error) {
 	}
 	agentPrefix := agentprefix.New(cfg.AgentPrefix, env("HOME"))
 	tempDirs := sessiontmp.Folders{Home: home, Root: config.TempRoot(env("HOME"))}
-	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
 	log := logAppender{path: filepath.Join(home, logName)}
 	warner := &envWarner{home: home, log: log}
+	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
 	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), launcher.Options{
 		Warn:     warner.warn,
 		Home:     home,

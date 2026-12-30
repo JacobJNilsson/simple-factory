@@ -100,21 +100,41 @@ func exists(t *testing.T, path string) bool {
 	return err == nil
 }
 
-func TestRemoveTakesTheFolderAndTheRecordAndAcceptsANameWithout(t *testing.T) {
+// remove sets the folder of the session of name aside and deletes it.
+func remove(t *testing.T, f sessiontmp.Folders, name string) {
+	t.Helper()
+	deletion, err := f.SetAside(name)
+	if err != nil {
+		t.Fatalf("SetAside: %s", err)
+	}
+	err = deletion()
+	if err != nil {
+		t.Fatalf("deletion: %s", err)
+	}
+}
+
+func TestANameGetsANewFolderWhileItsOldOneWaitsForTheDeletion(t *testing.T) {
 	f := folders(t)
-	dir := folderWithFile(t, f, "worker-t1")
+	first := folderWithFile(t, f, "worker-t1")
 
-	err := f.Remove("worker-t1")
+	deletion, err := f.SetAside("worker-t1")
 	if err != nil {
-		t.Fatalf("Remove: %s", err)
+		t.Fatalf("SetAside: %s", err)
 	}
-	err = f.Remove("worker-t1")
+	second, err := f.For("worker-t1")
 	if err != nil {
-		t.Fatalf("Remove of a name without a record: %s", err)
+		t.Fatalf("For: %s", err)
 	}
 
-	if exists(t, dir) || exists(t, filepath.Join(f.Home, "sessions", "worker-t1", "tmp-folder")) {
-		t.Error("the folder or its record stays")
+	if second == first || !exists(t, first+".old") {
+		t.Errorf("For gave %s and %s.old exists: %t, want a new folder and the old one", second, first, exists(t, first+".old"))
+	}
+	err = deletion()
+	if err != nil {
+		t.Fatalf("deletion: %s", err)
+	}
+	if exists(t, first+".old") || !exists(t, second) {
+		t.Error("want that the deletion takes the old folder only")
 	}
 }
 
@@ -160,23 +180,26 @@ func folderWithReadOnlyFolder(t *testing.T, f sessiontmp.Folders, name string) s
 	if err != nil {
 		t.Fatalf("Chmod: %s", err)
 	}
-	// A failed removal leaves the folder.
-	t.Cleanup(func() { _ = os.Chmod(readOnly, 0o700) })
+	// A failed test leaves the folder, also under the name with the ending.
+	t.Cleanup(func() {
+		_ = os.Chmod(readOnly, 0o700)
+		_ = os.Chmod(filepath.Join(dir+".old", "cache", "module"), 0o700)
+	})
 	return dir
 }
 
-func TestRemoveTakesAFolderThatHoldsAReadOnlyFolder(t *testing.T) {
+func TestADeletionTakesAFolderThatHoldsAReadOnlyFolder(t *testing.T) {
 	f := folders(t)
 	dir := folderWithReadOnlyFolder(t, f, "worker-t1")
 
-	err := f.Remove("worker-t1")
+	remove(t, f, "worker-t1")
 
-	if err != nil || exists(t, dir) {
-		t.Errorf("Remove gave %v and the folder exists: %t, want it gone", err, exists(t, dir))
+	if exists(t, dir) || exists(t, dir+".old") {
+		t.Error("the folder stays")
 	}
 }
 
-func TestRemoveChangesNothingBehindALink(t *testing.T) {
+func TestADeletionChangesNothingBehindALink(t *testing.T) {
 	f := folders(t)
 	dir := folderWithReadOnlyFolder(t, f, "worker-t1")
 	outside := t.TempDir()
@@ -190,7 +213,7 @@ func TestRemoveChangesNothingBehindALink(t *testing.T) {
 		t.Fatalf("Chmod: %s", err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(outside, 0o700) })
-	// The links lie in the read-only folder, so they are still there when Remove changes the modes.
+	// The links lie in the read-only folder, so they are still there when the deletion changes the modes.
 	readOnly := filepath.Join(dir, "cache", "module")
 	err = errors.Join(
 		os.Chmod(readOnly, 0o700),
@@ -202,10 +225,7 @@ func TestRemoveChangesNothingBehindALink(t *testing.T) {
 		t.Fatalf("links in the read-only folder: %s", err)
 	}
 
-	err = f.Remove("worker-t1")
-	if err != nil {
-		t.Fatalf("Remove: %s", err)
-	}
+	remove(t, f, "worker-t1")
 
 	folderAfter, err := os.Stat(outside)
 	if err != nil {
@@ -243,8 +263,8 @@ func TestAFolderThatCannotBeRemovedKeepsItsRecordForALaterTry(t *testing.T) {
 	}
 }
 
-// Each row puts a way out of the root in place of a session's folder. Remove must leave every file outside the root.
-func TestRemoveDeletesNothingOutsideTheRoot(t *testing.T) {
+// Each row puts a way out of the root in place of a session's folder. No call may delete a file outside the root.
+func TestNothingOutsideTheRootIsDeleted(t *testing.T) {
 	for name, escape := range map[string]func(f sessiontmp.Folders, dir, outside string) error{
 		"the record names another folder": func(f sessiontmp.Folders, _, outside string) error {
 			return os.WriteFile(filepath.Join(f.Home, "sessions", "worker-t1", "tmp-folder"), []byte(outside), 0o600)
@@ -276,7 +296,9 @@ func TestRemoveDeletesNothingOutsideTheRoot(t *testing.T) {
 			}
 
 			// Only the link at the root gives an error.
-			_ = f.Remove("worker-t1")
+			if deletion, err := f.SetAside("worker-t1"); err == nil {
+				_ = deletion()
+			}
 
 			after, err := filepath.Glob(filepath.Join(outside, "*"))
 			if err != nil {

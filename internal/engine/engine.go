@@ -176,7 +176,7 @@ type Engine struct {
 	runApplier func(func())
 	// lead gives the spec of a lead wake. Without it, the lead never wakes.
 	lead LeadSpecs
-	// background runs a launcher call outside the lock, so a slow lead start blocks no command or tick.
+	// background runs slow work outside the lock, such as a lead start, so it blocks no command or tick.
 	background func(func())
 	// leadStarting is true from a lead wake until its start returns, so no second wake starts a second lead.
 	leadStarting bool
@@ -214,7 +214,7 @@ func (e *Engine) SetLead(l LeadSpecs) {
 	e.lead = l
 }
 
-// SetBackground sets how the engine runs a launcher call outside its lock. New runs each call in a new goroutine.
+// SetBackground sets how the engine runs slow work outside its lock. New runs each call in a new goroutine.
 func (e *Engine) SetBackground(run func(func())) {
 	e.lock()
 	defer e.mu.Unlock()
@@ -307,8 +307,9 @@ func (e *Engine) dropEnvToken(name string) {
 
 // TempDirs removes the temporary folders of sessions.
 type TempDirs interface {
-	// Remove removes the folder of the session of name. A session without a folder gives nil.
-	Remove(name string) error
+	// SetAside takes the folder from the session of name and returns the call that deletes it.
+	// The deletion can take long, so the engine makes it outside its lock.
+	SetAside(name string) (func() error, error)
 	// Sweep removes the folder of each session whose name keep refuses.
 	Sweep(keep func(name string) bool) error
 }
@@ -320,14 +321,19 @@ func (e *Engine) SetTempDirs(d TempDirs) {
 	e.tempDirs = d
 }
 
-// dropTempDir removes the temporary folder of a session that ended. A failure goes to the log only, so it stops no task.
+// dropTempDir sets aside the temporary folder of a session that ended, and deletes it in the background.
+// A failure goes to the log only, so it stops no task.
 func (e *Engine) dropTempDir(name string) {
 	if e.tempDirs == nil {
 		return
 	}
-	if err := e.tempDirs.Remove(name); err != nil {
-		e.logf("removing the temporary folder of %s failed: %v", name, err)
+	what := "removing the temporary folder of " + name
+	deletion, err := e.tempDirs.SetAside(name)
+	if err != nil {
+		e.logf("%s failed: %v", what, err)
+		return
 	}
+	e.background(func() { e.logBackground(what, Safely(deletion)) })
 }
 
 // SweepTempDirs removes the temporary folders of the sessions whose task has no workspace.
