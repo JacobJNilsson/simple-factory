@@ -76,9 +76,14 @@ var folderModes = map[string]up.FolderMode{
 const folderUsage = "usage: sfy factory-folder [--create | --check] [--exact]"
 
 // noFactory lists the commands that need no factory folder, so a failed factory lookup does not stop them.
-var noFactory = []string{"--version", "help", "--help", "run", "hooks", "factories", "features"}
+var noFactory = []string{"--version", "help", "--help", "-h", "run", "hooks", "factories", "features"}
 
 func (a app) run(args []string) int {
+	// Help comes first, so a command line that asks for it starts nothing and writes nothing.
+	if usage, ok := cli.Help(args); ok {
+		_, _ = io.WriteString(a.stdout, usage)
+		return 0
+	}
 	if len(args) == 0 || args[0] == "up" {
 		var flags []string
 		if len(args) > 1 {
@@ -120,7 +125,7 @@ func (a app) run(args []string) int {
 		return a.runLeadStatus(args[2:])
 	}
 	switch args[0] {
-	case "--version", "help", "--help", "serve":
+	case "--version", "help", "--help", "-h", "serve":
 		if len(args) > 1 {
 			return cli.Misuse(a.stderr, fmt.Sprintf("%s takes no arguments", args[0]))
 		}
@@ -129,7 +134,7 @@ func (a app) run(args []string) int {
 	case "--version":
 		_, _ = fmt.Fprintln(a.stdout, version)
 		return 0
-	case "help", "--help":
+	case "help", "--help", "-h":
 		cli.PrintUsage(a.stdout)
 		return 0
 	case "features":
@@ -165,12 +170,7 @@ func (a app) run(args []string) int {
 		}
 		return a.report(up.Factories(a.getenv, a.stdout))
 	case "label":
-		err := up.Label(a.getenv, a.stdout, strings.Join(args[1:], " "))
-		var invalid *up.InvalidLabelError
-		if errors.As(err, &invalid) {
-			return cli.Misuse(a.stderr, err.Error())
-		}
-		return a.report(err)
+		return a.runLabel(args[1:])
 	case "factory-folder":
 		if !known {
 			return a.report(errors.New(folderUsage))
@@ -222,6 +222,30 @@ func (a app) runLeadStatus(flags []string) int {
 		return cli.Misuse(a.stderr, "usage: sfy lead status [--ready]")
 	}
 	return a.report(a.leadStatus(set["--ready"]))
+}
+
+// runLabel runs sfy label. Only an empty argument or --clear removes the label, so a call without words changes nothing.
+func (a app) runLabel(words []string) int {
+	var err error
+	switch {
+	case len(words) == 0:
+		err = up.ShowLabel(a.getenv, a.stdout)
+	case len(words) == 1 && words[0] == "--clear":
+		err = up.Label(a.getenv, a.stdout, "")
+	case len(words) == 1 && words[0] == "--undo":
+		err = up.UndoLabel(a.getenv, a.stdout)
+	default:
+		text, ok := cli.TextWords(words)
+		if !ok || len(text) == 0 {
+			return cli.Misuse(a.stderr, "usage: sfy label [<text>] [--clear] [--undo]")
+		}
+		err = up.Label(a.getenv, a.stdout, strings.Join(text, " "))
+	}
+	var invalid *up.InvalidLabelError
+	if errors.As(err, &invalid) {
+		return cli.Misuse(a.stderr, err.Error())
+	}
+	return a.report(err)
 }
 
 // runConfig runs sfy config. flags may be empty or hold one of --json and --env-tokens.

@@ -121,7 +121,10 @@ sfy keeps its state in `~/.sfy`:
 | `sfy lead command <text>` | Types a slash command, such as `/effort high`, into the lead when it waits for input. While the lead runs a turn, sfy holds the command until the turn ends. `sfy lead command --cancel` drops the held commands and the held texts of `sfy lead type`. sfy refuses `/clear`, `/reset`, `/new`, `/exit`, `/quit` and `/logout`. |
 | `sfy lead type <text>` | Types the text into the lead as a user turn. During a turn, Claude Code gives it to the lead after the current tool call. The text may span lines and may not start with `/`. sfy types the text at once. While the lead shows a permission prompt or a question, or a lead that sfy started has not proven its start, sfy holds it. After a lead start, sfy also holds the text until the lead's first hook report, for 30 seconds after the proof at most. sfy then types all held texts, oldest first. A clean stop, an sfy restart or `sfy down` hands held texts to the lead as messages from the operator. After a crash or SIGKILL, the next sfy process sends them as messages too. When sfy finds no sign that a typed text arrived, it types the text again. It types no held or repeated text until a hook shows whether the lead has a dialog open, and sends it as a message instead. A text that is too long to type also goes as a message. |
 | `sfy lead interrupt` | Presses Escape once in the lead while it runs a turn, which stops the turn. The lead reports a running turn at each tool call, so a second press works while the turn goes on. |
+| `sfy label [<text>]` | Shows the factory as `<text>` in `sfy status` and `sfy factories`. With no text, prints the label. `--clear` removes it, and `--undo` brings back the label from before the last change. |
 | `sfy help` | Lists every command. |
+
+`--help` or `-h` after a command prints its usage and changes nothing. A free text may not start with `-`, unless it holds a space or follows `--`.
 
 ## Send from a program
 
