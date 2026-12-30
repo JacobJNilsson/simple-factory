@@ -73,6 +73,10 @@ func TestParse(t *testing.T) {
 		{"lead command", []string{"lead", "command", "/effort", "high"}, protocol.Request{Command: "lead command", Args: []string{"/effort", "high"}}},
 		{"lead command cancel", []string{"lead", "command", "--cancel"}, protocol.Request{Command: "lead command", Args: []string{"--cancel"}}},
 		{"lead interrupt", []string{"lead", "interrupt"}, protocol.Request{Command: "lead interrupt"}},
+		{"send a text that starts with a dash", []string{"send", "lead", "- first point"}, protocol.Request{Command: "send", Args: []string{"lead", "- first point"}}},
+		{"feedback that starts with two dashes", []string{"task", "feedback", "t1", "-- see below"}, protocol.Request{Command: "task feedback", Args: []string{"t1", "-- see below"}}},
+		{"two dashes before a text", []string{"send", "lead", "--", "-x"}, protocol.Request{Command: "send", Args: []string{"lead", "-x"}}},
+		{"two dashes before a verdict", []string{"verdict", "fail", "--", "-x"}, protocol.Request{Command: "verdict fail", Body: "-x"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -103,6 +107,16 @@ func TestParseUnstickNeedsExactlyOneAgent(t *testing.T) {
 		_, err := parse(args, envOf(nil), strings.NewReader(""))
 		var ue *usageError
 		if !errors.As(err, &ue) {
+			t.Errorf("%v: err = %v, want a usage error", args, err)
+		}
+	}
+}
+
+func TestParseRefusesATextThatStartsWithAnUnknownOption(t *testing.T) {
+	for _, args := range [][]string{{"send", "lead", "--all"}, {"report", "done", "-x", "text"}, {"verdict", "pass", "--json"}, {"send", "lead", "--"}} {
+		_, err := parse(args, envOf(nil), strings.NewReader(""))
+
+		if ue := (*usageError)(nil); !errors.As(err, &ue) {
 			t.Errorf("%v: err = %v, want a usage error", args, err)
 		}
 	}
