@@ -81,8 +81,8 @@ type Config struct {
 	SessionRules map[string]map[string]any `toml:"session_rules"`
 	// Wake says which closed sessions sfy resumes when a message arrives for them, and how often.
 	Wake Wake `toml:"wake"`
-	// agentModels holds the models keys that name a claude agent other than the worker and the reviewer. It is nil when there are none.
-	agentModels map[string]string
+	// setModels holds each models key that a file sets, with its model. It is nil when no file sets one.
+	setModels map[string]string
 }
 
 // Wake holds the wake setting of each session kind and the cap on wakes of one session.
@@ -325,7 +325,7 @@ func loadWithProcess(userTempDir func() (string, error), paths ...string) (Confi
 		}
 		merged = mergeTables(merged, raw)
 	}
-	merged, agentModels := splitAgentModels(merged)
+	merged, setModels := splitAgentModels(merged)
 	// MachineWith alone reads this key, and only from the config.toml of ~/.sfy.
 	delete(merged, withKey)
 	c := defaults(userTempDir)
@@ -343,7 +343,7 @@ func loadWithProcess(userTempDir func() (string, error), paths ...string) (Confi
 	if err := checkValues(c); err != nil {
 		return Config{}, none, err
 	}
-	p, err := process.Parse(c.Provider, text.String())
+	p, err := process.Parse(c.Provider, process.SessionHarnesses(), text.String())
 	if err != nil {
 		return Config{}, none, err
 	}
@@ -356,46 +356,51 @@ func loadWithProcess(userTempDir func() (string, error), paths ...string) (Confi
 			return Config{}, none, err
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(agentModels)) {
-		if !slices.Contains(kinds, name) {
+	for _, name := range slices.Sorted(maps.Keys(setModels)) {
+		if !fixedModelKey(name) && !slices.Contains(kinds, name) {
 			return Config{}, none, &SettingError{Setting: "models." + name, Unknown: true}
 		}
 	}
-	c.agentModels = agentModels
+	c.setModels = setModels
 	return c, p, nil
 }
 
+// fixedModelKey reports whether the models key name is a field of Models.
+func fixedModelKey(name string) bool { return name == "lead" || name == "worker" || name == "reviewer" }
+
 // splitAgentModels takes each models key that names another agent than the lead, the worker and the reviewer out of the merged table.
-// Such a key holds the model of the claude agent of its name. The models table keeps the three fixed keys.
+// Such a key holds the model of the session agent of its name. The models table keeps the three fixed keys.
+// It also returns the model of each key that the table sets.
 func splitAgentModels(merged rawTable) (rawTable, map[string]string) {
 	models, ok := merged["models"].(map[string]any)
 	if !ok {
 		return merged, nil
 	}
-	var agents map[string]string
+	set := map[string]string{}
 	kept := map[string]any{}
 	for k, v := range models {
 		model, isText := v.(string)
-		if k == "lead" || k == "worker" || k == "reviewer" || !isText {
+		if isText {
+			set[k] = model
+		}
+		if fixedModelKey(k) || !isText {
 			kept[k] = v
-			continue
 		}
-		if agents == nil {
-			agents = map[string]string{}
-		}
-		agents[k] = model
 	}
 	out := maps.Clone(merged)
 	out["models"] = kept
-	return out, agents
+	return out, set
 }
 
-// ModelOf returns the model of the named claude agent: its models key, then the worker's or the reviewer's model.
-// A verdict agent falls back to the reviewer's model, and every other agent to the worker's model.
-func (c Config) ModelOf(agent string, verdict bool) string {
+// ModelOf returns the model of the named session agent on harness: its models key, when a file sets one.
+// Without one, a claude verdict agent gets the reviewer's model, and every other claude agent the worker's model.
+// An agent of another harness gets no model then.
+func (c Config) ModelOf(agent, harness string, verdict bool) string {
 	switch {
-	case c.agentModels[agent] != "":
-		return c.agentModels[agent]
+	case c.setModels[agent] != "":
+		return c.setModels[agent]
+	case harness != process.Claude:
+		return ""
 	case agent == "reviewer" || (verdict && agent != "worker"):
 		return c.Models.Reviewer
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/harness"
 )
 
@@ -26,13 +27,13 @@ func TestLookupFindsTheDefaultHarness(t *testing.T) {
 	}
 }
 
-func TestAdaptersHoldsOneAdapterForEachRegisteredHarness(t *testing.T) {
+func TestAdaptersHoldsOneAdapterForEachSessionHarness(t *testing.T) {
 	home := t.TempDir()
 
 	adapters := harness.Adapters(config.Config{}, home, "/bin/sfy", []string{home})
 
-	want := []string{harness.Default}
-	got := slices.Collect(maps.Keys(adapters))
+	want := process.SessionHarnesses()
+	got := slices.Sorted(maps.Keys(adapters))
 	if !slices.Equal(got, want) {
 		t.Fatalf("adapter names %v, want %v", got, want)
 	}

@@ -22,7 +22,7 @@ pass = "land"
 // setProcess makes the engine run the process that text merges onto the default.
 func (v env) setProcess(t *testing.T, text string) {
 	t.Helper()
-	p, err := process.Parse("claude", text)
+	p, err := process.Parse("claude", process.SessionHarnesses(), text)
 	if err != nil {
 		t.Fatal(err)
 	}

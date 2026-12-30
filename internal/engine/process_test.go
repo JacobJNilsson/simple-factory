@@ -28,7 +28,7 @@ fail.gate = { list = "build", round = true }
 func (v *env) seedGate(t *testing.T, text string) *fakeChecker {
 	t.Helper()
 	fc := v.seedChecked(t, task.Working, 0)
-	p, err := process.Parse("claude", text)
+	p, err := process.Parse("claude", process.SessionHarnesses(), text)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,8 @@
       "template-agent",
       "lead-type",
       "task-claim",
-      "up-with"
+      "up-with",
+      "config-harnesses"
     ]
   },
   "process": null

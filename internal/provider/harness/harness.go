@@ -17,6 +17,8 @@ import (
 
 // Client holds the functions and variable prefixes that sfy uses for one agent CLI.
 type Client struct {
+	// Lead is true when the agent CLI can run the lead.
+	Lead bool
 	// Adapter returns the provider of the factory in home. The sessions' hooks run bin, and their skills come from layers.
 	Adapter func(cfg config.Config, home, bin string, layers []string) provider.Provider
 	// EnvPrefixes are the prefixes of the variables that the agent CLI reads, which the sfy process passes on to its sessions.
@@ -44,6 +46,7 @@ const Default = process.Claude
 
 var clients = map[string]Client{
 	process.Claude: {
+		Lead:         true,
 		Adapter:      claude.New,
 		Check:        claude.CheckConfig,
 		EnvPrefixes:  claude.EnvPrefixes,
@@ -81,6 +84,9 @@ func Check(cfg config.Config, proc process.Process, home string, sources map[str
 	}
 	return nil
 }
+
+// Clients returns a copy of the registry: the client of each harness, keyed by harness name.
+func Clients() map[string]Client { return maps.Clone(clients) }
 
 // Lookup returns the client of the named harness. It reports false for a name with no adapter.
 func Lookup(name string) (Client, bool) {

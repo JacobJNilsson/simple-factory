@@ -20,14 +20,23 @@ func TestModelsTakeAKeyForEachClaudeAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.ModelOf("auditor", true); got != "opus" {
-		t.Errorf("model of auditor = %q, want opus", got)
+	cases := []struct {
+		agent, harness string
+		verdict        bool
+		want           string
+	}{
+		{"auditor", "claude", true, "opus"},
+		{"worker", "claude", false, "haiku"},
+		{"push", "claude", false, "haiku"},
+		{"worker", "other", false, "haiku"},
+		{"push", "other", false, ""},
+		{"reviewer", "other", true, ""},
 	}
-	if got := cfg.ModelOf("worker", false); got != "haiku" {
-		t.Errorf("model of worker = %q, want haiku", got)
-	}
-	if got := cfg.ModelOf("push", false); got != "haiku" {
-		t.Errorf("model of push = %q, want the worker's haiku", got)
+	for _, c := range cases {
+		got := cfg.ModelOf(c.agent, c.harness, c.verdict)
+		if got != c.want {
+			t.Errorf("model of %s on %s = %q, want %q", c.agent, c.harness, got, c.want)
+		}
 	}
 }
 

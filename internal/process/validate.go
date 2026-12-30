@@ -20,10 +20,8 @@ func ValidName(name string) bool {
 	return validName.MatchString(name) && !slices.Contains(reserved, name)
 }
 
-// Harnesses lists the four harness kinds.
-var Harnesses = []string{Claude, Shell, Lead, Operator}
-
 // harnessKeys lists the agent keys that apply to each harness, besides the keys that apply to all.
+// The entry of claude in this map and the two below it holds for every session harness.
 var harnessKeys = map[string][]string{
 	Claude:   {"prompt", "repo_prompt", "model", "session", "session_name", "like", "message", "permissions"},
 	Shell:    {"run", "permissions"},
@@ -94,7 +92,7 @@ type KeyError struct {
 
 func (e *KeyError) Error() string { return "process: " + e.Key + ": " + e.Msg }
 
-// PrefixError reports claude agents that share a session prefix without like, so their session names would collide.
+// PrefixError reports session agents that share a session prefix without like, so their session names would collide.
 type PrefixError struct {
 	Prefix string
 	Agents []string
@@ -119,9 +117,16 @@ func (p Process) validateAgent(a Agent) []error {
 	add := func(format string, args ...any) {
 		errs = append(errs, fmt.Errorf("process: agents.%s: "+format, append([]any{a.Name}, args...)...))
 	}
-	allowed, known := harnessKeys[a.Harness]
+	session := sessionHarness(a.Harness, p.sessionHarnesses)
+	// table is the harness whose entry in the three maps holds for the agent.
+	table := a.Harness
+	if session {
+		table = Claude
+	}
+	allowed, known := harnessKeys[table]
 	if !known {
-		add("unknown harness %q. A harness is %s", a.Harness, strings.Join(Harnesses, ", "))
+		harnesses := slices.Concat(p.sessionHarnesses, []string{Shell, Lead, Operator})
+		add("unknown harness %q. A harness is %s", a.Harness, strings.Join(harnesses, ", "))
 		return errs
 	}
 	for _, k := range a.Keys {
@@ -130,17 +135,22 @@ func (p Process) validateAgent(a Agent) []error {
 		}
 	}
 	for _, k := range a.Permissions.Keys {
-		if !slices.Contains(harnessPermissions[a.Harness], k) {
+		if !slices.Contains(harnessPermissions[table], k) {
 			add("the permission %s does not apply to the %s harness", k, a.Harness)
 		}
 	}
-	if !slices.Contains(harnessEnds[a.Harness], a.Ends) {
-		add("ends %q does not apply to the %s harness, which ends with %s", a.Ends, a.Harness, strings.Join(harnessEnds[a.Harness], " or "))
+	if !slices.Contains(harnessEnds[table], a.Ends) {
+		add("ends %q does not apply to the %s harness, which ends with %s", a.Ends, a.Harness, strings.Join(harnessEnds[table], " or "))
 	}
-	if a.Like != "" && p.Agents[a.Like].Harness != Claude {
-		add("like names %q, which is no claude agent", a.Like)
+	if a.Like != "" {
+		switch base := p.Agents[a.Like].Harness; {
+		case !sessionHarness(base, p.sessionHarnesses):
+			add("like names %q, which is no session agent", a.Like)
+		case base != a.Harness:
+			add("like names %q, which runs on the harness %s, so this agent cannot share its session", a.Like, base)
+		}
 	}
-	if a.Harness == Claude && a.Session != SessionTask && a.Session != SessionRound {
+	if session && a.Session != SessionTask && a.Session != SessionRound {
 		add("session %q must be task or round", a.Session)
 	}
 	if a.Receives != ReceivesPrevious && a.Receives != ReceivesAll {
@@ -157,14 +167,14 @@ func (p Process) validateAgent(a Agent) []error {
 	return errs
 }
 
-// validatePrefixes refuses a session prefix that is no valid name, and a prefix that two claude agents share.
+// validatePrefixes refuses a session prefix that is no valid name, and a prefix that two session agents share.
 // An agent with like runs in the session of the agent it copies, so it shares that prefix and sets none of its own.
 func (p Process) validatePrefixes() []error {
 	var errs []error
 	owners := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(p.Agents)) {
 		a := p.Agents[name]
-		if a.Harness != Claude {
+		if !sessionHarness(a.Harness, p.sessionHarnesses) {
 			continue
 		}
 		if a.Like != "" {

@@ -27,7 +27,6 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
-	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/harness"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
 	"github.com/JacobJNilsson/simple-factory/internal/safegit"
@@ -143,7 +142,7 @@ func newParts(env func(string) string) (parts, error) {
 		return parts{}, err
 	}
 	adapters := harness.Adapters(cfg, home, bin, layers)
-	if err := checkHarnesses(cfg, proc, adapters); err != nil {
+	if err := checkRegistered(cfg, proc, harness.Clients()); err != nil {
 		return parts{}, err
 	}
 	agentPrefix := agentprefix.New(cfg.AgentPrefix, env("HOME"))
@@ -232,20 +231,56 @@ func checkPrompts(proc process.Process, layers []string) error {
 	return errors.Join(errs...)
 }
 
-// checkHarnesses refuses a provider key or a claude agent whose session harness has no adapter.
-func checkHarnesses(cfg config.Config, proc process.Process, adapters map[string]provider.Provider) error {
-	if _, ok := adapters[cfg.Provider]; !ok {
-		return fmt.Errorf("config: provider %q has no adapter. sfy has an adapter for claude", cfg.Provider)
+// checkHarnesses refuses what checkRegistered refuses, and a provider whose client cannot run a lead.
+// sfy up, sfy restart and sfy config run it. Other commands of a running factory do not.
+func checkHarnesses(cfg config.Config, proc process.Process, clients map[string]harness.Client) error {
+	if err := checkRegistered(cfg, proc, clients); err != nil {
+		return err
+	}
+	if clients[cfg.Provider].Lead {
+		return nil
+	}
+	leads := slices.DeleteFunc(slices.Sorted(maps.Keys(clients)), func(name string) bool { return !clients[name].Lead })
+	return &harnessError{Key: providerKey, Harness: cfg.Provider, NoLead: true, Names: leads}
+}
+
+// checkRegistered refuses a provider key or a session agent whose harness has no client.
+func checkRegistered(cfg config.Config, proc process.Process, clients map[string]harness.Client) error {
+	registered := slices.Sorted(maps.Keys(clients))
+	if _, ok := clients[cfg.Provider]; !ok {
+		return &harnessError{Key: providerKey, Harness: cfg.Provider, Names: registered}
 	}
 	for _, name := range slices.Sorted(maps.Keys(proc.Agents)) {
 		a := proc.Agents[name]
 		if a.Role().RunsSession() {
-			if _, ok := adapters[a.Harness]; !ok {
-				return fmt.Errorf("process: agents.%s names the harness %q, which has no adapter", name, a.Harness)
+			if _, ok := clients[a.Harness]; !ok {
+				return &harnessError{Key: "agents." + name, Harness: a.Harness, Names: registered}
 			}
 		}
 	}
 	return nil
+}
+
+const providerKey = "provider"
+
+// harnessError reports a key that names a harness which sfy cannot use there.
+type harnessError struct {
+	// Key is provider, or agents.<name> for an agent of the process.
+	Key, Harness string
+	// NoLead is true when Harness has a client that cannot run the lead.
+	NoLead bool
+	// Names lists the registered harnesses. With NoLead, it lists those that can run the lead.
+	Names []string
+}
+
+func (e *harnessError) Error() string {
+	switch {
+	case e.NoLead:
+		return fmt.Sprintf("config: provider %q cannot run a lead. Set provider to %s, and set harness in an [agents.<name>] table to run that agent on %s", e.Harness, strings.Join(e.Names, " or "), e.Harness)
+	case e.Key == providerKey:
+		return fmt.Sprintf("config: provider %q has no adapter. sfy has an adapter for %s", e.Harness, strings.Join(e.Names, ", "))
+	}
+	return fmt.Sprintf("process: %s names the harness %q, which has no adapter. sfy has an adapter for %s", e.Key, e.Harness, strings.Join(e.Names, ", "))
 }
 
 // sessionHarnesses returns the harnesses of the agents of proc that run a session, sorted and each one once.
@@ -529,6 +564,9 @@ func Command(environ []string, env func(string) string, stdout, stderr io.Writer
 	if err != nil {
 		return err
 	}
+	if err := checkHarnesses(o.config, o.proc, harness.Clients()); err != nil {
+		return err
+	}
 	warnOldNames(o.warn, o.home, env("HOME"))
 	warnSkipped(o.warn, o.home, env("HOME"))
 	warnIgnoredBases(o.warn, o.home, env("HOME"))
@@ -649,6 +687,9 @@ func restartWith(u updater, environ []string, env func(string) string, stdout, s
 	if err != nil {
 		return err
 	}
+	if err := checkHarnesses(o.config, o.proc, harness.Clients()); err != nil {
+		return err
+	}
 	o.headless = headless
 	warnOldNames(o.warn, o.home, env("HOME"))
 	warnSkipped(o.warn, o.home, env("HOME"))
@@ -665,7 +706,7 @@ func newOptions(environ []string, env func(string) string, stdout, stderr io.Wri
 	if err := checkSocketPath(sock); err != nil {
 		return options{}, err
 	}
-	// newParts refused a provider with no adapter, and each adapter has a client.
+	// newParts refused a provider with no client.
 	client, _ := harness.Lookup(p.cfg.Provider)
 	return options{
 		home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg, proc: p.proc, bin: p.bin, environ: environ,

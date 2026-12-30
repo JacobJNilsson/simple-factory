@@ -11,7 +11,7 @@ import (
 // load decodes a factory's TOML text and merges it onto the default.
 func load(t *testing.T, text string) process.Process {
 	t.Helper()
-	p, err := process.Parse("claude", text)
+	p, err := process.Parse("claude", process.SessionHarnesses(), text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +204,9 @@ run = ["true"]`,
 		"an unknown harness": `
 [agents.gate]
 harness = "robot"`,
+		"a copy of an agent on another harness": `
+[agents.push]
+harness = "other"`,
 		"an unknown agent in a list": `
 [lists.build]
 agents = ["worker", "nobody", "reviewer"]`,
@@ -236,7 +239,7 @@ agents = ["spin"]
 pass = "looping"`,
 	}
 	for name, text := range cases {
-		p, err := process.Parse("claude", text)
+		p, err := process.Parse("claude", []string{"claude", "other"}, text)
 		if err == nil {
 			err = p.Validate(nil)
 		}

@@ -20,6 +20,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
+	"github.com/JacobJNilsson/simple-factory/internal/provider/harness"
 )
 
 // promptKinds are the kinds that sfy config lists prompt files for, in the order it prints them.
@@ -33,7 +34,7 @@ const hiddenValue = "<set>"
 // It reads files only and creates no factory. Each old name also gets a warning line on stderr.
 func ShowConfig(env func(string) string, stdout, stderr io.Writer) error {
 	home, userHome := config.Home(env), env("HOME")
-	cfg, proc, err := loadDefinition(home, userHome)
+	cfg, proc, err := loadShownDefinition(home, userHome)
 	if err != nil {
 		return err
 	}
@@ -101,6 +102,15 @@ func ShowConfig(env func(string) string, stdout, stderr io.Writer) error {
 		}
 	}
 	return nil
+}
+
+// loadShownDefinition is loadDefinition for sfy config, which also refuses what checkHarnesses refuses.
+func loadShownDefinition(home, userHome string) (config.Config, process.Process, error) {
+	cfg, proc, err := loadDefinition(home, userHome)
+	if err != nil {
+		return cfg, proc, err
+	}
+	return cfg, proc, checkHarnesses(cfg, proc, harness.Clients())
 }
 
 // ShowEnvTokens prints each running session of the factory that an older sfy started with its token in SFY_TOKEN, and a warning line on stderr for each.

@@ -312,11 +312,11 @@ func (s *sessions) specFor(t task.Task, agent, prompt string) session.Spec {
 		spec.TrustDir = s.repoFolder(t.Repo)
 	}
 	if spec.Kind == string(reviewer) {
-		spec.Model = t.ReviewerModelOr(cmp.Or(o.Model, s.cfg.ModelOf(o.Name, true)))
+		spec.Model = t.ReviewerModelOr(cmp.Or(o.Model, s.cfg.ModelOf(o.Name, o.Harness, true)))
 		spec.HasRepo = t.Repo != "" && o.RepoPrompt != ""
 		return spec
 	}
-	spec.Model = cmp.Or(o.Model, s.cfg.ModelOf(o.Name, false))
+	spec.Model = cmp.Or(o.Model, s.cfg.ModelOf(o.Name, o.Harness, false))
 	if s.isStartAgent(t, o.Name) {
 		spec.Model = t.WorkerModel(spec.Model)
 	}

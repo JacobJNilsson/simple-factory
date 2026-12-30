@@ -5,7 +5,7 @@ type Role int
 
 // The roles of an agent.
 const (
-	// RoleUnknown is the role of a missing agent, and of a harness and ends pair that Validate refuses.
+	// RoleUnknown is the role of a missing agent, and of an ends value that does not fit the harness.
 	RoleUnknown Role = iota
 	// RoleWork is a session agent that ends at done.
 	RoleWork
@@ -22,11 +22,11 @@ const (
 )
 
 // Role returns the agent's role, which its harness and ends decide.
+// Every harness other than shell, operator and lead counts as a session harness, and Validate refuses the unknown ones.
 func (a Agent) Role() Role {
-	if sessionHarness(a.Harness) {
-		return sessionRole(a.Ends)
-	}
 	switch {
+	case a.Harness != Shell && a.Harness != Operator && a.Harness != Lead:
+		return sessionRole(a.Ends)
 	case a.Harness == Shell && a.Ends == EndsDone:
 		return RoleShell
 	case a.Harness == Operator && a.Ends == EndsRelease:
@@ -58,9 +58,4 @@ func (r Role) RunsSession() bool {
 // HoldsSlot reports whether an agent of this role holds a worker slot when its slot key is not set.
 func (r Role) HoldsSlot() bool {
 	return r.RunsSession() || r == RoleShell
-}
-
-// sessionHarness reports whether the harness runs a session.
-func sessionHarness(harness string) bool {
-	return harness == Claude
 }

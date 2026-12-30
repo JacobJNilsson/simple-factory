@@ -11,13 +11,17 @@ import (
 	"strings"
 )
 
-// The harness kinds. Each agent names one.
+// The harness kinds. Each agent names one of these, or another session harness.
 const (
 	Claude   = "claude"
 	Shell    = "shell"
 	Lead     = "lead"
 	Operator = "operator"
 )
+
+// SessionHarnesses returns the built-in session harnesses, whose agents run in a session.
+// Each one has a client in the harness registry under the same name.
+func SessionHarnesses() []string { return []string{Claude} }
 
 // The targets that end a task's lists instead of naming another list.
 const (
@@ -60,13 +64,15 @@ type Process struct {
 	Agents map[string]Agent
 	Lists  map[string]List
 	Start  string
+	// sessionHarnesses holds the harness names that Parse got.
+	sessionHarnesses []string
 }
 
 // Agent is one step of a list. Its harness decides how sfy starts it and how it passes.
 type Agent struct {
 	Name    string
 	Harness string
-	// Prompt names the prompt file of a claude agent, or holds the note text of a lead agent.
+	// Prompt names the prompt file of a session agent, or holds the note text of a lead agent.
 	Prompt     string
 	RepoPrompt string
 	Model      string
@@ -197,7 +203,7 @@ func (p *Process) resolve(provider string) error {
 	names := slices.Sorted(maps.Keys(p.Agents))
 	for _, name := range names {
 		if a := p.Agents[name]; a.Like == "" {
-			p.Agents[name] = a.filled(provider)
+			p.Agents[name] = a.filled(provider, p.sessionHarnesses)
 		}
 	}
 	for _, name := range names {
@@ -212,13 +218,13 @@ func (p *Process) resolve(provider string) error {
 		if base.Like != "" {
 			return fmt.Errorf("process: agents.%s.like names %q, which copies another agent itself", name, a.Like)
 		}
-		p.Agents[name] = a.copyFrom(base).filled(provider)
+		p.Agents[name] = a.copyFrom(base).filled(provider, p.sessionHarnesses)
 	}
 	return nil
 }
 
 // filled returns the agent with the default of each key that it does not set.
-func (a Agent) filled(provider string) Agent {
+func (a Agent) filled(provider string, sessionHarnesses []string) Agent {
 	a.Harness = cmp.Or(a.Harness, provider)
 	a.Ends = cmp.Or(a.Ends, defaultEnds(a.Harness))
 	if !a.has("slot") {
@@ -226,7 +232,7 @@ func (a Agent) filled(provider string) Agent {
 	}
 	a.Feedback = cmp.Or(a.Feedback, FeedbackMessage)
 	a.Receives = cmp.Or(a.Receives, ReceivesPrevious)
-	if a.Harness == Claude {
+	if sessionHarness(a.Harness, sessionHarnesses) {
 		a.Prompt = cmp.Or(a.Prompt, a.Name)
 		a.Session = cmp.Or(a.Session, SessionTask)
 		a.SessionName = cmp.Or(a.SessionName, a.Name)
@@ -235,6 +241,11 @@ func (a Agent) filled(provider string) Agent {
 		a.Prompt = cmp.Or(a.Prompt, a.Name)
 	}
 	return a
+}
+
+// sessionHarness reports whether harness is one of the session harnesses.
+func sessionHarness(harness string, sessionHarnesses []string) bool {
+	return slices.Contains(sessionHarnesses, harness)
 }
 
 func defaultEnds(harness string) string {
