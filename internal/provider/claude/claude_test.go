@@ -829,20 +829,49 @@ func TestSandboxReachesTLSTrustServiceOnMacOnly(t *testing.T) {
 }
 
 func TestSandboxAllowsUnixSocketsInItsTempFolderOnMacOnly(t *testing.T) {
-	want := map[string][]string{
-		"darwin": {"/tmp/claude-501", "/private/tmp/claude-501"},
-		"linux":  nil,
-	}
-	for goos, sockets := range want {
+	// No folder lies at this path, so it has no second, resolved spelling.
+	const own = "/no-such-home/.sfy/tmp/abc123"
+	for _, tc := range []struct {
+		goos, tempDir string
+		sockets       []string
+	}{
+		{goos: "darwin", tempDir: own, sockets: []string{own}},
+		{goos: "darwin", sockets: []string{"/tmp/claude-501", "/private/tmp/claude-501"}},
+		{goos: "linux", tempDir: own},
+	} {
 		for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 			t.Setenv("HOME", t.TempDir())
 			home := t.TempDir()
-			p := claude.NewForOS(config.Config{}, home, bin, goos, 501)
-			command(t, p, spec)
-			s := readSettings(t, home, spec.Name)
-			if !slices.Equal(s.Sandbox.Network.AllowUnixSockets, sockets) {
-				t.Errorf("%s on %s: allowUnixSockets = %v, want %v", spec.Name, goos, s.Sandbox.Network.AllowUnixSockets, sockets)
+			p := claude.NewForOS(config.Config{}, home, bin, tc.goos, 501)
+			prepared := claude.Session(p, spec)
+			prepared.TempDir = tc.tempDir
+			_, err := p.Command(prepared)
+			if err != nil {
+				t.Fatalf("Command: %s", err)
 			}
+			s := readSettings(t, home, spec.Name)
+			if !slices.Equal(s.Sandbox.Network.AllowUnixSockets, tc.sockets) {
+				t.Errorf("%s on %s: allowUnixSockets = %v, want %v", spec.Name, tc.goos, s.Sandbox.Network.AllowUnixSockets, tc.sockets)
+			}
+		}
+	}
+}
+
+func TestOnlyWorkersAndReviewersUseTheirTempFolder(t *testing.T) {
+	both := []string{"CLAUDE_CODE_TMPDIR=/sfy/tmp/abc123", "TMPDIR=/sfy/tmp/abc123"}
+	p, _ := setupSandbox(t)
+	want := map[string][]string{"worker": both, "reviewer": both, "lead": nil}
+	for _, spec := range []session.Spec{worker(), reviewerSpec(), leadSpec()} {
+		s := claude.Session(p, spec)
+		s.TempDir = "/sfy/tmp/abc123"
+
+		cmd, err := p.Command(s)
+		if err != nil {
+			t.Fatalf("Command: %s", err)
+		}
+
+		if !slices.Equal(cmd.Env, want[spec.Kind]) {
+			t.Errorf("%s: Env %q, want %q", spec.Name, cmd.Env, want[spec.Kind])
 		}
 	}
 }

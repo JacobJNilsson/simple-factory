@@ -102,7 +102,7 @@ func Run(args []string) error {
 	}
 	env := listed
 	if !clean {
-		env = overlay(withoutToken(os.Environ()), listed)
+		env = Overlay(withoutToken(os.Environ()), listed)
 	}
 	err = start(filepath.Dir(file), cmd, env, record)
 	// The terminal closes with this process, so only the file keeps the error for the lead.
@@ -179,8 +179,8 @@ func lookPath(name string, env []string) (string, error) {
 	return exec.LookPath(name)
 }
 
-// overlay returns base with every key that extra sets replaced, so no key appears twice.
-func overlay(base, extra []string) []string {
+// Overlay returns base followed by extra, without the entries of base whose keys extra sets.
+func Overlay(base, extra []string) []string {
 	set := map[string]bool{}
 	for _, e := range extra {
 		k, _, _ := strings.Cut(e, "=")

@@ -25,7 +25,11 @@ func (l launcher) prepare(p provider.Provider, spec session.Spec) ([]string, err
 		role = strings.ReplaceAll(role, "<branch>", spec.Branch)
 	}
 	folder := filepath.Join(l.Home, "sessions", spec.Name)
-	cmd, err := p.Command(provider.Session{Spec: spec, Role: role, Folder: folder})
+	tempDir, err := l.tempDir(spec)
+	if err != nil {
+		return nil, err
+	}
+	cmd, err := p.Command(provider.Session{Spec: spec, Role: role, Folder: folder, TempDir: tempDir})
 	if err != nil {
 		return nil, err
 	}
@@ -49,9 +53,18 @@ func (l launcher) prepare(p provider.Provider, spec session.Spec) ([]string, err
 		}
 		env = append(env, inherited(slices.Concat(passEnv, cmd.Keep))...)
 	}
+	env = envrun.Overlay(env, cmd.Env)
 	// sfy run keeps the values out of argv, and the process becomes the agent CLI itself after the exec.
 	// Its record of that process lets the CLI read the token file from inside the session.
 	return envrun.Wrap(folder, env, clean, true, l.Bin, cmd.Argv)
+}
+
+// tempDir returns the session's own temporary folder. It returns "" for the lead, which keeps the operator's, and when l hands out none.
+func (l launcher) tempDir(spec session.Spec) (string, error) {
+	if spec.Kind == "lead" || l.TempDirs == nil {
+		return "", nil
+	}
+	return l.TempDirs.For(spec.Name)
 }
 
 // inherited returns the entries of sfy's environment that a clean worker or reviewer keeps: the basic shell variables and extra.

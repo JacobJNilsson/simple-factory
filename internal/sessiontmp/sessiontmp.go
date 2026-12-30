@@ -1,0 +1,119 @@
+// Package sessiontmp gives each worker and reviewer session a temporary folder of its own.
+package sessiontmp
+
+import (
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Folders hands out the temporary folders of one factory's sessions.
+type Folders struct {
+	// Home is the factory folder. It records the folder of each session in sessions/<name>/tmp-folder.
+	Home string
+	// Root holds the folders. All factories of a user share it.
+	Root string
+}
+
+// NotFolderError reports a root that holds a link or a file.
+type NotFolderError struct{ Path string }
+
+func (e *NotFolderError) Error() string {
+	return e.Path + " must be a folder, not a link or a file"
+}
+
+// For returns the temporary folder of the session of name, with mode 0700, and creates it when it is missing.
+// A name keeps its path, also after someone removed the folder.
+func (f Folders) For(name string) (string, error) {
+	if err := f.makeRoot(); err != nil {
+		return "", fmt.Errorf("sessiontmp: %w", err)
+	}
+	record := filepath.Join(f.Home, "sessions", name, "tmp-folder")
+	if dir, ok := f.recorded(record); ok {
+		err := os.Mkdir(dir, 0o700)
+		if err == nil {
+			return dir, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", fmt.Errorf("sessiontmp: %w", err)
+		}
+		// A link or a file at the path gets a new folder instead.
+		if st, err := os.Lstat(dir); err == nil && st.IsDir() {
+			return dir, nil
+		}
+	}
+	dir, err := f.create(record)
+	if err != nil {
+		return "", fmt.Errorf("sessiontmp: %w", err)
+	}
+	return dir, nil
+}
+
+// makeRoot creates the root with mode 0700. It refuses a link, which could point at a folder that other users or sessions read.
+func (f Folders) makeRoot() error {
+	// The factory folder can lie elsewhere, so the parent of the root may be missing.
+	if err := os.MkdirAll(filepath.Dir(f.Root), 0o700); err != nil {
+		return err
+	}
+	if err := os.Mkdir(f.Root, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	st, err := os.Lstat(f.Root)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		return &NotFolderError{Path: f.Root}
+	}
+	return os.Chmod(f.Root, 0o700)
+}
+
+// recorded returns the path in the record file, and false when the file holds no path of a folder directly below the root.
+func (f Folders) recorded(record string) (string, bool) {
+	b, err := os.ReadFile(record)
+	dir := string(b)
+	return dir, err == nil && dir == filepath.Join(f.Root, filepath.Base(dir))
+}
+
+// create makes a folder with a new random name and records it.
+// The record comes first, so a crash leaves no folder without a record.
+func (f Folders) create(record string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
+		return "", err
+	}
+	// Names are short, because a Unix socket path below the folder has a small limit.
+	// A name can be taken, so a few more tries follow.
+	for range 10 {
+		dir := filepath.Join(f.Root, strings.ToLower(rand.Text()[:6]))
+		if err := replaceFile(record, dir); err != nil {
+			return "", err
+		}
+		err := os.Mkdir(dir, 0o700)
+		if err == nil {
+			return dir, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("found no free folder name in %s", f.Root)
+}
+
+// replaceFile puts text in the file at path in one step, with mode 0600.
+func replaceFile(path, text string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "new-*")
+	if err != nil {
+		return err
+	}
+	// After the rename the temporary name is gone, so the removal then does nothing.
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, err = f.WriteString(text)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}

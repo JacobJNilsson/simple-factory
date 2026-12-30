@@ -201,6 +201,7 @@ func TestOneTaskReachesDoneThroughTheLoop(t *testing.T) {
 			checkNoTokenInSessions(t, home, "lead", "worker-t1", "review-t1-1")
 			checkGHTokenInSessions(t, home, "worker-t1", "review-t1-1")
 			checkPrefixKeptThePid(t, home, "worker-t1", "review-t1-1")
+			checkOwnTempFolders(t, home, "worker-t1", "review-t1-1")
 			return
 		}
 		time.Sleep(500 * time.Millisecond)
@@ -323,6 +324,21 @@ func checkGHTokenInSessions(t *testing.T, home string, names ...string) {
 		seen, _ := os.ReadFile(filepath.Join(home, "sessions", name, "seen-env"))
 		if !strings.Contains(string(seen), "GH_TOKEN="+fakeGHToken+"\n") {
 			t.Errorf("the environment of %s lacks GH_TOKEN", name)
+		}
+	}
+}
+
+// checkOwnTempFolders fails the test when a named session saw no temporary folder of its own, or when the lead saw one.
+func checkOwnTempFolders(t *testing.T, home string, names ...string) {
+	t.Helper()
+	// newRig puts HOME next to the factory folder.
+	root := filepath.Join(filepath.Dir(home), "u", ".sfy", "tmp")
+	for _, name := range append(names, "lead") {
+		seen, _ := os.ReadFile(filepath.Join(home, "sessions", name, "seen-env"))
+		env := "\n" + string(seen)
+		own := strings.Contains(env, "\nTMPDIR="+root) && strings.Contains(env, "\nCLAUDE_CODE_TMPDIR="+root)
+		if own != (name != "lead") {
+			t.Errorf("%s has a temporary folder below %s: %v", name, root, own)
 		}
 	}
 }

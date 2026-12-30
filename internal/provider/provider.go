@@ -12,8 +12,10 @@ type Session struct {
 	// Role is the session's prompt, with the task branch of Spec in place of each <branch>.
 	Role string
 	// Folder is the path of the session's folder, sessions/<name> in the factory folder.
-	// The folder may not exist yet. The provider creates it, and only after it accepts the session.
+	// The folder may not exist yet, so the provider creates it when it accepts the session.
 	Folder string
+	// TempDir is the session's own temporary folder. It is empty for the lead, and when the launcher hands out no folders.
+	TempDir string
 }
 
 // Command is how the agent CLI of one session runs. The core adds the session's token and environment to it.
@@ -23,6 +25,8 @@ type Command struct {
 	// Keep names the variables of sfy's environment that the agent CLI needs in a clean session, beyond the core's list.
 	// The lead's session is not clean, so Keep has no effect there.
 	Keep []string
+	// Env holds NAME=value entries that replace sfy's own values of those names. It is empty when the agent CLI needs none.
+	Env []string
 }
 
 // Provider turns a session into the command that runs the agent CLI.
