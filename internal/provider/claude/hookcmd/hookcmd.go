@@ -239,7 +239,7 @@ func workingHook(env func(string) string, stdin io.Reader, stderr io.Writer, cal
 }
 
 // toolDoneHook is the PostToolUse hook that tells sfy a tool call of the lead finished, so a prompt that the call needed is closed.
-// It has the same limits as workingHook.
+// It limits its report as workingHook does.
 func toolDoneHook(env func(string) string, stdin io.Reader, stderr io.Writer, caller func() protocol.Caller) int {
 	return reportMainConversation("hook tool-done", env, stdin, stderr, caller)
 }
