@@ -307,12 +307,12 @@ func (e *Engine) dropEnvToken(name string) {
 
 // TempDirs removes the temporary folders of sessions.
 type TempDirs interface {
-	// SetAside takes the folder from the session of name and returns the call that deletes it.
+	// SetAside takes the folder from the session of name and returns the call that deletes what is set aside.
 	// The deletion can take long, so the engine makes it outside its lock.
 	SetAside(name string) (func() error, error)
 	// Sweep sets aside the folder of each session whose name keep refuses.
 	Sweep(keep func(name string) bool) error
-	// DeleteSetAside deletes every folder that is set aside, also one that no session of this factory had.
+	// DeleteSetAside deletes what is due in every folder that is set aside, also one that no session of this factory had.
 	// It can take long, as the deletion of SetAside can.
 	DeleteSetAside() error
 }
@@ -324,7 +324,7 @@ func (e *Engine) SetTempDirs(d TempDirs) {
 	e.tempDirs = d
 }
 
-// dropTempDir sets aside the temporary folder of a session that ended, and deletes it in the background.
+// dropTempDir sets aside the temporary folder of a session that ended, and deletes what is set aside in the background.
 // A failure goes to the log only, so it stops no task.
 func (e *Engine) dropTempDir(name string) {
 	if e.tempDirs == nil {
@@ -345,8 +345,8 @@ func (e *Engine) deleteInBackground(what string, deletion func() error) {
 }
 
 // SweepTempDirs sets aside the temporary folders of the sessions whose task has no workspace.
-// It then deletes every folder that is set aside, in the background, so it returns before the folders are gone.
-// A crash, or a deletion that failed, leaves such a folder behind.
+// It then deletes what is set aside, in the background, so it returns before the deletion ends.
+// A crash, or a deletion that failed, leaves files in a folder that is set aside.
 func (e *Engine) SweepTempDirs() error {
 	e.lock()
 	defer e.mu.Unlock()
