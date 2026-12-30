@@ -277,6 +277,7 @@ func TestServeRemovesAtItsStartTheFoldersOfSessionsWithoutATask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("For: %s", err)
 	}
+	writeTestFile(t, filepath.Join(dir, "file"), "")
 	leftBehind := filepath.Join(config.TempRoot(userHome), "crashed.old")
 	writeTestFile(t, filepath.Join(leftBehind, "file"), "")
 	env := func(k string) string { return map[string]string{"HOME": userHome, "SFY_HOME": home}[k] }
@@ -295,14 +296,14 @@ func TestServeRemovesAtItsStartTheFoldersOfSessionsWithoutATask(t *testing.T) {
 		t.Errorf("Stat of the folder of a session without a task gave %v, want that it is gone", err)
 	}
 	// The deletion runs in the background, so it may end after the first answer.
-	for _, old := range []string{dir + ".old", leftBehind} {
+	for _, file := range []string{filepath.Join(dir+".old", "file"), filepath.Join(leftBehind, "file")} {
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			_, err := os.Stat(old)
+			_, err := os.Stat(file)
 			if errors.Is(err, fs.ErrNotExist) {
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("Stat of %s gave %v, want that it is gone", old, err)
+				t.Fatalf("Stat of %s gave %v, want that it is gone", file, err)
 			}
 		}
 	}

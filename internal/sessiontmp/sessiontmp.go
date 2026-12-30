@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // Folders hands out the temporary folders of one factory's sessions.
@@ -18,6 +19,10 @@ type Folders struct {
 	Home string
 	// Root holds the folders. All factories of a user share it.
 	Root string
+	// Now is the clock that dates a set aside folder. Zero means time.Now.
+	Now func() time.Time
+	// NewName names a new folder. Zero means a short random name.
+	NewName func() string
 }
 
 // NotFolderError reports a root that holds a link or a file.
@@ -29,13 +34,14 @@ func (e *NotFolderError) Error() string {
 
 // For returns the temporary folder of the session of name, with mode 0700, and creates it when it is missing.
 // Until SetAside, a name keeps its path, also after someone removed the folder.
+// A path whose name with the ending .old exists is taken, so the session then gets a new one.
 func (f Folders) For(name string) (string, error) {
 	if err := f.makeRoot(); err != nil {
 		return "", fmt.Errorf("sessiontmp: %w", err)
 	}
 	record := f.record(name)
 	// An unreadable record gets a new folder, as a missing one does.
-	if dir, _ := f.recorded(record); dir != "" {
+	if dir, _ := f.recorded(record); dir != "" && !isSetAside(dir) {
 		err := os.Mkdir(dir, 0o700)
 		if err == nil {
 			return dir, nil
@@ -55,11 +61,22 @@ func (f Folders) For(name string) (string, error) {
 	return dir, nil
 }
 
-// setAsideSuffix ends the name of a folder that waits for its deletion. No folder of For has a dot in its name.
+// setAsideSuffix ends the name of a folder that SetAside renamed. No folder of For has a dot in its name.
 const setAsideSuffix = ".old"
 
+// settleTime is how long an empty set aside folder stays.
+// An ending program can make the folder of its session again, and the deletion after this time takes that one too.
+const settleTime = time.Minute
+
+// isSetAside reports whether the folder at dir has a set aside folder beside it.
+// A later deletion then removes dir, so no session may get it.
+func isSetAside(dir string) bool {
+	_, err := os.Lstat(dir + setAsideSuffix)
+	return err == nil
+}
+
 // SetAside renames the folder of the session of name and removes its record, so For gives the name a new folder.
-// It returns the call that deletes the renamed folder. For a name without a folder, the call does nothing.
+// It returns the call that runs DeleteSetAside. For a name without a folder, the call does nothing.
 // The record stays when the folder cannot be renamed, so a later SetAside tries again.
 func (f Folders) SetAside(name string) (func() error, error) {
 	nothing := func() error { return nil }
@@ -70,9 +87,8 @@ func (f Folders) SetAside(name string) (func() error, error) {
 	}
 	deletion := nothing
 	if err == nil && dir != "" {
-		old := dir + setAsideSuffix
-		deletion = func() error { return f.deleteBelowRoot(old) }
-		err = f.renameBelowRoot(dir, old)
+		deletion = f.DeleteSetAside
+		err = f.renameBelowRoot(dir, dir+setAsideSuffix)
 	}
 	if err == nil {
 		err = os.Remove(record)
@@ -83,7 +99,9 @@ func (f Folders) SetAside(name string) (func() error, error) {
 	return deletion, nil
 }
 
-// DeleteSetAside deletes every folder in the root that SetAside renamed, also those of other factories.
+// DeleteSetAside goes through every folder in the root that SetAside renamed, also those of other factories.
+// It empties one that holds files. For one that is empty for longer than settleTime,
+// it removes the folder of the same name without the ending, and then the set aside folder.
 func (f Folders) DeleteSetAside() error {
 	if err := f.checkRoot(); err != nil {
 		return fmt.Errorf("sessiontmp: %w", err)
@@ -95,13 +113,87 @@ func (f Folders) DeleteSetAside() error {
 	var errs []error
 	for _, e := range entries {
 		if strings.HasSuffix(e.Name(), setAsideSuffix) {
-			errs = append(errs, f.deleteBelowRoot(filepath.Join(f.Root, e.Name())))
+			errs = append(errs, f.deleteOneSetAside(filepath.Join(f.Root, e.Name())))
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("sessiontmp: %w", err)
 	}
 	return nil
+}
+
+// deleteOneSetAside does the work of DeleteSetAside for the folder at old.
+// Another process may do the same at the same time, so a missing file is no error.
+func (f Folders) deleteOneSetAside(old string) error {
+	entries, readErr := os.ReadDir(old)
+	// The time comes after the list, so an emptying in between cannot make the folder look older.
+	st, err := os.Lstat(old)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	case !st.IsDir():
+		// SetAside renamed a link or a file that took the place of a folder.
+		return f.deleteBelowRoot(old)
+	case readErr != nil || len(entries) > 0:
+		return f.empty(old)
+	case f.now().Sub(st.ModTime()) <= settleTime:
+		return nil
+	}
+	if err := f.deleteBelowRoot(strings.TrimSuffix(old, setAsideSuffix)); err != nil {
+		return err
+	}
+	if err := os.Remove(old); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// empty deletes what the folder old holds, and then dates old, so settleTime starts.
+func (f Folders) empty(old string) error {
+	if err := f.checkRoot(); err != nil {
+		return err
+	}
+	err := removeEntries(old)
+	// A folder without the write permission, as in a Go module cache, keeps its files.
+	if errors.Is(err, fs.ErrPermission) {
+		makeWritable(old)
+		err = removeEntries(old)
+	}
+	if err == nil {
+		err = f.date(old)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// removeEntries deletes each file and folder in dir. A link goes, and its target stays.
+func removeEntries(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		errs = append(errs, os.RemoveAll(filepath.Join(dir, e.Name())))
+	}
+	return errors.Join(errs...)
+}
+
+// date sets the modification time of the folder at path to now.
+func (f Folders) date(path string) error {
+	now := f.now()
+	return os.Chtimes(path, now, now)
+}
+
+func (f Folders) now() time.Time {
+	if f.Now == nil {
+		return time.Now()
+	}
+	return f.Now()
 }
 
 // Sweep sets aside the folder of each recorded session whose name keep refuses. DeleteSetAside deletes these folders.
@@ -123,11 +215,24 @@ func (f Folders) Sweep(keep func(name string) bool) error {
 }
 
 // renameBelowRoot renames dir to old, both directly below the root. A missing dir needs no rename.
+// It dates a renamed folder, so an empty one stays for settleTime.
 func (f Folders) renameBelowRoot(dir, old string) error {
 	if err := f.checkRoot(); err != nil {
 		return err
 	}
 	err := os.Rename(dir, old)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// The time of a link's target must stay as it is.
+	st, err := os.Lstat(old)
+	if err == nil && st.IsDir() {
+		err = f.date(old)
+	}
+	// Another process may have removed the folder already.
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -246,7 +351,10 @@ func (f Folders) create(record string) (string, error) {
 	// Names are short, because a Unix socket path below the folder has a small limit.
 	// A name can be taken, so a few more tries follow.
 	for range 10 {
-		dir := filepath.Join(f.Root, strings.ToLower(rand.Text()[:6]))
+		dir := filepath.Join(f.Root, f.newName())
+		if isSetAside(dir) {
+			continue
+		}
 		if err := replaceFile(record, dir); err != nil {
 			return "", err
 		}
@@ -259,6 +367,13 @@ func (f Folders) create(record string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("found no free folder name in %s", f.Root)
+}
+
+func (f Folders) newName() string {
+	if f.NewName == nil {
+		return strings.ToLower(rand.Text()[:6])
+	}
+	return f.NewName()
 }
 
 // replaceFile puts text in the file at path in one step, with mode 0600.

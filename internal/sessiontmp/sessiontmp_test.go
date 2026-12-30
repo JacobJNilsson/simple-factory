@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/JacobJNilsson/simple-factory/internal/sessiontmp"
 )
@@ -133,15 +134,80 @@ func TestANameGetsANewFolderWhileItsOldOneWaitsForTheDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("deletion: %s", err)
 	}
-	if exists(t, first+".old") || !exists(t, second) {
-		t.Error("want that the deletion takes the old folder only")
+	if exists(t, filepath.Join(first+".old", "file")) || !exists(t, second) {
+		t.Error("want that the deletion empties the old folder only")
+	}
+}
+
+func TestAFolderThatIsMadeAgainGoesAfterAMinute(t *testing.T) {
+	f := folders(t)
+	// The clock is ahead of the file system, so a folder that keeps its own time looks an hour old.
+	now := time.Now().Add(time.Hour)
+	f.Now = func() time.Time { return now }
+	// The ended session's folder is empty, so no emptying dates it.
+	ended, err := f.For("worker-t1")
+	if err != nil {
+		t.Fatalf("For: %s", err)
+	}
+	running := folderWithFile(t, f, "worker-t2")
+	folderWithFile(t, f, "worker-t3")
+	remove(t, f, "worker-t1")
+	// The ending program makes its folder again.
+	err = os.Mkdir(ended, 0o700)
+	if err != nil {
+		t.Fatalf("Mkdir: %s", err)
+	}
+
+	now = now.Add(59 * time.Second)
+	err = f.DeleteSetAside()
+	if err != nil {
+		t.Fatalf("DeleteSetAside: %s", err)
+	}
+
+	if !exists(t, ended) || !exists(t, ended+".old") {
+		t.Error("a folder beside or with a young .old is gone")
+	}
+
+	now = now.Add(2 * time.Second)
+	// The end of another session deletes it too.
+	remove(t, f, "worker-t3")
+
+	if exists(t, ended) || exists(t, ended+".old") || !exists(t, filepath.Join(running, "file")) {
+		t.Error("want that only the folders of the ended session are gone")
+	}
+}
+
+func TestASessionNeverGetsANameThatIsSetAside(t *testing.T) {
+	f := folders(t)
+	names := []string{"aaaaaa", "aaaaaa", "bbbbbb"}
+	f.NewName = func() string {
+		name := names[0]
+		names = names[1:]
+		return name
+	}
+	first := folderWithFile(t, f, "worker-t1")
+	// A crash after the rename keeps the record.
+	err := os.Rename(first, first+".old")
+	if err != nil {
+		t.Fatalf("Rename: %s", err)
+	}
+
+	second, err := f.For("worker-t1")
+	if err != nil {
+		t.Fatalf("For: %s", err)
+	}
+
+	if want := filepath.Join(f.Root, "bbbbbb"); second != want {
+		t.Errorf("For gave %s, want %s", second, want)
 	}
 }
 
 // Two factories that start at the same time both delete every folder that is set aside.
 func TestDeleteSetAsideTakesTheSetAsideFoldersOfEveryFactory(t *testing.T) {
 	f := folders(t)
-	other := sessiontmp.Folders{Home: t.TempDir(), Root: f.Root}
+	now := time.Now()
+	f.Now = func() time.Time { return now }
+	other := sessiontmp.Folders{Home: t.TempDir(), Root: f.Root, Now: f.Now}
 	kept := folderWithFile(t, f, "worker-t1")
 	old := []string{folderWithReadOnlyFolder(t, f, "worker-t2"), folderWithReadOnlyFolder(t, other, "worker-t3")}
 	err := f.Sweep(func(name string) bool { return name == "worker-t1" })
@@ -153,12 +219,19 @@ func TestDeleteSetAsideTakesTheSetAsideFoldersOfEveryFactory(t *testing.T) {
 		t.Fatalf("Sweep of the other factory: %s", err)
 	}
 
-	second := make(chan error)
-	go func() { second <- other.DeleteSetAside() }()
-	err = f.DeleteSetAside()
+	// The first round empties the folders, and the second one removes them.
+	for range 2 {
+		second := make(chan error)
+		go func() { second <- other.DeleteSetAside() }()
+		err = f.DeleteSetAside()
 
-	if err := errors.Join(err, <-second); err != nil {
-		t.Fatalf("DeleteSetAside: %s", err)
+		if err := errors.Join(err, <-second); err != nil {
+			t.Fatalf("DeleteSetAside: %s", err)
+		}
+		if exists(t, filepath.Join(old[0]+".old", "cache")) {
+			t.Error("the files stay")
+		}
+		now = now.Add(2 * time.Minute)
 	}
 	for _, dir := range old {
 		if exists(t, dir+".old") {
@@ -226,7 +299,7 @@ func TestADeletionTakesAFolderThatHoldsAReadOnlyFolder(t *testing.T) {
 
 	remove(t, f, "worker-t1")
 
-	if exists(t, dir) || exists(t, dir+".old") {
+	if exists(t, dir) || exists(t, filepath.Join(dir+".old", "cache")) {
 		t.Error("the folder stays")
 	}
 }
