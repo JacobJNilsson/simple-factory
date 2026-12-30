@@ -28,7 +28,7 @@ func (e *NotFolderError) Error() string {
 }
 
 // For returns the temporary folder of the session of name, with mode 0700, and creates it when it is missing.
-// A name keeps its path, also after someone removed the folder.
+// Until SetAside, a name keeps its path, also after someone removed the folder.
 func (f Folders) For(name string) (string, error) {
 	if err := f.makeRoot(); err != nil {
 		return "", fmt.Errorf("sessiontmp: %w", err)
@@ -55,24 +55,32 @@ func (f Folders) For(name string) (string, error) {
 	return dir, nil
 }
 
-// Remove removes the folder of the session of name, and then its record. A name without a record has nothing to remove.
-// The record stays when the folder cannot be removed, so a later call tries again.
-func (f Folders) Remove(name string) error {
+// setAsideSuffix ends the name of a folder that waits for its deletion. No folder of For has a dot in its name.
+const setAsideSuffix = ".old"
+
+// SetAside renames the folder of the session of name and removes its record, so For gives the name a new folder.
+// It returns the call that deletes the renamed folder. For a name without a folder, the call does nothing.
+// The record stays when the folder cannot be renamed, so a later SetAside tries again.
+func (f Folders) SetAside(name string) (func() error, error) {
+	nothing := func() error { return nil }
 	record := f.record(name)
 	dir, err := f.recorded(record)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nothing, nil
 	}
+	deletion := nothing
 	if err == nil && dir != "" {
-		err = f.removeBelowRoot(dir)
+		old := dir + setAsideSuffix
+		deletion = func() error { return f.deleteBelowRoot(old) }
+		err = f.renameBelowRoot(dir, old)
 	}
 	if err == nil {
 		err = os.Remove(record)
 	}
 	if err != nil {
-		return fmt.Errorf("sessiontmp: %w", err)
+		return nil, fmt.Errorf("sessiontmp: %w", err)
 	}
-	return nil
+	return deletion, nil
 }
 
 // Sweep removes the folder of each recorded session whose name keep refuses.
@@ -86,15 +94,32 @@ func (f Folders) Sweep(keep func(name string) bool) error {
 		if keep(s.Name()) || !s.IsDir() {
 			continue
 		}
-		if err := f.Remove(s.Name()); err != nil {
+		deletion, err := f.SetAside(s.Name())
+		if err == nil {
+			err = deletion()
+		}
+		if err != nil {
 			errs = append(errs, fmt.Errorf("session %s: %w", s.Name(), err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// removeBelowRoot removes dir, which lies directly below the root. A link at dir goes, and its target stays.
-func (f Folders) removeBelowRoot(dir string) error {
+// renameBelowRoot renames dir to old, both directly below the root. A missing dir needs no rename.
+func (f Folders) renameBelowRoot(dir, old string) error {
+	if err := f.checkRoot(); err != nil {
+		return err
+	}
+	err := os.Rename(dir, old)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// checkRoot refuses a link or a file at the root. A link would lead a rename or a deletion outside it.
+// A missing root passes.
+func (f Folders) checkRoot() error {
 	st, err := os.Lstat(f.Root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -102,11 +127,19 @@ func (f Folders) removeBelowRoot(dir string) error {
 	if err != nil {
 		return err
 	}
-	// A link at the root would lead the removal outside it.
 	if !st.IsDir() {
 		return &NotFolderError{Path: f.Root}
 	}
-	err = os.RemoveAll(dir)
+	return nil
+}
+
+// deleteBelowRoot deletes dir, which lies directly below the root. A link at dir goes, and its target stays.
+// A missing dir gives no error, also when another process deletes it at the same time.
+func (f Folders) deleteBelowRoot(dir string) error {
+	if err := f.checkRoot(); err != nil {
+		return err
+	}
+	err := os.RemoveAll(dir)
 	// A folder without the write permission, as in a Go module cache, keeps its files.
 	if errors.Is(err, fs.ErrPermission) {
 		makeWritable(dir)
@@ -116,7 +149,7 @@ func (f Folders) removeBelowRoot(dir string) error {
 }
 
 // makeWritable gives the folder dir and each folder in it the mode 0700. It changes no mode outside dir.
-// It skips what it cannot change, because the removal that follows reports what stays.
+// It skips what it cannot change, because the deletion that follows reports what stays.
 func makeWritable(dir string) {
 	before, err := os.Lstat(dir)
 	if err != nil || !before.IsDir() {

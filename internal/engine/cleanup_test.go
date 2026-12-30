@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,27 +56,59 @@ func TestEndingASessionRemovesItsEnvToken(t *testing.T) {
 	}
 }
 
-// fakeTempDirs records the sessions whose temporary folder the engine removes.
+// fakeTempDirs records the sessions whose temporary folder the engine sets aside.
 type fakeTempDirs struct {
 	// recorded are the sessions that have a folder. Sweep asks about each.
 	recorded []string
-	removed  []string
-	err      error
+	setAside []string
+	// err fails SetAside.
+	err error
+	// deletion is what SetAside returns. Without it, the deletion does nothing.
+	deletion func() error
 }
 
-func (f *fakeTempDirs) Remove(name string) error {
-	f.removed = append(f.removed, name)
-	return f.err
+func (f *fakeTempDirs) SetAside(name string) (func() error, error) {
+	f.setAside = append(f.setAside, name)
+	if f.deletion == nil {
+		return func() error { return nil }, f.err
+	}
+	return f.deletion, f.err
 }
 
 func (f *fakeTempDirs) Sweep(keep func(string) bool) error {
 	var errs []error
 	for _, name := range f.recorded {
 		if !keep(name) {
-			errs = append(errs, f.Remove(name))
+			_, err := f.SetAside(name)
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func TestTheEndOfASessionDoesNotWaitForTheDeletionOfItsFolder(t *testing.T) {
+	v := newEnv(t)
+	release := make(chan struct{})
+	v.e.SetTempDirs(&fakeTempDirs{deletion: func() error {
+		<-release
+		return errors.New("disk failed")
+	}})
+	var deletions sync.WaitGroup
+	v.e.SetBackground(func(call func()) { deletions.Go(call) })
+	logs := v.logLines()
+	v.seed(t, task.Done, 1)
+
+	v.tick(t)
+	mustOK(t, v.run("lead", "", "status", ""))
+	close(release)
+	deletions.Wait()
+
+	log := strings.Join(logs(), "\n")
+	for _, name := range []string{"worker-t1", "review-t1-0", "review-t1-1"} {
+		if line := "removing the temporary folder of " + name + " failed: disk failed"; !strings.Contains(log, line) {
+			t.Errorf("log %q, want the line %q", log, line)
+		}
+	}
 }
 
 func TestTheCleanupOfADoneTaskRemovesTheFoldersAndGoesOnWhenARemovalFails(t *testing.T) {
@@ -88,8 +121,8 @@ func TestTheCleanupOfADoneTaskRemovesTheFoldersAndGoesOnWhenARemovalFails(t *tes
 	v.tick(t)
 
 	want := []string{"worker-t1", "review-t1-0", "review-t1-1"}
-	if !slices.Equal(dirs.removed, want) {
-		t.Fatalf("removed the folders of %v, want %v", dirs.removed, want)
+	if !slices.Equal(dirs.setAside, want) {
+		t.Fatalf("set aside the folders of %v, want %v", dirs.setAside, want)
 	}
 	if dir := v.state(t, "t1").Dir; dir != "" {
 		t.Errorf("the task keeps the workspace %s", dir)
@@ -118,8 +151,8 @@ func TestSweepTempDirsKeepsOnlyTheSessionsOfTasksWithAWorkspace(t *testing.T) {
 	}
 
 	want := []string{"worker-t2", "review-t2-1", "worker-t9", "other"}
-	if !slices.Equal(dirs.removed, want) {
-		t.Errorf("removed the folders of %v, want %v", dirs.removed, want)
+	if !slices.Equal(dirs.setAside, want) {
+		t.Errorf("set aside the folders of %v, want %v", dirs.setAside, want)
 	}
 }
 
