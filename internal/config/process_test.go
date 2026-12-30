@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/process"
 )
 
 // writeFactory writes config.d/50-gate.toml and config.toml into a factory folder below a fresh user home.
@@ -65,6 +66,19 @@ func TestLoadProcessLetsConfigTomlReplaceAList(t *testing.T) {
 	}
 	if agents, _ := p.Flatten("build"); !slices.Equal(agents, []string{"worker", "reviewer"}) {
 		t.Fatalf("build = %v, want config.toml's list", agents)
+	}
+}
+
+func TestQuickListOffLeavesTheDefaultProcess(t *testing.T) {
+	home, userHome := writeFactory(t, "", "quick_list = false\n")
+
+	cfg, p, err := config.LoadProcess(home, userHome)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.QuickList || !process.IsDefault(p) {
+		t.Fatalf("quick_list = %t, default process %t, want false and true", cfg.QuickList, process.IsDefault(p))
 	}
 }
 

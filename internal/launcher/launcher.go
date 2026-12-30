@@ -58,6 +58,8 @@ type Options struct {
 	// Layers are the folders that the role prompts come from, lowest first, as config.Layers returns them.
 	// Without layers, each session gets the built-in prompts.
 	Layers []string
+	// QuickList is true when the lead's prompt offers the list quick.
+	QuickList bool
 	// Bin is the path of the sfy binary. Each session starts through its run command and finds it first on PATH.
 	Bin string
 	// PassEnv names the variables of sfy's environment that workers and reviewers keep, unless their agent has its own list.

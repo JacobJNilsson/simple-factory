@@ -102,7 +102,7 @@ func (o options) restartHeadless(stopped, changes []string) error {
 // noteLead tells the running lead that sfy restarted, what changed in the definition, and where to read a changed prompt.
 // The request holds one sentence per line, so the sfy process can join the notes of several restarts.
 func (o options) noteLead(changes []string) error {
-	changed, err := lead.RecordPrompt(o.home, o.layers)
+	changed, err := lead.RecordPrompt(o.home, o.layers, o.config.QuickList)
 	if err != nil {
 		return err
 	}

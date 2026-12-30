@@ -98,6 +98,9 @@ func inherited(extra []string) []string {
 
 // role returns the prompt of a session. A spec with a Role takes that prompt, and its RepoRole part for a task with a repo.
 func (l launcher) role(spec session.Spec) (string, error) {
+	if spec.Kind == "lead" {
+		return prompts.Lead(l.Layers, l.QuickList)
+	}
 	if spec.Role == "" {
 		return prompts.Role(spec.Kind, l.Layers, spec.HasRepo)
 	}

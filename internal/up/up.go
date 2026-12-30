@@ -45,7 +45,7 @@ func (e *leadFailedError) Unwrap() error { return e.err }
 const serveSession = "sfy"
 
 func (o options) newLead() lead.Lead {
-	return lead.New(o.home, o.leadDir(), o.layers, o.config.Models.Lead, o.launcher)
+	return lead.New(o.home, o.leadDir(), o.layers, o.config.QuickList, o.config.Models.Lead, o.launcher)
 }
 
 // options holds what run needs, so tests can replace each part.
@@ -214,7 +214,7 @@ func (o options) ensure(inPlace bool) (started []string, leadAlive bool, err err
 		}
 		// A failed record stops here, before whoami runs and before a failed start gets its lead-failed text.
 		// Start and Command record again, which changes nothing.
-		if _, err := lead.RecordPrompt(o.home, o.layers); err != nil {
+		if _, err := lead.RecordPrompt(o.home, o.layers, o.config.QuickList); err != nil {
 			return nil, false, err
 		}
 		// The sfy process holds the operator's text until the lead sends a hook. A failed request must not stop the start.

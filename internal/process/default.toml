@@ -57,6 +57,14 @@ pass = [
   { list = "land" },
 ]
 
+# A list without a reviewer, for a task with no repo whose result a person sees whole.
+[lists.quick]
+agents = ["worker", "check"]
+
+[lists.quick.then]
+fail.check = { list = "quick", round = true }
+pass = "land"
+
 [lists.land]
 agents = ["integrate"]
 
