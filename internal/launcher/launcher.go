@@ -41,6 +41,12 @@ type Launcher interface {
 	TrustWarning(dir string) string
 }
 
+// TempDirs hands out the temporary folder of a session.
+type TempDirs interface {
+	// For returns the folder of the session of name, and creates it when it is missing.
+	For(name string) (string, error)
+}
+
 // Options holds the settings of a Launcher.
 type Options struct {
 	// Adapters holds the provider of each session harness, keyed by harness name.
@@ -60,6 +66,8 @@ type Options struct {
 	LeadWait time.Duration
 	// Prefix goes in front of each worker's and reviewer's command, and never in front of the lead's. Its zero value adds nothing.
 	Prefix agentprefix.Prefix
+	// TempDirs gives each worker and reviewer a temporary folder of its own. When it is nil, they get none.
+	TempDirs TempDirs
 	// Log gets one line for each failure that does not stop a call, such as a failed show. It may be nil.
 	Log io.Writer
 }

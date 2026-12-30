@@ -103,6 +103,9 @@ func FactoriesDir(userHome string) string {
 // DefaultHome returns the factory folder of the default factory, which is also the machine layer.
 func DefaultHome(userHome string) string { return filepath.Join(userHome, ".sfy") }
 
+// TempRoot returns the folder that holds the temporary folders of the sessions of every factory.
+func TempRoot(userHome string) string { return filepath.Join(DefaultHome(userHome), "tmp") }
+
 // defaultName is the name of the default factory, whose factory folder is DefaultHome.
 const defaultName = "default"
 

@@ -118,7 +118,13 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 		prompt = spec.ResumePrompt
 	}
 	message, role := textIn(s.Folder, "first-message.md", prompt), textIn(s.Folder, "role.md", s.Role)
-	path, err := a.writeSettings(spec, s.Folder, message, role)
+	// Claude Code puts its own files and the TMPDIR of sandboxed commands below CLAUDE_CODE_TMPDIR.
+	// Commands outside the sandbox inherit TMPDIR.
+	var env []string
+	if spec.Kind != "lead" && s.TempDir != "" {
+		env = []string{"CLAUDE_CODE_TMPDIR=" + s.TempDir, "TMPDIR=" + s.TempDir}
+	}
+	path, err := a.writeSettings(spec, s.Folder, s.TempDir, message, role)
 	if err != nil {
 		return provider.Command{}, err
 	}
@@ -152,7 +158,7 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 	}
 	argv = append(argv, conversation...)
 	// CLAUDE_CONFIG_DIR is the only variable that a subscription login needs, and only when it is set.
-	return provider.Command{Argv: append(argv, message.message()), Keep: []string{"CLAUDE_CONFIG_DIR"}}, nil
+	return provider.Command{Argv: append(argv, message.message()), Keep: []string{"CLAUDE_CONFIG_DIR"}, Env: env}, nil
 }
 
 // rulesKey returns the name that the session's session_rules and session_settings tables have: its agent, or its kind.
@@ -173,7 +179,8 @@ func own(list *[]string, factory []string) []string {
 
 // writeSettings creates the session folder dir and writes the session's settings file there. It returns the file's path.
 // The session may read the file of each long text of texts without a prompt, and may not edit it.
-func (a adapter) writeSettings(spec session.Spec, dir string, texts ...sessionText) (string, error) {
+// tempDir is the session's own temporary folder, or empty.
+func (a adapter) writeSettings(spec session.Spec, dir, tempDir string, texts ...sessionText) (string, error) {
 	allow, err := a.allow(spec)
 	if err != nil {
 		return "", fmt.Errorf("claude: %w", err)
@@ -221,7 +228,7 @@ func (a adapter) writeSettings(spec session.Spec, dir string, texts ...sessionTe
 		s.Permissions.DefaultMode = "acceptEdits"
 	default:
 		excluded := slices.Concat(pushCommands(spec.PushBranch), a.rules(rulesKey(spec), excludedCommandsKey), spec.ExcludedCommands, spec.UnsandboxedCommands)
-		if err := a.sandboxFor(&s, spec, excluded); err != nil {
+		if err := a.sandboxFor(&s, spec, tempDir, excluded); err != nil {
 			return "", err
 		}
 	}
@@ -319,7 +326,7 @@ func appendsExtra(key string) bool {
 
 // sandboxFor turns on the sandbox for s, with no fallback to unsandboxed commands. The excluded patterns run outside it.
 // A Linux sandbox ignores a write path that does not exist, so each one is created first.
-func (a adapter) sandboxFor(s *settings, spec session.Spec, excluded []string) error {
+func (a adapter) sandboxFor(s *settings, spec session.Spec, tempDir string, excluded []string) error {
 	allowWrite, denyRead := own(spec.AllowWrite, a.cfg.AllowWrite), own(spec.DenyRead, a.cfg.DenyRead)
 	for _, p := range allowWrite {
 		dir, err := expandHome(p)
@@ -344,10 +351,14 @@ func (a adapter) sandboxFor(s *settings, spec session.Spec, excluded []string) e
 	// Go programs on macOS verify certificates through a system service that the full network isolation blocks.
 	s.Sandbox.WeakerNetworkIsolation = a.goos == "darwin"
 	if a.goos == "darwin" {
-		// Go tests bind sockets in their temp folder. allowUnixSockets takes a folder as a prefix and stays narrower than allowAllUnixSockets.
-		s.Sandbox.Network = &network{AllowUnixSockets: []string{
-			fmt.Sprintf("/tmp/claude-%d", a.uid), fmt.Sprintf("/private/tmp/claude-%d", a.uid),
-		}}
+		// Go tests bind sockets in their temp folder, which is the session's folder when it has one.
+		// allowUnixSockets takes a folder as a prefix and stays narrower than allowAllUnixSockets.
+		sockets := []string{fmt.Sprintf("/tmp/claude-%d", a.uid), fmt.Sprintf("/private/tmp/claude-%d", a.uid)}
+		if tempDir != "" {
+			// macOS matches the resolved path, which differs when a folder above is a link.
+			sockets = slices.Compact([]string{tempDir, config.CanonicalPath(tempDir)})
+		}
+		s.Sandbox.Network = &network{AllowUnixSockets: sockets}
 	}
 	// The sandbox blocks the sfy socket, so the sfy commands run outside it. The allow rules keep the excluded calls narrow.
 	s.Sandbox.ExcludedCommands = append(sfyRules(spec.Kind), excluded...)

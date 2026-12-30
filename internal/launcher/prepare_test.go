@@ -340,6 +340,52 @@ func TestTheSessionTokenStaysOutOfTheEnvironmentAndArgv(t *testing.T) {
 	}
 }
 
+// tempDirs gives each session the folder /folders/<name>, or fails with err.
+type tempDirs struct{ err error }
+
+func (d tempDirs) For(name string) (string, error) { return "/folders/" + name, d.err }
+
+func TestOnlyWorkersAndReviewersGetTheirOwnTMPDIRInPlaceOfSfys(t *testing.T) {
+	tests := []struct {
+		spec    session.Spec
+		tempDir string
+		tmpdirs []string
+	}{
+		{spec: workerSpec(), tempDir: "/folders/worker-t1", tmpdirs: []string{"TMPDIR=/folders/worker-t1"}},
+		// The lead keeps what sfy run inherits, so its file names no TMPDIR.
+		{spec: leadSpec, tempDir: "", tmpdirs: nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.spec.Name, func(t *testing.T) {
+			p := &fakeProvider{}
+			o := testOptions(t, p, nil)
+			o.TempDirs = tempDirs{}
+			// The test sets it after testOptions, because t.TempDir reads TMPDIR.
+			t.Setenv("TMPDIR", "/tmp/of-sfy")
+
+			c := envruntest.Parse(t, argvOf(t, o, tc.spec))
+
+			tmpdirs := slices.DeleteFunc(c.Env, func(e string) bool { return !strings.HasPrefix(e, "TMPDIR=") })
+			if p.prepared.TempDir != tc.tempDir || !slices.Equal(tmpdirs, tc.tmpdirs) {
+				t.Errorf("TempDir %q and %q, want %q and %q", p.prepared.TempDir, tmpdirs, tc.tempDir, tc.tmpdirs)
+			}
+		})
+	}
+}
+
+func TestASessionWithoutItsTempFolderDoesNotStart(t *testing.T) {
+	full := errors.New("mkdir /folders: no space left")
+	m := &fakeMux{}
+	o := testOptions(t, &fakeProvider{}, nil)
+	o.TempDirs = tempDirs{err: full}
+
+	err := WithAdapters(m, o).Start(workerSpec())
+
+	if !errors.Is(err, full) || len(m.starts) != 0 {
+		t.Fatalf("err %v, starts %v, want the folder's error and no start", err, m.starts)
+	}
+}
+
 func TestEverySessionRecordsItsProcess(t *testing.T) {
 	for _, spec := range []session.Spec{workerSpec(), reviewerSpec(), leadSpec} {
 		if c := envruntest.Parse(t, argvOf(t, testOptions(t, &fakeProvider{}, nil), spec)); !c.Record {

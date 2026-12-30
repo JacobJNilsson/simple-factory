@@ -32,6 +32,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
 	"github.com/JacobJNilsson/simple-factory/internal/safegit"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
+	"github.com/JacobJNilsson/simple-factory/internal/sessiontmp"
 	"github.com/JacobJNilsson/simple-factory/internal/starthook"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/taskcheck"
@@ -149,7 +150,8 @@ func newParts(env func(string) string) (parts, error) {
 		Bin:      bin,
 		PassEnv:  cfg.PassEnv,
 		Adapters: adapters, Fallback: cfg.Provider, LeadWait: cfg.LeadStartTimeout, Prefix: agentPrefix,
-		Log: logAppender{path: filepath.Join(home, logName)},
+		Log:      logAppender{path: filepath.Join(home, logName)},
+		TempDirs: sessiontmp.Folders{Home: home, Root: config.TempRoot(env("HOME"))},
 	})
 	return parts{home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, move: move, launcher: l, agentPrefix: agentPrefix}, nil
 }

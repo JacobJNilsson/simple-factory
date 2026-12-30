@@ -176,7 +176,11 @@ func (p *fakeProvider) Command(s provider.Session) (provider.Command, error) {
 	p.prepared = s
 	p.spec = s.Spec
 	p.specs = append(p.specs, s.Spec)
-	return provider.Command{Argv: []string{"agent", "--flag"}, Keep: p.keep}, p.refuse
+	cmd := provider.Command{Argv: []string{"agent", "--flag"}, Keep: p.keep}
+	if s.TempDir != "" {
+		cmd.Env = []string{"TMPDIR=" + s.TempDir}
+	}
+	return cmd, p.refuse
 }
 
 func TestAFailedPreflightStartsNoSession(t *testing.T) {
