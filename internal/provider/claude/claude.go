@@ -220,7 +220,7 @@ func (a adapter) writeSettings(spec session.Spec, dir, tempDir string, texts ...
 	}
 	s.Permissions.DenyInsteadOfPrompting = spec.Kind != "lead"
 	// The working hook runs before every tool call. It makes sfy see a running turn again.
-	s.Hooks["PreToolUse"] = []hookGroup{{Hooks: []hook{a.hook("working")}}}
+	s.Hooks["PreToolUse"] = []hookGroup{{Hooks: []hook{a.preToolUseHook("working")}}}
 	switch {
 	case spec.Kind == "lead":
 		rules, err := a.pageRules()
@@ -229,7 +229,7 @@ func (a adapter) writeSettings(spec session.Spec, dir, tempDir string, texts ...
 		}
 		s.Permissions.Deny = append(s.Permissions.Deny, rules...)
 		// The merge guard blocks a hand push, merge or rebase in a no-merge repo. sfy task integrate refuses there too.
-		s.Hooks["PreToolUse"] = append(s.Hooks["PreToolUse"], hookGroup{Matcher: "Bash", Hooks: []hook{a.hook("merge-guard")}})
+		s.Hooks["PreToolUse"] = append(s.Hooks["PreToolUse"], hookGroup{Matcher: "Bash", Hooks: []hook{a.preToolUseHook("merge-guard")}})
 		// The tool-done hook runs after every tool call. It tells sfy that a prompt of the call closed.
 		s.Hooks["PostToolUse"] = []hookGroup{{Hooks: []hook{a.hook("tool-done")}}}
 	case spec.Unsandboxed:
@@ -447,6 +447,13 @@ func expandHome(p string) (string, error) {
 // hook builds a command hook. Claude Code runs the command through a shell, so a binary path with spaces is quoted.
 func (a adapter) hook(event string) hook {
 	return hook{Type: "command", Command: shellWord(a.sfyBin) + " hook " + event, Timeout: 10}
+}
+
+// preToolUseHook gets 60 seconds, because Claude Code refuses a tool call whose hook does not finish, and a busy machine starts sfy slowly.
+func (a adapter) preToolUseHook(event string) hook {
+	h := a.hook(event)
+	h.Timeout = 60
+	return h
 }
 
 // rewakeHook builds a command hook that runs in the background and wakes the agent when it exits with code 2.
