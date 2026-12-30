@@ -79,7 +79,7 @@ func TestSessionHarnessesNamesEachHarnessOfTheDefaultProcessOnce(t *testing.T) {
 	}
 }
 
-func TestCheckerHidesThePrivateFolderOfEveryFactory(t *testing.T) {
+func TestCheckerHidesThePrivateFolderOfEveryFactoryAndTheTempRoot(t *testing.T) {
 	userHome := t.TempDir()
 	other := filepath.Join(config.FactoriesDir(userHome), "other")
 	if err := os.MkdirAll(other, 0o700); err != nil {
@@ -94,6 +94,7 @@ func TestCheckerHidesThePrivateFolderOfEveryFactory(t *testing.T) {
 		filepath.Join(home, "private"),
 		filepath.Join(userHome, ".sfy", "private"),
 		filepath.Join(other, "private"),
+		filepath.Join(userHome, ".sfy", "tmp"),
 	} {
 		if !slices.Contains(r.Hidden, want) || !slices.Contains(r.Sandbox.DenyRead, want) {
 			t.Errorf("checker hides %v and denies %v, want both to hold %s", r.Hidden, r.Sandbox.DenyRead, want)

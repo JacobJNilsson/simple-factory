@@ -225,7 +225,7 @@ func TestLoadFactoryOfTheDefaultFolderReadsOneFile(t *testing.T) {
 func TestFactoryFilesOfTheDefaultFactoryLeaveOutStateDefinitionAndFactories(t *testing.T) {
 	home := userHome(t)
 	def := mkdir(t, home, ".sfy")
-	for _, name := range []string{"tasks", "outbox", "prompts", "local", "factories", "checks"} {
+	for _, name := range []string{"tasks", "outbox", "prompts", "local", "factories", "tmp", "checks"} {
 		mkdir(t, def, name)
 	}
 	for _, name := range []string{"config.toml", "notes.md", "sfy.log", "slot-wait.json", "queue-note.json", "knowledge.md"} {
@@ -361,7 +361,7 @@ func TestFactoryHomeFindsAFactoryByTheNameThatDescribeGives(t *testing.T) {
 	}
 }
 
-func TestHiddenFoldersNamesEveryFactorysSessionsAndPrivateFoldersAndTheArchive(t *testing.T) {
+func TestHiddenFoldersNamesEveryFactorysSessionsAndPrivateFoldersTheArchiveAndTheTempRoot(t *testing.T) {
 	home := userHome(t)
 	mkdir(t, config.FactoriesDir(home), "web")
 	mkdir(t, config.FactoriesDir(home), "api")
@@ -376,6 +376,7 @@ func TestHiddenFoldersNamesEveryFactorysSessionsAndPrivateFoldersAndTheArchive(t
 		filepath.Join(config.FactoriesDir(home), "web", "sessions"),
 		filepath.Join(config.FactoriesDir(home), "web", "private"),
 		filepath.Join(home, ".sfy", "archived-factories"),
+		filepath.Join(home, ".sfy", "tmp"),
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("HiddenFolders = %v, want %v", got, want)

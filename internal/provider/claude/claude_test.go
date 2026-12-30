@@ -37,6 +37,7 @@ type settings struct {
 		} `json:"network"`
 		Filesystem struct {
 			DenyRead   []string `json:"denyRead"`
+			AllowRead  []string `json:"allowRead"`
 			AllowWrite []string `json:"allowWrite"`
 		} `json:"filesystem"`
 	} `json:"sandbox"`
@@ -717,7 +718,7 @@ func TestWorkerAndReviewerSandboxHidesEveryFactorysSessionsAndPrivateFoldersAndT
 			filepath.Join(home, "sessions"), filepath.Join(home, "private"),
 			filepath.Join(userHome, ".sfy", "sessions"), filepath.Join(userHome, ".sfy", "private"),
 			filepath.Join(other, "sessions"), filepath.Join(other, "private"),
-			filepath.Join(userHome, ".sfy", "archived-factories"),
+			filepath.Join(userHome, ".sfy", "archived-factories"), filepath.Join(userHome, ".sfy", "tmp"),
 		}
 		if !slices.Equal(deny, want) {
 			t.Errorf("%s denyRead = %v, want %v", spec.Name, deny, want)
@@ -741,11 +742,52 @@ func TestWorkerAndReviewerSandboxNamesTheOwnFactoryFoldersFirstAndOnce(t *testin
 		want := []string{
 			filepath.Join(home, "sessions"), filepath.Join(home, "private"),
 			filepath.Join(userHome, ".sfy", "sessions"), filepath.Join(userHome, ".sfy", "private"),
-			filepath.Join(userHome, ".sfy", "archived-factories"),
+			filepath.Join(userHome, ".sfy", "archived-factories"), filepath.Join(userHome, ".sfy", "tmp"),
 		}
 		if !slices.Equal(deny, want) {
 			t.Errorf("%s denyRead = %v, want %v", spec.Name, deny, want)
 		}
+	}
+}
+
+func TestSandboxOpensOnlyTheSessionsOwnTempFolder(t *testing.T) {
+	const own = "/no-such-home/.sfy/tmp/abc123"
+	for _, tc := range []struct {
+		name, goos, tempDir string
+		allowRead           []string
+		deniedShared        []string
+	}{
+		{name: "linux", goos: "linux", tempDir: own, allowRead: []string{own}, deniedShared: []string{"/tmp/claude-501"}},
+		{name: "darwin", goos: "darwin", tempDir: own, allowRead: []string{own}, deniedShared: []string{"/tmp/claude-501", "/private/tmp/claude-501"}},
+		{name: "no folder", goos: "darwin"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			userHome := os.Getenv("HOME")
+			home := t.TempDir()
+			p := claude.NewForOS(config.Config{}, home, bin, tc.goos, 501)
+			spec := worker()
+			prepared := claude.Session(p, spec)
+			prepared.TempDir = tc.tempDir
+
+			_, err := p.Command(prepared)
+			if err != nil {
+				t.Fatalf("Command: %s", err)
+			}
+
+			files := readSettings(t, home, spec.Name).Sandbox.Filesystem
+			if !slices.Equal(files.AllowRead, tc.allowRead) {
+				t.Errorf("allowRead = %v, want %v", files.AllowRead, tc.allowRead)
+			}
+			want := append([]string{
+				filepath.Join(home, "sessions"), filepath.Join(home, "private"),
+				filepath.Join(userHome, ".sfy", "sessions"), filepath.Join(userHome, ".sfy", "private"),
+				filepath.Join(userHome, ".sfy", "archived-factories"), filepath.Join(userHome, ".sfy", "tmp"),
+			}, tc.deniedShared...)
+			if !slices.Equal(files.DenyRead, want) {
+				t.Errorf("denyRead = %v, want %v", files.DenyRead, want)
+			}
+		})
 	}
 }
 
@@ -1224,6 +1266,29 @@ func TestSessionSettingsSandboxAddsAKeyAndKeepsSfysSandbox(t *testing.T) {
 	network, _ := box["network"].(map[string]any)
 	if domains, ok := network["allowedDomains"].([]any); !ok || len(domains) != 1 || domains[0] != "example.com" {
 		t.Errorf("sandbox.network %v, want the extra allowedDomains", network)
+	}
+}
+
+func TestSessionSettingsAllowReadFollowsTheSessionsOwnTempFolder(t *testing.T) {
+	const own = "/no-such-home/.sfy/tmp/abc123"
+	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	cfg := config.Config{SessionSettings: map[string]map[string]any{"worker": {
+		"sandbox": map[string]any{"filesystem": map[string]any{"allowRead": []any{"/opt/data"}}},
+	}}}
+	p := claude.New(cfg, home, bin, []string{home})
+	spec := worker()
+	prepared := claude.Session(p, spec)
+	prepared.TempDir = own
+
+	_, err := p.Command(prepared)
+	if err != nil {
+		t.Fatalf("Command: %s", err)
+	}
+
+	got := readSettings(t, home, spec.Name).Sandbox.Filesystem.AllowRead
+	if want := []string{own, "/opt/data"}; !slices.Equal(got, want) {
+		t.Errorf("allowRead = %v, want %v", got, want)
 	}
 }
 
