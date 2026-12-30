@@ -1,5 +1,6 @@
 // Package delivery gives notes and new-message notes to agent sessions.
 // It types the operator's text at once, also into a running turn.
+// After a start of the lead, that text waits for the lead's first hook report, for startHold at most.
 // It types nothing while a permission prompt or a question menu is open, or a session that sfy started has not proven its start.
 // The proof is a hook report from the session, or the provider's proof for a session that is alive.
 // It types the text that a note hook took, when no other hook reports within signWait or the session reports that it is idle.
@@ -43,6 +44,9 @@ const (
 	// requeueWait is how long messages stay unread outside the note file before sfy puts them in it again.
 	// A hook empties the file before it reports the take, so the wait outlasts the 10 seconds that Claude Code gives a hook.
 	requeueWait = 30 * time.Second
+	// startHold is how long the operator's text waits for the lead's first hook report after sfy saw the proof of the start.
+	// The proof can come before the agent takes input, and a report may never come.
+	startHold = 30 * time.Second
 
 	// lead is the one receiver that gets messages from other agents as blocks of data.
 	lead = "lead"
@@ -158,6 +162,10 @@ type session struct {
 	markerFailed bool
 	// starting is true from a start of the session until its proof. It holds the input when the store cannot keep the marker.
 	starting bool
+	// awaitsHook is true from a start of the lead until its first hook report.
+	awaitsHook bool
+	// provenAt is when sfy saw the proof of the latest start.
+	provenAt time.Time
 	lastNote time.Time
 	// hookedAt is when sfy queued unread messages in the note file for the session's hook. It is zero when no hook is due.
 	hookedAt time.Time
@@ -299,7 +307,8 @@ func (d *Delivery) unproven(name string) bool {
 
 // proven records that the latest start of the session runs.
 func (d *Delivery) proven(name string) {
-	d.session(name).starting = false
+	s := d.session(name)
+	s.starting, s.provenAt = false, d.d.Now()
 	if err := d.d.Mailbox.SetStartUnproven(name, false); err != nil {
 		d.logf("removing the start marker of %s failed: %v", name, err)
 	}
@@ -348,7 +357,8 @@ func (d *Delivery) Ended(name string) {
 // Starting records that sfy starts the session anew, so no dialog is open and sfy types nothing until the start is proven.
 func (d *Delivery) Starting(name string) {
 	d.closeDialog(name)
-	d.session(name).starting = true
+	s := d.session(name)
+	s.starting, s.awaitsHook = true, name == lead
 	if err := d.d.Mailbox.SetStartUnproven(name, true); err != nil {
 		d.logf("writing the start marker of %s failed: %v", name, err)
 	}
@@ -375,7 +385,7 @@ func (d *Delivery) Restarted(name, text string) error {
 // hookSession returns the state of a session whose hook reports now.
 func (d *Delivery) hookSession(name string) *session {
 	s := d.session(name)
-	s.heard = true
+	s.heard, s.awaitsHook = true, false
 	d.proven(name)
 	return s
 }
@@ -516,7 +526,8 @@ func (d *Delivery) Command(name, text string) (Outcome, error) {
 	return Held, nil
 }
 
-// Text types plain text of the operator at once, behind any held text, unless HoldReason names why it must wait.
+// Text types plain text of the operator at once, behind any held text, unless TextHoldReason names why it must wait.
+// So after a start of the lead, the text waits for the lead's first hook report.
 // A held command does not delay it. The log holds no part of the text.
 func (d *Delivery) Text(name, text string) (Outcome, error) {
 	if !d.reachable(name) {
@@ -533,7 +544,7 @@ func (d *Delivery) Text(name, text string) (Outcome, error) {
 	if err := d.d.Mailbox.SaveText(held); err != nil {
 		return Given, err
 	}
-	if reason := d.HoldReason(name); reason != "" {
+	if reason := d.TextHoldReason(name); reason != "" {
 		d.logf("text held for %s: %s", name, reason)
 		return Held, nil
 	}
@@ -545,7 +556,21 @@ func (d *Delivery) Text(name, text string) (Outcome, error) {
 	return outcome, err
 }
 
-// HoldReason says why sfy holds the operator's text for the session. It is empty when sfy types a text at once.
+// TextHoldReason says why sfy holds the operator's text for the session. It is empty when sfy types a text at once.
+// It names every reason of HoldReason, and also a lead start that waits for its first hook report.
+// A registered lead waits for no report, because sfy did not start it.
+func (d *Delivery) TextHoldReason(name string) string {
+	if reason := d.HoldReason(name); reason != "" {
+		return reason
+	}
+	s := d.session(name)
+	if s.awaitsHook && !d.d.Registered() && d.d.Now().Sub(s.provenAt) < startHold {
+		return startingReason
+	}
+	return ""
+}
+
+// HoldReason says why sfy types nothing into the session. It is empty when sfy may type.
 func (d *Delivery) HoldReason(name string) string {
 	switch {
 	case d.dialogOpen(name):
@@ -559,7 +584,7 @@ func (d *Delivery) HoldReason(name string) string {
 // typeTexts types every held text, oldest first, unless the session must not get one now. It reports whether it tried to type any.
 // A text stays held until its send succeeds. A failed send ends the run, so no later text overtakes it.
 func (d *Delivery) typeTexts(name string, s *session) (bool, error) {
-	if d.HoldReason(name) != "" {
+	if d.TextHoldReason(name) != "" {
 		return false, nil
 	}
 	held, err := d.heldTexts(name, "typed")
@@ -867,6 +892,10 @@ func (d *Delivery) tickOne(name string) error {
 		}
 	}
 	errs := []error{d.checkSigns(name, s, down)}
+	// startHold counts from the proof, so the tick looks for it also while no text waits.
+	if s.awaitsHook {
+		d.unproven(name)
+	}
 	// A held text waits for no report: sfy's own interrupt closes a dialog with none, and an earlier sfy process may have held it.
 	if d.TextCount(name) > 0 && d.reachable(name) {
 		_, err := d.typeTexts(name, s)
