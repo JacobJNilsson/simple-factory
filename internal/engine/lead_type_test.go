@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLeadTypeTypesTwoTextsInARowIntoALeadThatWaits(t *testing.T) {
@@ -23,16 +24,21 @@ func TestLeadTypeTypesTwoTextsInARowIntoALeadThatWaits(t *testing.T) {
 }
 
 func TestLeadTypeNamesWhyItHoldsTheTextForAStartingLead(t *testing.T) {
+	const held = "The lead does not wait for input now. sfy types the text when it waits. Reason: the lead is starting."
+	text := []string{"lead: Web: early"}
 	tests := []struct {
 		name  string
 		start func(t *testing.T) env
+		// atOnce is what sfy types before the lead's first hook report.
+		atOnce []string
+		answer string
 	}{
 		{"sfy up started the lead", func(t *testing.T) env {
 			v := newEnv(t)
 			v.l.unproven = map[string]bool{"lead": true}
 			mustOK(t, v.run("", "", "starting", ""))
 			return v
-		}},
+		}, nil, held},
 		{"sfy woke the lead", func(t *testing.T) env {
 			v := goneLead(t, true, true)
 			mustOK(t, v.run("", "", "send", "", "lead", "hello"))
@@ -40,7 +46,25 @@ func TestLeadTypeNamesWhyItHoldsTheTextForAStartingLead(t *testing.T) {
 			v.l.dead, v.l.unproven = nil, map[string]bool{"lead": true}
 			v.startLead()
 			return v.env
-		}},
+		}, nil, held},
+		{"the lead is ready before its first hook", func(t *testing.T) env {
+			v := newEnv(t)
+			mustOK(t, v.run("", "", "starting", ""))
+			return v
+		}, nil, held},
+		{"the lead registers after a start", func(t *testing.T) env {
+			v := newEnv(t)
+			mustOK(t, v.run("", "", "starting", ""))
+			v.e.SetRegistration(&fakeRegistration{registered: true})
+			return v
+		}, text, "Typed the text."},
+		{"the lead was ready 30 seconds ago and sent no hook", func(t *testing.T) env {
+			v := newEnv(t)
+			mustOK(t, v.run("", "", "starting", ""))
+			v.tick(t)
+			v.clock.now = v.clock.now.Add(30 * time.Second)
+			return v
+		}, text, "Typed the text."},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -50,16 +74,59 @@ func TestLeadTypeNamesWhyItHoldsTheTextForAStartingLead(t *testing.T) {
 			a := v.run("", "", "lead type", "Web: early")
 
 			mustOK(t, a)
-			const want = "The lead does not wait for input now. sfy types the text when it waits. Reason: the lead is starting."
-			if len(v.l.sent) != before || a.Text != want {
-				t.Fatalf("typed %q, text %q", v.l.sent[before:], a.Text)
+			got := unmarked(v.l.sent[before:])
+			if !slices.Equal(got, tc.atOnce) || a.Text != tc.answer {
+				t.Fatalf("typed %q, text %q", got, a.Text)
 			}
 			mustOK(t, v.run("lead", "", "hook busy", ""))
-			got := unmarked(v.l.sent[before:])
-			if !slices.Equal(got, []string{"lead: Web: early"}) {
-				t.Fatalf("typed %q", got)
+			got = unmarked(v.l.sent[before:])
+			if !slices.Equal(got, text) {
+				t.Fatalf("typed %q after the hook", got)
 			}
 		})
+	}
+}
+
+func TestLeadTypeTypesAHeldTextOnce30SecondsAfterAReadyLeadSendsNoHook(t *testing.T) {
+	v := newEnv(t)
+	v.l.unproven = map[string]bool{"lead": true}
+	mustOK(t, v.run("", "", "starting", ""))
+	mustOK(t, v.run("", "", "lead type", "Web: early"))
+	v.clock.now = v.clock.now.Add(time.Minute)
+	v.l.unproven = nil
+	v.tick(t)
+	v.clock.now = v.clock.now.Add(29 * time.Second)
+
+	v.tick(t)
+
+	if len(v.l.sent) != 0 {
+		t.Fatalf("typed %q before the hold ended", v.l.sent)
+	}
+	v.clock.now = v.clock.now.Add(time.Second)
+	v.tick(t)
+	v.tick(t)
+	got := unmarked(v.l.sent)
+	if want := []string{"lead: Web: early"}; !slices.Equal(got, want) {
+		t.Fatalf("typed %q, want %q", got, want)
+	}
+}
+
+func TestLeadTypeKeepsATextThatAStartingLeadHoldsWhenADialogOpens(t *testing.T) {
+	v := newEnv(t)
+	mustOK(t, v.run("", "", "starting", ""))
+	mustOK(t, v.run("", "", "lead type", "Web: early"))
+	mustOK(t, v.run("lead", "", "hook permission", "Bash: ls"))
+	v.clock.now = v.clock.now.Add(time.Minute)
+
+	v.tick(t)
+
+	if len(v.l.sent) != 0 {
+		t.Fatalf("typed %q while the dialog is open", v.l.sent)
+	}
+	mustOK(t, v.run("lead", "", "hook tool-done", ""))
+	got := unmarked(v.l.sent)
+	if want := []string{"lead: Web: early"}; !slices.Equal(got, want) {
+		t.Fatalf("typed %q, want %q", got, want)
 	}
 }
 
