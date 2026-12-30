@@ -108,8 +108,8 @@ sfy keeps its state in `~/.sfy`:
 | `sfy down` | Stops the sfy process, the workers and the reviewers. The lead keeps running. |
 | `sfy restart` | Restarts the sfy process and keeps the agents running. |
 | `sfy status` | Prints `status.md`. |
-| `sfy pause` | Starts and resumes no worker or reviewer in this factory until `sfy resume`. Running sessions end their turn and get no new text. Messages and starts wait. The tasks give up their slots at once. A running turn or check is not stopped. The lead works as before. |
-| `sfy resume` | Ends the pause. Each task gets a slot again within the caps, then runs its waiting starts and tells its waiting sessions to go on. The lead ends only a pause that the lead of its own factory set. `sfy task resume` is another command. |
+| `sfy pause` | Starts and resumes no worker or reviewer in this factory until `sfy resume`. Running sessions end their turn and get no new text. Messages and starts wait. The tasks give up their slots at once. A running turn or check is not stopped. Only your own words reach the lead: what you type in its terminal, `sfy lead type`, `sfy lead command` and `sfy send lead`. |
+| `sfy resume` | Ends the pause. Each task gets a slot again within the caps, then runs its waiting starts and tells its waiting sessions to go on. The lead gets one summary of what waited, and `sfy inbox` shows the messages. The lead ends only a pause that the lead of its own factory set. `sfy task resume` is another command. |
 | `sfy pause <factory>`, `sfy resume <factory>` | The same for another factory on this machine. A lead needs the setting below. |
 | `sfy pause --all [--except a,b]`, `sfy resume --all` | Pauses every factory but the named ones, or ends that pause. Pauses of single factories stay, and `resume --all` lists them. A lead needs the setting below. |
 | `sfy pause --allow-others`, `--deny-others` | The setting, for the operator only and off by default. Run it in the folder of one factory, so that its lead may pause other factories and all of them. `sfy status` shows it. A lead runs with no sandbox, so it is a rule and not a wall. |

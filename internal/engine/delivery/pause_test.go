@@ -22,9 +22,15 @@ func TestAHeldNoteWaitsWhileItsSessionIsPaused(t *testing.T) {
 	r.advance(time.Hour)
 	r.tick(worker)
 	r.wantNothingTyped()
+	// A slash command of the operator does not wait behind the held note.
+	_, err := r.d.Command(worker, "/compact")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.wantTyped(worker + ": /compact")
 
 	paused = false
 	r.turnEnded(worker)
 
-	r.wantTypedUnmarked(worker + ": Report.")
+	r.wantTypedUnmarked(worker+": /compact", worker+": Report.")
 }

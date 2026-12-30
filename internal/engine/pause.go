@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
@@ -21,7 +22,7 @@ const (
 	goOnNote = "Go on, and report as usual."
 )
 
-// pausedSession reports whether a pause holds the texts of a session. The lead is never paused.
+// pausedSession reports whether a pause holds a worker or a reviewer. The gate of the delivery step holds texts to the lead.
 func (e *Engine) pausedSession(name string) bool {
 	_, paused := e.paused()
 	return paused && name != protocol.Lead
@@ -52,7 +53,7 @@ func (e *Engine) applyPause() error {
 		if err := e.st.SetPauseNoted(true); err != nil {
 			return err
 		}
-		if err := e.storeMessage(protocol.Lead, "sfy", fmt.Sprintf(pauseNote, p.Who())); err != nil {
+		if err := e.storeMarked(protocol.Lead, "sfy", fmt.Sprintf(pauseNote, p.Who()), delivery.PauseNoteID); err != nil {
 			return errors.Join(err, e.st.SetPauseNoted(false))
 		}
 		return e.notes.Message(protocol.Lead, "new message")
@@ -83,10 +84,56 @@ func (e *Engine) applyPause() error {
 	if err := e.st.SetPauseNoted(false); err != nil {
 		return err
 	}
-	if err := e.storeMessage(protocol.Lead, "sfy", resumeNote); err != nil {
+	summary, err := e.resumeSummary()
+	if err == nil {
+		err = e.storeMessage(protocol.Lead, "sfy", summary)
+	}
+	if err != nil {
 		return errors.Join(err, e.st.SetPauseNoted(true))
 	}
 	return e.notes.Message(protocol.Lead, "new message")
+}
+
+// maxSummaryIDs is the most tasks that one list of the summary names.
+const maxSummaryIDs = 20
+
+// resumeSummary tells the lead what waits for it at the end of a pause.
+func (e *Engine) resumeSummary() (string, error) {
+	tasks, err := e.tickTasks()
+	if err != nil {
+		return "", err
+	}
+	unread, err := e.st.Unread(protocol.Lead)
+	if err != nil {
+		return "", err
+	}
+	var created, waiting []string
+	for _, t := range tasks {
+		_, blocked := e.openBlock(t)
+		switch {
+		case t.Claim.Ref != "":
+		case t.State == task.New:
+			created = append(created, t.ID)
+		case blocked && t.State != task.Escalated:
+			waiting = append(waiting, fmt.Sprintf("%s (%s, blocked)", t.ID, t.State))
+		case t.State == task.Approved || t.State == task.Escalated:
+			waiting = append(waiting, fmt.Sprintf("%s (%s)", t.ID, t.State))
+		}
+	}
+	return fmt.Sprintf("%s New tasks: %s. Unread messages: %d, and sfy inbox shows them. Tasks that wait for you: %s.",
+		resumeNote, countList(created), len(unread), countList(waiting)), nil
+}
+
+// countList gives the number of items and the first maxSummaryIDs of them, as in "2: t1, t2".
+func countList(items []string) string {
+	if len(items) == 0 {
+		return "0"
+	}
+	list := strings.Join(items[:min(len(items), maxSummaryIDs)], ", ")
+	if rest := len(items) - maxSummaryIDs; rest > 0 {
+		list += fmt.Sprintf(" and %d more", rest)
+	}
+	return fmt.Sprintf("%d: %s", len(items), list)
 }
 
 // parkGoOns records each session that a task waits for, so the resume tells it to go on.

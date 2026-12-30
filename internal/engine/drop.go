@@ -21,6 +21,12 @@ func (e *Engine) SetDrops(f drop.Folder) {
 func (e *Engine) PickUpDrops() error {
 	e.lock()
 	defer e.mu.Unlock()
+	// The note of a pause comes first, so the drops of a paused factory wait for the summary.
+	if _, paused := e.paused(); paused {
+		if err := e.applyPause(); err != nil {
+			return err
+		}
+	}
 	return e.pickUpDrops()
 }
 
