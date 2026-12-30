@@ -68,7 +68,7 @@ func Skills(layers []string) ([]Skill, error) {
 }
 
 // FactoryFiles lists the names in the factory folder home that are neither state nor definition, such as a checks folder that a factory repo installed.
-// It leaves out the folder file, the lead's notes.md, and the factories folder of the default factory.
+// It leaves out the folder file, the lead's notes.md, and the factories and tmp folders of the default factory.
 func FactoryFiles(home, userHome string) ([]string, error) {
 	entries, err := os.ReadDir(home)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -84,7 +84,7 @@ func FactoryFiles(home, userHome string) ([]string, error) {
 		if slices.Contains(StateNames, name) || slices.Contains(definitionNames, name) || name == folderFile || name == "notes.md" {
 			continue
 		}
-		if isDefault && filepath.Join(home, name) == FactoriesDir(userHome) {
+		if isDefault && slices.Contains([]string{FactoriesDir(userHome), TempRoot(userHome)}, filepath.Join(home, name)) {
 			continue
 		}
 		out = append(out, name)
@@ -148,19 +148,20 @@ func FactoryFolders(userHome string) ([]string, error) {
 	return out, nil
 }
 
-// HiddenFolders returns the sessions and private folders of every factory, and the archived-factories folder even when it is missing.
+// HiddenFolders returns the sessions and private folders of every factory, then the archived-factories folder and TempRoot, even when missing.
 // When FactoryFolders fails, the default factory is the only factory whose folders it returns.
 func HiddenFolders(userHome string) []string {
 	homes, err := FactoryFolders(userHome)
 	if err != nil {
 		homes = []string{DefaultHome(userHome)}
 	}
-	out := make([]string, 0, 2*len(homes)+1)
+	out := make([]string, 0, 2*len(homes)+2)
 	for _, home := range homes {
 		out = append(out, filepath.Join(home, "sessions"), filepath.Join(home, PrivateFolder))
 	}
 	// A factory folder that someone moves here to archive it keeps its token files, and no worker or reviewer needs them.
-	return append(out, filepath.Join(DefaultHome(userHome), "archived-factories"))
+	// The temporary folders of TempRoot hold the files of single sessions, so a session opens only its own.
+	return append(out, filepath.Join(DefaultHome(userHome), "archived-factories"), TempRoot(userHome))
 }
 
 // FactoryName returns the name that a folder gets: its base name in lower case, with each character outside a-z0-9- replaced by -.

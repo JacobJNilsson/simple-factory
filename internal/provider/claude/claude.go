@@ -54,7 +54,9 @@ type hookGroup struct {
 }
 
 type filesystem struct {
-	DenyRead   []string `json:"denyRead"`
+	DenyRead []string `json:"denyRead"`
+	// AllowRead opens paths inside a denied folder. sfy puts only the session's own temporary folder there, when it has one.
+	AllowRead  []string `json:"allowRead,omitempty"`
 	AllowWrite []string `json:"allowWrite"`
 }
 
@@ -289,7 +291,7 @@ func marshalSettings(s settings, extra values) ([]byte, error) {
 }
 
 // mergeExtra adds the extra keys to sfy's own settings, and sfy's value wins where both set a key.
-// Tables merge at every depth. The lists permissions.allow, permissions.deny and each hooks event get the extra entries after sfy's.
+// Tables merge at every depth. A list whose path appendsExtra accepts gets the extra entries after sfy's.
 func mergeExtra(own, extra values, path string) {
 	for k, v := range extra {
 		key := k
@@ -317,7 +319,7 @@ func mergeExtra(own, extra values, path string) {
 
 // appendsExtra reports whether the list at a settings key path takes extra entries after sfy's own.
 func appendsExtra(key string) bool {
-	if key == "permissions.allow" || key == "permissions.deny" {
+	if key == "permissions.allow" || key == "permissions.deny" || key == "sandbox.filesystem.allowRead" {
 		return true
 	}
 	event, ok := strings.CutPrefix(key, "hooks.")
@@ -348,12 +350,22 @@ func (a adapter) sandboxFor(s *settings, spec session.Spec, tempDir string, excl
 			AllowWrite: append([]string{}, allowWrite...),
 		},
 	}
+	// The Claude Code sessions of the user share this temp folder when they have no folder of their own.
+	shared := []string{fmt.Sprintf("/tmp/claude-%d", a.uid)}
+	if a.goos == "darwin" {
+		// macOS names /tmp as /private/tmp, and a rule for a missing folder matches only its own spelling.
+		shared = append(shared, "/private"+shared[0])
+	}
+	if tempDir != "" {
+		s.Sandbox.Filesystem.AllowRead = []string{tempDir}
+		s.Sandbox.Filesystem.DenyRead = append(s.Sandbox.Filesystem.DenyRead, shared...)
+	}
 	// Go programs on macOS verify certificates through a system service that the full network isolation blocks.
 	s.Sandbox.WeakerNetworkIsolation = a.goos == "darwin"
 	if a.goos == "darwin" {
 		// Go tests bind sockets in their temp folder, which is the session's folder when it has one.
 		// allowUnixSockets takes a folder as a prefix and stays narrower than allowAllUnixSockets.
-		sockets := []string{fmt.Sprintf("/tmp/claude-%d", a.uid), fmt.Sprintf("/private/tmp/claude-%d", a.uid)}
+		sockets := shared
 		if tempDir != "" {
 			// macOS matches the resolved path, which differs when a folder above is a link.
 			sockets = slices.Compact([]string{tempDir, config.CanonicalPath(tempDir)})

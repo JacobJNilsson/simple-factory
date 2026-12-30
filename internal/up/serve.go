@@ -450,7 +450,7 @@ func clearGitFolder(home string) error {
 	return nil
 }
 
-// hiddenReads returns the folders of sfy that hold tokens and the lead's files.
+// hiddenReads returns the folders of sfy that hold tokens, the lead's files and the sessions' temporary files.
 // They are the sessions and private folders of the factory folder of p, then the folders of config.HiddenFolders.
 func hiddenReads(p parts, userHome string) []string {
 	hidden := []string{filepath.Join(p.home, "sessions"), filepath.Join(p.home, config.PrivateFolder)}
