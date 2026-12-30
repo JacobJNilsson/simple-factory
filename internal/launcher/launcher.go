@@ -70,6 +70,9 @@ type Options struct {
 	TempDirs TempDirs
 	// Log gets one line for each failure that does not stop a call, such as a failed show. It may be nil.
 	Log io.Writer
+	// Warn gets the reason at each session start that refuses the env file of the factory. It may be nil.
+	// A start can run while the engine holds its lock, so Warn must not take that lock.
+	Warn func(text string)
 }
 
 type launcher struct {
