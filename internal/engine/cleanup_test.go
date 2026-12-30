@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,6 +52,74 @@ func TestEndingASessionRemovesItsEnvToken(t *testing.T) {
 	}
 	if folder.Token("review-t1-1") == "" {
 		t.Error("the token of a session with a process record is gone")
+	}
+}
+
+// fakeTempDirs records the sessions whose temporary folder the engine removes.
+type fakeTempDirs struct {
+	// recorded are the sessions that have a folder. Sweep asks about each.
+	recorded []string
+	removed  []string
+	err      error
+}
+
+func (f *fakeTempDirs) Remove(name string) error {
+	f.removed = append(f.removed, name)
+	return f.err
+}
+
+func (f *fakeTempDirs) Sweep(keep func(string) bool) error {
+	var errs []error
+	for _, name := range f.recorded {
+		if !keep(name) {
+			errs = append(errs, f.Remove(name))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func TestTheCleanupOfADoneTaskRemovesTheFoldersAndGoesOnWhenARemovalFails(t *testing.T) {
+	v := newEnv(t)
+	dirs := &fakeTempDirs{err: errors.New("permission denied")}
+	v.e.SetTempDirs(dirs)
+	logs := v.logLines()
+	v.seed(t, task.Done, 1)
+
+	v.tick(t)
+
+	want := []string{"worker-t1", "review-t1-0", "review-t1-1"}
+	if !slices.Equal(dirs.removed, want) {
+		t.Fatalf("removed the folders of %v, want %v", dirs.removed, want)
+	}
+	if dir := v.state(t, "t1").Dir; dir != "" {
+		t.Errorf("the task keeps the workspace %s", dir)
+	}
+	log := strings.Join(logs(), "\n")
+	for _, name := range want {
+		if line := "removing the temporary folder of " + name + " failed: permission denied"; !strings.Contains(log, line) {
+			t.Errorf("log %q, want the line %q", log, line)
+		}
+	}
+}
+
+func TestSweepTempDirsKeepsOnlyTheSessionsOfTasksWithAWorkspace(t *testing.T) {
+	v := newEnv(t)
+	v.seed(t, task.Working, 1)
+	err := v.st.Create(task.Task{ID: "t2", Title: "Title", Description: "Do it.", Goal: "Done.", State: task.Done, Source: "lead"})
+	if err != nil {
+		t.Fatalf("Create: %s", err)
+	}
+	dirs := &fakeTempDirs{recorded: []string{"worker-t1", "review-t1-1", "worker-t2", "review-t2-1", "worker-t9", "other"}}
+	v.e.SetTempDirs(dirs)
+
+	err = v.e.SweepTempDirs()
+	if err != nil {
+		t.Fatalf("SweepTempDirs: %s", err)
+	}
+
+	want := []string{"worker-t2", "review-t2-1", "worker-t9", "other"}
+	if !slices.Equal(dirs.removed, want) {
+		t.Errorf("removed the folders of %v, want %v", dirs.removed, want)
 	}
 }
 

@@ -66,6 +66,8 @@ type parts struct {
 	mux      mux.Mux
 	whoami   func() (string, error)
 	launcher launcher.Launcher
+	// tempDirs are the temporary folders that launcher gives to workers and reviewers.
+	tempDirs sessiontmp.Folders
 	// move moves the factory folder from the old name of the lead to the new one, as moveToLead does.
 	move func() error
 	// agentPrefix is agent_prefix with the user's home folder filled in. Its zero value adds nothing.
@@ -143,6 +145,7 @@ func newParts(env func(string) string) (parts, error) {
 		return parts{}, err
 	}
 	agentPrefix := agentprefix.New(cfg.AgentPrefix, env("HOME"))
+	tempDirs := sessiontmp.Folders{Home: home, Root: config.TempRoot(env("HOME"))}
 	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
 	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), launcher.Options{
 		Home:     home,
@@ -151,9 +154,9 @@ func newParts(env func(string) string) (parts, error) {
 		PassEnv:  cfg.PassEnv,
 		Adapters: adapters, Fallback: cfg.Provider, LeadWait: cfg.LeadStartTimeout, Prefix: agentPrefix,
 		Log:      logAppender{path: filepath.Join(home, logName)},
-		TempDirs: sessiontmp.Folders{Home: home, Root: config.TempRoot(env("HOME"))},
+		TempDirs: tempDirs,
 	})
-	return parts{home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, move: move, launcher: l, agentPrefix: agentPrefix}, nil
+	return parts{tempDirs: tempDirs, home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, move: move, launcher: l, agentPrefix: agentPrefix}, nil
 }
 
 // loadDefinition loads the settings and the task process, and refuses a process that the engine cannot run.
@@ -338,6 +341,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 	eng.SetLead(options{home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg, launcher: p.launcher}.newLead())
 	eng.SetNotesFile(filepath.Join(p.home, "notes.md"))
 	eng.SetAuth(identity.Folder{Home: p.home})
+	eng.SetTempDirs(p.tempDirs)
 	eng.SetFactories(machine{home: p.home, env: env})
 	eng.SetMachineSlots(machine{home: p.home, env: env})
 	eng.SetStartHook(startHook(p, env))
@@ -357,6 +361,9 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 func takeOver(eng *engine.Engine, log io.Writer) {
 	if err := eng.RenewPushNotes(); err != nil {
 		_, _ = fmt.Fprintf(log, "%s push notes: %v\n", time.Now().Format(time.RFC3339), err)
+	}
+	if err := eng.SweepTempDirs(); err != nil {
+		_, _ = fmt.Fprintf(log, "%s temporary folders: %v\n", time.Now().Format(time.RFC3339), err)
 	}
 }
 

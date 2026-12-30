@@ -32,8 +32,9 @@ func (f Folders) For(name string) (string, error) {
 	if err := f.makeRoot(); err != nil {
 		return "", fmt.Errorf("sessiontmp: %w", err)
 	}
-	record := filepath.Join(f.Home, "sessions", name, "tmp-folder")
-	if dir, ok := f.recorded(record); ok {
+	record := f.record(name)
+	// An unreadable record gets a new folder, as a missing one does.
+	if dir, _ := f.recorded(record); dir != "" {
 		err := os.Mkdir(dir, 0o700)
 		if err == nil {
 			return dir, nil
@@ -51,6 +52,60 @@ func (f Folders) For(name string) (string, error) {
 		return "", fmt.Errorf("sessiontmp: %w", err)
 	}
 	return dir, nil
+}
+
+// Remove removes the folder of the session of name, and then its record. A name without a record has nothing to remove.
+// The record stays when the folder cannot be removed, so a later call tries again.
+func (f Folders) Remove(name string) error {
+	record := f.record(name)
+	dir, err := f.recorded(record)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err == nil && dir != "" {
+		err = f.removeBelowRoot(dir)
+	}
+	if err == nil {
+		err = os.Remove(record)
+	}
+	if err != nil {
+		return fmt.Errorf("sessiontmp: %w", err)
+	}
+	return nil
+}
+
+// Sweep removes the folder of each recorded session whose name keep refuses.
+func (f Folders) Sweep(keep func(name string) bool) error {
+	sessions, err := os.ReadDir(filepath.Join(f.Home, "sessions"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("sessiontmp: %w", err)
+	}
+	var errs []error
+	for _, s := range sessions {
+		if keep(s.Name()) || !s.IsDir() {
+			continue
+		}
+		if err := f.Remove(s.Name()); err != nil {
+			errs = append(errs, fmt.Errorf("session %s: %w", s.Name(), err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// removeBelowRoot removes dir, which lies directly below the root. A link at dir goes, and its target stays.
+func (f Folders) removeBelowRoot(dir string) error {
+	st, err := os.Lstat(f.Root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// A link at the root would lead the removal outside it.
+	if !st.IsDir() {
+		return &NotFolderError{Path: f.Root}
+	}
+	return os.RemoveAll(dir)
 }
 
 // makeRoot creates the root with mode 0700. It refuses a link, which could point at a folder that other users or sessions read.
@@ -72,11 +127,19 @@ func (f Folders) makeRoot() error {
 	return os.Chmod(f.Root, 0o700)
 }
 
-// recorded returns the path in the record file, and false when the file holds no path of a folder directly below the root.
-func (f Folders) recorded(record string) (string, bool) {
+// record returns the path of the file that holds the folder of the session of name.
+func (f Folders) record(name string) string {
+	return filepath.Join(f.Home, "sessions", name, "tmp-folder")
+}
+
+// recorded returns the path in the record file, or "" when the file holds no path directly below the root.
+func (f Folders) recorded(record string) (string, error) {
 	b, err := os.ReadFile(record)
 	dir := string(b)
-	return dir, err == nil && dir == filepath.Join(f.Root, filepath.Base(dir))
+	if err != nil || dir != filepath.Join(f.Root, filepath.Base(dir)) {
+		return "", err
+	}
+	return dir, nil
 }
 
 // create makes a folder with a new random name and records it.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/process"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
+	"github.com/JacobJNilsson/simple-factory/internal/sessiontmp"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 )
 
@@ -258,6 +260,36 @@ func TestServeSharesNoFileThatAWorkerMayNotRead(t *testing.T) {
 		if !strings.Contains(ans.Error, path+": workers may not read ") {
 			t.Errorf("answer %+v does not refuse %s", ans, path)
 		}
+	}
+}
+
+func TestServeRemovesAtItsStartTheFoldersOfSessionsWithoutATask(t *testing.T) {
+	// A short folder keeps the socket path within the system limit.
+	home, err := os.MkdirTemp("", "ft")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	userHome := t.TempDir()
+	writeTestFile(t, filepath.Join(home, "config.toml"), multiplexerConfig(home, "stopped"))
+	dir, err := sessiontmp.Folders{Home: home, Root: config.TempRoot(userHome)}.For("worker-t9")
+	if err != nil {
+		t.Fatalf("For: %s", err)
+	}
+	env := func(k string) string { return map[string]string{"HOME": userHome, "SFY_HOME": home}[k] }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Serve(ctx, env, io.Discard, "") }()
+	t.Cleanup(func() {
+		cancel()
+		waitExited(t, done)
+	})
+	waitAnswering(t, socket(home))
+
+	_, err = os.Stat(dir)
+
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Stat of the folder of a session without a task gave %v, want that it is gone", err)
 	}
 }
 

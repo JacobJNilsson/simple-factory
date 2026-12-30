@@ -2,8 +2,10 @@ package sessiontmp_test
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/sessiontmp"
@@ -69,6 +71,145 @@ func TestASessionThatAsksAgainKeepsItsFolder(t *testing.T) {
 			}
 			if again != first || !st.IsDir() {
 				t.Errorf("folder %s, want the folder %s", again, first)
+			}
+		})
+	}
+}
+
+// folderWithFile returns the folder of the session of name, with a file in it.
+func folderWithFile(t *testing.T, f sessiontmp.Folders, name string) string {
+	t.Helper()
+	dir, err := f.For(name)
+	if err != nil {
+		t.Fatalf("For: %s", err)
+	}
+	err = os.WriteFile(filepath.Join(dir, "file"), nil, 0o600)
+	if err != nil {
+		t.Fatalf("WriteFile: %s", err)
+	}
+	return dir
+}
+
+// exists reports whether something is at path.
+func exists(t *testing.T, path string) bool {
+	t.Helper()
+	_, err := os.Lstat(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Lstat: %s", err)
+	}
+	return err == nil
+}
+
+func TestRemoveTakesTheFolderAndTheRecordAndAcceptsANameWithout(t *testing.T) {
+	f := folders(t)
+	dir := folderWithFile(t, f, "worker-t1")
+
+	err := f.Remove("worker-t1")
+	if err != nil {
+		t.Fatalf("Remove: %s", err)
+	}
+	err = f.Remove("worker-t1")
+	if err != nil {
+		t.Fatalf("Remove of a name without a record: %s", err)
+	}
+
+	if exists(t, dir) || exists(t, filepath.Join(f.Home, "sessions", "worker-t1", "tmp-folder")) {
+		t.Error("the folder or its record stays")
+	}
+}
+
+func TestSweepRemovesTheSessionsThatKeepRefuses(t *testing.T) {
+	f := folders(t)
+	kept := map[string]bool{"worker-t1": true, "worker-t2": false, "review-t2-1": false}
+	dirs := map[string]string{}
+	for name := range kept {
+		dirs[name] = folderWithFile(t, f, name)
+	}
+	// A folder of another factory, which shares the root, has no record here.
+	other := folderWithFile(t, sessiontmp.Folders{Home: t.TempDir(), Root: f.Root}, "worker-t2")
+
+	err := f.Sweep(func(name string) bool { return kept[name] })
+	if err != nil {
+		t.Fatalf("Sweep: %s", err)
+	}
+
+	for name, want := range kept {
+		if got := exists(t, dirs[name]); got != want {
+			t.Errorf("the folder of %s exists: %t, want %t", name, got, want)
+		}
+	}
+	if !exists(t, other) {
+		t.Error("the folder of the other factory is gone")
+	}
+}
+
+func TestAFolderThatCannotBeRemovedKeepsItsRecordForALaterTry(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes a folder without the write permission")
+	}
+	f := folders(t)
+	locked := filepath.Join(folderWithFile(t, f, "worker-t1"), "locked")
+	err := os.MkdirAll(filepath.Join(locked, "inside"), 0o700)
+	if err != nil {
+		t.Fatalf("MkdirAll: %s", err)
+	}
+	err = os.Chmod(locked, 0o500)
+	if err != nil {
+		t.Fatalf("Chmod: %s", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+
+	err = f.Sweep(func(string) bool { return false })
+
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("Sweep gave %v, want an error for the missing permission", err)
+	}
+	if !exists(t, filepath.Join(f.Home, "sessions", "worker-t1", "tmp-folder")) {
+		t.Error("the record is gone")
+	}
+}
+
+// Each row puts a way out of the root in place of a session's folder. Remove must leave every file outside the root.
+func TestRemoveDeletesNothingOutsideTheRoot(t *testing.T) {
+	for name, escape := range map[string]func(f sessiontmp.Folders, dir, outside string) error{
+		"the record names another folder": func(f sessiontmp.Folders, _, outside string) error {
+			return os.WriteFile(filepath.Join(f.Home, "sessions", "worker-t1", "tmp-folder"), []byte(outside), 0o600)
+		},
+		"the folder is a link": func(_ sessiontmp.Folders, dir, outside string) error {
+			return errors.Join(os.RemoveAll(dir), os.Symlink(outside, dir))
+		},
+		"the root is a link": func(f sessiontmp.Folders, dir, outside string) error {
+			// The folder of the recorded name now lies outside, behind the link.
+			same := filepath.Join(outside, filepath.Base(dir))
+			return errors.Join(os.Rename(dir, same), os.Remove(f.Root), os.Symlink(outside, f.Root))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := folders(t)
+			dir := folderWithFile(t, f, "worker-t1")
+			outside := t.TempDir()
+			err := os.Mkdir(filepath.Join(outside, "kept"), 0o700)
+			if err != nil {
+				t.Fatalf("Mkdir: %s", err)
+			}
+			err = escape(f, dir, outside)
+			if err != nil {
+				t.Fatalf("escape: %s", err)
+			}
+			before, err := filepath.Glob(filepath.Join(outside, "*"))
+			if err != nil {
+				t.Fatalf("Glob: %s", err)
+			}
+
+			// Only the link at the root gives an error.
+			_ = f.Remove("worker-t1")
+
+			after, err := filepath.Glob(filepath.Join(outside, "*"))
+			if err != nil {
+				t.Fatalf("Glob after: %s", err)
+			}
+			if !slices.Equal(before, after) {
+				t.Errorf("outside the root are %v, want %v", after, before)
 			}
 		})
 	}

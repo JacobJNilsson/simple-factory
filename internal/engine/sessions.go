@@ -109,7 +109,9 @@ type sessions struct {
 	startingNotes func(name string)
 	// dropEnvToken removes the env token of a session that ended, so old tokens do not stay on disk.
 	dropEnvToken func(name string)
-	agents       map[string]*agentState
+	// dropTempDir removes the temporary folder of a session that ended.
+	dropTempDir func(name string)
+	agents      map[string]*agentState
 	// ended holds the tasks whose sessions all ended while the task is approved. It lives in memory only.
 	ended map[string]bool
 	// gone holds the sessions that a stop or an alive check found gone since they last ran. It lives in memory only.
@@ -440,7 +442,7 @@ func (s *sessions) stop(name string) error {
 }
 
 // end stops a session and forgets its state when the stop worked. A session that sfy found gone needs no stop.
-// An ended session also loses its env token.
+// An ended session also loses its env token and its temporary folder.
 func (s *sessions) end(name string) error {
 	if !s.gone[name] {
 		if err := s.stop(name); err != nil {
@@ -457,6 +459,7 @@ func (s *sessions) end(name string) error {
 	// The mark comes after the stop, for the same reason as in resetLead.
 	s.forget(name, s.hooks.Mark())
 	s.dropEnvToken(name)
+	s.dropTempDir(name)
 	return nil
 }
 
