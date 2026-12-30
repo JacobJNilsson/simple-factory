@@ -152,7 +152,8 @@ func readRepoFile(file string, skipGlobal bool) (repoSettings, error) {
 	}
 	for _, key := range md.Undecoded() {
 		global := slices.Contains(globalOnly, key[0])
-		if global && skipGlobal {
+		// The key with has no effect in an override, so it is no error there.
+		if skipGlobal && (global || key[0] == withKey) {
 			continue
 		}
 		return repoSettings{}, &RepoFileError{File: file, Setting: key.String(), GlobalOnly: global}

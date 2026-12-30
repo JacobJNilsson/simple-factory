@@ -11,7 +11,8 @@
       "task-show-json",
       "template-agent",
       "lead-type",
-      "task-claim"
+      "task-claim",
+      "up-with"
     ]
   },
   "process": {

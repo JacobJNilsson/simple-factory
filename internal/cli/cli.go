@@ -32,9 +32,10 @@ const ExitNoFactory = 4
 
 const usage = `usage:
   sfy                  start sfy (operator only)
-  sfy up [--headless] [--new-factory]
+  sfy up [--headless] [--new-factory] [--with <folder>]...
                        same as sfy (operator only). --headless starts only the sfy process, detached.
                        --new-factory makes a factory where the folder has factories of other name prefixes only.
+                       --with adds a folder of shared settings and prompts to the factory's bases file.
   sfy register         make the running agent session the lead (not for started agents)
   sfy hooks install    add sfy's hooks to the user's Claude Code settings (operator only)
   sfy config [--json]  print the factory's merged settings and prompt files, with the file behind each.

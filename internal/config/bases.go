@@ -51,36 +51,45 @@ func bases(home, userHome string, uid int) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	// taken maps the canonical path of each folder that no further line may name to the reason.
-	taken := map[string]string{}
-	for _, folder := range walkFolders(WorkFolder(home), userHome) {
-		taken[CanonicalPath(filepath.Join(folder, OverrideDir))] = "is also an override of this factory"
-	}
-	taken[CanonicalPath(filepath.Join(home, LocalLayer))] = "is the local layer"
-	// The factory folder comes after the walk, because the default factory's folder is on the walk too.
-	taken[CanonicalPath(home)] = "is the factory folder"
+	taken := takenFolders(home, WorkFolder(home), userHome)
 	var out []string
 	for i, line := range strings.Split(string(text), "\n") {
 		dir := strings.TrimSpace(line)
 		if dir == "" || strings.HasPrefix(dir, "#") {
 			continue
 		}
-		reason := "not an absolute path"
-		if filepath.IsAbs(dir) {
-			dir = filepath.Clean(dir)
-			reason = folderRefusal(dir, uid)
-		}
-		key := CanonicalPath(dir)
-		if reason == "" {
-			reason = taken[key]
-		}
+		dir, reason := baseRefusal(dir, uid, taken)
 		if reason != "" {
 			return nil, &BaseError{File: file, Line: i + 1, Dir: dir, Reason: reason}
 		}
-		taken[key] = "is listed twice"
+		taken[CanonicalPath(dir)] = "is listed twice"
 		out = append(out, dir)
 	}
 	return out, nil
+}
+
+// takenFolders maps the canonical path of each folder that no line of a bases file may name to the reason.
+func takenFolders(home, work, userHome string) map[string]string {
+	taken := map[string]string{}
+	for _, folder := range walkFolders(work, userHome) {
+		taken[CanonicalPath(filepath.Join(folder, OverrideDir))] = "is also an override of this factory"
+	}
+	taken[CanonicalPath(filepath.Join(home, LocalLayer))] = "is the local layer"
+	// The factory folder comes after the walk, because the default factory's folder is on the walk too.
+	taken[CanonicalPath(home)] = "is the factory folder"
+	return taken
+}
+
+// baseRefusal returns why sfy refuses dir as a base, or an empty string, and the cleaned form of an absolute dir.
+func baseRefusal(dir string, uid int, taken map[string]string) (cleaned, reason string) {
+	if !filepath.IsAbs(dir) {
+		return dir, "not an absolute path"
+	}
+	dir = filepath.Clean(dir)
+	if reason := folderRefusal(dir, uid); reason != "" {
+		return dir, reason
+	}
+	return dir, taken[CanonicalPath(dir)]
 }
 
 // IgnoredBases returns the path of each bases file in another layer of the factory folder home, in layer order.

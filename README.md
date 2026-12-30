@@ -192,6 +192,10 @@ See `docs/configuration.md` for the details of each item.
 - A running agent: `sfy register` turns a Claude Code session that already runs into the lead.
 - Old names: an older sfy called the lead `main`. sfy still reads `models.main`, `session_rules.main`, `session_settings.main`, `show_main`, `prompts/main.md` and `prompts/main.d/` with a warning. `sfy config` lists each old name that a factory still uses, so you can rename it. The first start of this release moves a running factory to the new names and keeps its lead running. SPEC.md, section Old names of the lead, describes the move and the rollback.
 
+## Share a set of settings
+
+A set is a folder that holds any of `config.toml`, `config.d/`, `prompts/` and `skills/`, such as a folder in a shared git repo. To use one, clone the repo and run `sfy up --with <folder>` in your working folder. To give it to each new factory, add `with = ["~/shared/team"]` to `~/.sfy/config.toml`. Make sure that only you can write to the folder. For example, run `chmod go-w` on it after a clone under umask 002. [Share a definition with bases](docs/configuration.md#share-a-definition-with-bases) holds the rules.
+
 ## More
 
 - `SPEC.md` holds the full behaviour.

@@ -54,6 +54,21 @@ func TestFlagSet(t *testing.T) {
 	}
 }
 
+func TestUpGivesTheStartEachWithFolderInOrder(t *testing.T) {
+	var mode up.Mode
+	a := app{getenv: func(string) string { return "" }, stderr: &bytes.Buffer{}, start: func(m up.Mode) error {
+		mode = m
+		return nil
+	}}
+
+	code := a.run([]string{"up", "--with", "b", "--headless", "--with", "a"})
+
+	got := strings.Join(mode.With, " ")
+	if code != 0 || !mode.Headless || got != "b a" {
+		t.Errorf("code %d, mode %+v, want 0, headless and the folders b and a", code, mode)
+	}
+}
+
 func TestWorkersAndReviewersMayNotRunTheLabelCommands(t *testing.T) {
 	for _, agent := range []string{"worker-t1", "review-t1-1"} {
 		for _, args := range [][]string{{"label", "x"}, {"factories"}} {
@@ -93,6 +108,7 @@ func TestDispatch(t *testing.T) {
 		{"operator sfy up --new-factory makes a factory", []string{"up", "--new-factory"}, "", 0, newFactoryStart, "", ""},
 		{"up takes both flags in any order", []string{"up", "--new-factory", "--headless"}, "", 0, headlessNewFactoryStart, "", ""},
 		{"up refuses a repeated flag", []string{"up", "--new-factory", "--new-factory"}, "", 2, noStart, "", "usage: sfy up [--headless] [--new-factory]"},
+		{"up --with needs a folder", []string{"up", "--with"}, "", 2, noStart, "", "[--with <folder>]"},
 		{"bare --headless is no command", []string{"--headless"}, "", 2, noStart, "", "usage:"},
 		{"restart refuses another word", []string{"restart", "--help"}, "", 1, noStart, "", "usage: sfy restart [--update] [--headless]"},
 		{"restart refuses a repeated flag", []string{"restart", "--headless", "--headless"}, "", 1, noStart, "", "usage: sfy restart"},
