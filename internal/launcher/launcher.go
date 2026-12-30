@@ -2,10 +2,12 @@
 package launcher
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"time"
@@ -126,6 +128,23 @@ func (l launcher) adapter(harness string) (provider.Provider, error) {
 		return nil, &UnknownHarnessError{Harness: harness}
 	}
 	return p, nil
+}
+
+// harnessFile is the file that names the adapter of the session of name.
+func (l launcher) harnessFile(name string) string {
+	return filepath.Join(l.Home, "sessions", name, "harness")
+}
+
+// adapterOf returns the provider that runs the session of name.
+// A session with no readable harness file, or with a name that has no adapter, gets the fallback.
+func (l launcher) adapterOf(name string) provider.Provider {
+	harness, err := os.ReadFile(l.harnessFile(name))
+	if err == nil {
+		if p, ok := l.Adapters[string(harness)]; ok {
+			return p
+		}
+	}
+	return l.Adapters[l.Fallback]
 }
 
 // Preflight checks that a session of the kind can start through the harness's adapter.
@@ -318,6 +337,11 @@ func (l launcher) begin(spec session.Spec) error {
 	if err != nil {
 		return err
 	}
+	// The write comes before the start, so the first call for the running session finds its adapter.
+	harness := cmp.Or(spec.Harness, l.Fallback)
+	if err := os.WriteFile(l.harnessFile(spec.Name), []byte(harness), 0o600); err != nil {
+		return err
+	}
 	if err := l.Mux.Start(spec.Name, spec.Dir, argv); err != nil {
 		return err
 	}
@@ -378,37 +402,37 @@ func (l launcher) RefusedCommand(name string) bool {
 	return l.Adapters[l.Fallback].RefusedCommand(name)
 }
 
-// The calls below take only a session name, so each one asks the Fallback adapter, whatever harness started the session.
+// The calls below take only a session name, so each one asks the adapter that the session's harness file names.
 
 // Ready asks the provider for the proof of the session's latest start.
-func (l launcher) Ready(name string) bool { return l.Adapters[l.Fallback].Ready(name) }
+func (l launcher) Ready(name string) bool { return l.adapterOf(name).Ready(name) }
 
 // Deliver gives text to the session through the provider.
 func (l launcher) Deliver(name, text, messageID string) (bool, error) {
-	return l.Adapters[l.Fallback].Deliver(name, text, messageID)
+	return l.adapterOf(name).Deliver(name, text, messageID)
 }
 
 // DeliverNote gives a plain note to the session through the provider.
 func (l launcher) DeliverNote(name, text, id string) (bool, error) {
-	return l.Adapters[l.Fallback].DeliverNote(name, text, id)
+	return l.adapterOf(name).DeliverNote(name, text, id)
 }
 
 // Stuck asks the provider whether delivered text waits for a session that cannot take it.
-func (l launcher) Stuck(name string) bool { return l.Adapters[l.Fallback].Stuck(name) }
+func (l launcher) Stuck(name string) bool { return l.adapterOf(name).Stuck(name) }
 
 // Pending asks the provider whether delivered text still waits for the session.
-func (l launcher) Pending(name string) bool { return l.Adapters[l.Fallback].Pending(name) }
+func (l launcher) Pending(name string) bool { return l.adapterOf(name).Pending(name) }
 
 // CanTell asks the provider whether it can tell if texts reach the session.
-func (l launcher) CanTell(name string) (bool, string) { return l.Adapters[l.Fallback].CanTell(name) }
+func (l launcher) CanTell(name string) (bool, string) { return l.adapterOf(name).CanTell(name) }
 
 // Signs asks the provider whether the texts with the ids reached the session.
 func (l launcher) Signs(name string, ids []string) []arrival.Sign {
-	return l.Adapters[l.Fallback].Signs(name, ids)
+	return l.adapterOf(name).Signs(name, ids)
 }
 
 // Drain takes the stuck text of the session from the provider.
-func (l launcher) Drain(name string) (string, error) { return l.Adapters[l.Fallback].Drain(name) }
+func (l launcher) Drain(name string) (string, error) { return l.adapterOf(name).Drain(name) }
 
 // unknownError reports a multiplexer name with no config set and no built-in set.
 type unknownError struct{ Name string }
