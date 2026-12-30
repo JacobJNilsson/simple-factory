@@ -791,6 +791,59 @@ func TestSandboxOpensOnlyTheSessionsOwnTempFolder(t *testing.T) {
 	}
 }
 
+func TestASessionMayReadItsOwnTempFolderAndAWorkerMayEditIt(t *testing.T) {
+	// The session's folder lies below a link, so it has a second, resolved spelling.
+	root := config.CanonicalPath(t.TempDir())
+	resolved := filepath.Join(root, "real", "abc123")
+	if err := os.MkdirAll(resolved, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %s", err)
+	}
+	if err := os.Symlink("real", filepath.Join(root, "link")); err != nil {
+		t.Fatalf("Symlink: %s", err)
+	}
+	own := filepath.Join(root, "link", "abc123")
+	task := []string{"Read(//state/tasks/t1/task.md)", "Read(//state/tasks/t1/shared/**)"}
+	read, edit := "Read(/"+own+"/**)", "Edit(/"+own+"/**)"
+	readResolved, editResolved := "Read(/"+resolved+"/**)", "Edit(/"+resolved+"/**)"
+	for _, tc := range []struct {
+		name, goos, tempDir string
+		spec                session.Spec
+		rules               []string
+	}{
+		{name: "linux worker", goos: "linux", tempDir: own, spec: worker(), rules: []string{read, edit}},
+		{name: "linux reviewer", goos: "linux", tempDir: own, spec: reviewerSpec(), rules: []string{read}},
+		{name: "darwin worker", goos: "darwin", tempDir: own, spec: worker(), rules: []string{read, edit, readResolved, editResolved}},
+		{name: "darwin reviewer", goos: "darwin", tempDir: own, spec: reviewerSpec(), rules: []string{read, readResolved}},
+		{name: "worker with no folder", goos: "darwin", spec: worker()},
+		{name: "reviewer with no folder", goos: "linux", spec: reviewerSpec()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			home := t.TempDir()
+			p := claude.NewForOS(config.Config{}, home, bin, tc.goos, 501)
+			prepared := claude.Session(p, tc.spec)
+			prepared.TempDir = tc.tempDir
+
+			_, err := p.Command(prepared)
+			if err != nil {
+				t.Fatalf("Command: %s", err)
+			}
+
+			perms := readSettings(t, home, tc.spec.Name).Permissions
+			files := slices.DeleteFunc(perms.Allow, func(r string) bool {
+				return !strings.HasPrefix(r, "Read(") && !strings.HasPrefix(r, "Edit(")
+			})
+			if want := slices.Concat(task, tc.rules); !slices.Equal(files, want) {
+				t.Errorf("file allow rules = %v, want %v", files, want)
+			}
+			wantDeny := []string{"AskUserQuestion", "Edit", "Write", "NotebookEdit", "Bash(git push*)", "Bash(git -* push*)"}
+			if tc.spec.Kind == "reviewer" && !slices.Equal(perms.Deny, wantDeny) {
+				t.Errorf("deny = %v, want %v", perms.Deny, wantDeny)
+			}
+		})
+	}
+}
+
 func TestCommandRefusesAWorkerOrReviewerWithoutATaskFile(t *testing.T) {
 	for _, spec := range []session.Spec{worker(), reviewerSpec()} {
 		spec.TaskFile = ""
