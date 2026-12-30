@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/JacobJNilsson/simple-factory/internal/engine/delivery"
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
@@ -68,11 +70,30 @@ func (e *Engine) newID() string {
 
 // storeMessage stores a message without a note. Its id sorts in send order.
 // It marks the receiver, so the next tick wakes it when its session is closed.
+// A message for the lead during a noted pause stays in the inbox, because the summary at the resume counts it.
 func (e *Engine) storeMessage(to, from, body string) error {
-	if err := e.st.Send(store.Message{ID: e.newID(), From: from, To: to, Body: body, Created: e.c.Now()}); err != nil {
+	mark := ""
+	if _, paused := e.paused(); paused && to == protocol.Lead && from != "operator" {
+		noted, err := e.st.PauseNoted()
+		if err != nil {
+			return err
+		}
+		if noted {
+			mark = delivery.WaitedID
+		}
+	}
+	return e.storeMarked(to, from, body, mark)
+}
+
+// storeMarked is storeMessage for a message whose id ends with mark.
+func (e *Engine) storeMarked(to, from, body, mark string) error {
+	if err := e.st.Send(store.Message{ID: e.newID() + mark, From: from, To: to, Body: body, Created: e.c.Now()}); err != nil {
 		return err
 	}
-	e.markWake(to)
+	// A message that waits wakes nobody, also when another unread message could.
+	if mark != delivery.WaitedID {
+		e.markWake(to)
+	}
 	return nil
 }
 

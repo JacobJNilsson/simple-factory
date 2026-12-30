@@ -96,7 +96,14 @@ func (e *Engine) relay(req protocol.Request) (string, error) {
 	if req.Body == "" {
 		return "", errors.New("send needs a text")
 	}
-	return "", e.message(protocol.Lead, from+"/"+protocol.Lead, req.Body)
+	if err := e.message(protocol.Lead, from+"/"+protocol.Lead, req.Body); err != nil {
+		return "", err
+	}
+	if _, paused := e.paused(); !paused {
+		return "", nil
+	}
+	self, err := e.factories.Self()
+	return fmt.Sprintf("Factory %s is paused. Its lead gets the message after the resume.", self), err
 }
 
 // relayTask refuses a task from another factory.

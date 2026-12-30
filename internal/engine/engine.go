@@ -366,7 +366,8 @@ func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg conf
 		Panes: l, Channel: ch, Mailbox: st, Now: func() time.Time { return c.Now() },
 		NewID:      e.newID,
 		Logf:       e.logf,
-		Registered: e.registeredLead, Runs: e.runs, Gone: e.sess.isGone, Probe: e.sess.probeGone, Holds: e.holdsNotes, Paused: e.pausedSession,
+		Registered: e.registeredLead, Runs: e.runs, Gone: e.sess.isGone, Probe: e.sess.probeGone, Holds: e.holdsNotes,
+		Paused: func(string) bool { _, paused := e.paused(); return paused },
 		Resend: time.Duration(cfg.ResendMinutes) * time.Minute, Grace: grace,
 		GaveUp: e.gaveUp,
 	})

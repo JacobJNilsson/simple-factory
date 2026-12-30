@@ -69,7 +69,7 @@ func (e *Engine) canWake(name string) (bool, error) {
 		return false, nil
 	}
 	unread, err := e.st.Unread(name)
-	if err != nil || len(unread) == 0 {
+	if err != nil || len(e.notes.Givable(unread)) == 0 {
 		return false, err
 	}
 	if ok, err := e.underCap(name); !ok {

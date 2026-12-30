@@ -41,8 +41,8 @@ func (d *Delivery) entries(name string) (map[string]store.Text, error) {
 	return byID, err
 }
 
-// untracked returns the unread messages that sfy has not given yet, or waits to give again from the note file.
-// Only the arrival wait may send the other unread messages again.
+// untracked returns the unread messages that sfy may give and has not given yet, or waits to give again from the note file.
+// Only the arrival wait may send the other given messages again.
 func (d *Delivery) untracked(name string) ([]store.Message, error) {
 	unread, err := d.d.Mailbox.Unread(name)
 	if err != nil {
@@ -52,7 +52,7 @@ func (d *Delivery) untracked(name string) ([]store.Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(unread, func(m store.Message) bool {
+	return slices.DeleteFunc(d.Givable(unread), func(m store.Message) bool {
 		state := entries[m.ID].State
 		return state == "given" || state == "lost"
 	}), nil
@@ -285,6 +285,10 @@ func (d *Delivery) resendMessage(s *session, down bool, t store.Text) error {
 	}
 	if len(msgs) == 0 {
 		return d.d.Mailbox.DropTexts(name, []string{t.ID})
+	}
+	// The entry stays given, so the send follows the pause and counts no try during it.
+	if d.pauseHolds(msgs[0]) {
+		return nil
 	}
 	// The entry says that this is a repeat before the hook can print it.
 	t.State, t.Repeat = "queued", true

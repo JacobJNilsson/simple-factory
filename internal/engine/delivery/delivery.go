@@ -11,6 +11,7 @@
 // The operator's text is stored until its sign, and sfy types it again in the same way.
 // The Enter after a text could pick an answer in a dialog or in a startup screen.
 // Markers in the store keep both states, so a new sfy process knows them at once.
+// A paused session gets only the words of the operator and the note that the pause began.
 package delivery
 
 import (
@@ -131,7 +132,7 @@ type Deps struct {
 	Probe func(name string) bool
 	// Holds reports whether the session's messages wait without a new-message note. Plain notes and commands still arrive. It may be nil, and then it holds nothing.
 	Holds func(name string) bool
-	// Paused reports whether sfy gives the session no new text. A held plain note then stays held. It may be nil, and then no session is paused.
+	// Paused reports whether a pause applies to the session. Its plain notes and most messages then wait. It may be nil, and then no session is paused.
 	Paused func(name string) bool
 	// Resend is how long an unread message waits before sfy types its note again.
 	Resend time.Duration
@@ -185,6 +186,8 @@ type session struct {
 	lostInRow int
 	// guarded is true while sfy counts each text that leaves the note file as delivered, after lostLimit lost texts in a row.
 	guarded bool
+	// printed lists the messages that the last sfy inbox of a paused lead printed without the others.
+	printed []string
 }
 
 // takesTypedNote reports whether the session waits, or no hook reported anything of it since the last note or a turn.
@@ -195,6 +198,8 @@ type take struct {
 	text string
 	ids  []string
 	at   time.Time
+	// passesPause is true when sfy may type the text into a paused session.
+	passesPause bool
 }
 
 // expireTakes moves each take that waited signWait or longer to due, and reports whether one did.
@@ -429,6 +434,9 @@ func (d *Delivery) newNote(name, body string) store.Text {
 // giveNote gives a session a plain note as Note says, and stores what became of it.
 // A failed send stores t as it was.
 func (d *Delivery) giveNote(t store.Text) (Outcome, error) {
+	if d.d.Paused(t.To) {
+		return Held, d.holdNote(t)
+	}
 	queued := t
 	queued.State = "queued"
 	// The note hook prints the note only while its stored text is queued, so the save comes first.
@@ -498,7 +506,8 @@ func (d *Delivery) Command(name, text string) (Outcome, error) {
 		if err != nil {
 			return Given, err
 		}
-		if len(notes) == 0 {
+		// The notes of a paused session wait for the resume, and the command of the operator does not.
+		if len(notes) == 0 || d.d.Paused(name) {
 			return Given, d.typeCommand(name, s, text)
 		}
 	}
@@ -754,7 +763,8 @@ func (d *Delivery) Took(name, text string, ids ...string) {
 	s := d.hookSession(name)
 	// A session with text already taken is busy only because of the earlier take.
 	if !s.busy || len(s.taken) > 0 {
-		s.taken = append(s.taken, take{text: text, ids: ids, at: d.d.Now()})
+		// The check comes first, because the take can mark its messages read.
+		s.taken = append(s.taken, take{text: text, ids: ids, at: d.d.Now(), passesPause: d.allPassPause(name, ids)})
 	}
 	s.waiting, s.hookSince, s.busy = false, false, true
 	if d.canTell(name) {
@@ -773,17 +783,21 @@ func (d *Delivery) typeDue(name string, s *session) error {
 		s.busy = false
 	}
 	d.dropTrackedTakes(name, s)
-	if len(s.due) == 0 {
-		return nil
-	}
-	for len(s.due) > 0 {
-		if err := d.typeTake(name, s.due[0]); err != nil {
+	typed := false
+	for i := 0; i < len(s.due); {
+		if d.d.Paused(name) && !s.due[i].passesPause {
+			i++
+			continue
+		}
+		if err := d.typeTake(name, s.due[i]); err != nil {
 			return d.ignoreGone(name, err)
 		}
-		s.due = s.due[1:]
+		s.due, typed = slices.Delete(s.due, i, i+1), true
 	}
-	s.lastNote = d.d.Now()
-	d.logf("messages typed to %s: the hook took them and no turn started", name)
+	if typed {
+		s.lastNote = d.d.Now()
+		d.logf("messages typed to %s: the hook took them and no turn started", name)
+	}
 	return nil
 }
 
@@ -935,8 +949,9 @@ func (d *Delivery) requeueUntaken(name string, s *session, unread []store.Messag
 }
 
 // Inbox returns the unread messages of a session, then its stuck text, as sfy inbox prints them.
-// When the provider can tell whether texts arrive, each message stays unread until its sign of arrival.
-// Otherwise Inbox marks the messages read.
+// A paused lead may get only a part of them first, as inboxPart says.
+// When the provider can tell whether texts arrive, each printed message stays unread until its sign of arrival.
+// Otherwise Inbox marks the printed messages read.
 func (d *Delivery) Inbox(name string) (string, error) {
 	msgs, err := d.d.Mailbox.Unread(name)
 	if err != nil {
@@ -955,9 +970,13 @@ func (d *Delivery) Inbox(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	msgs, waiting := d.inboxPart(name, msgs)
 	out := formatMessages(name, msgs, entries)
 	if stuck != "" {
 		out += stuck + "\n"
+	}
+	if waiting > 0 {
+		out += fmt.Sprintf("%d other messages wait until the pause ends. Read them now only when the operator asks: run sfy inbox again.\n", waiting)
 	}
 	if s := d.session(name); len(msgs) > 0 && !s.hookedAt.IsZero() {
 		s.inboxRead = true
