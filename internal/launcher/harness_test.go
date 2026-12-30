@@ -52,6 +52,52 @@ func TestReadyAndDeliverReachTheFallbackAdapter(t *testing.T) {
 	}
 }
 
+func TestReadyAndDeliverReachTheAdapterOfTheSession(t *testing.T) {
+	tests := []struct {
+		name string
+		// asked is the session that Ready and Deliver get. The test starts only worker-t1, through the adapter other.
+		asked string
+		// restarted asks a second Launcher over the same factory folder, as sfy does after a restart.
+		restarted             bool
+		wantReady             bool
+		wantClaude, wantOther []string
+	}{
+		{name: "a started session", asked: "worker-t1", wantReady: true, wantOther: []string{"worker-t1:hello"}},
+		{name: "a session with no harness file", asked: "worker-t2", wantClaude: []string{"worker-t2:hello"}},
+		{name: "a started session after a restart", asked: "worker-t1", restarted: true, wantReady: true, wantOther: []string{"worker-t1:hello"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			claude := &fakeProvider{deliverable: true}
+			other := &fakeProvider{deliverable: true, alwaysReady: true}
+			o := testOptions(t, claude, nil)
+			o.Adapters["other"] = other
+			l := WithAdapters(&fakeMux{}, o)
+
+			err := l.Start(session.Spec{Name: "worker-t1", Kind: "worker", Harness: "other"})
+			if err != nil {
+				t.Fatalf("Start: %s", err)
+			}
+			if tc.restarted {
+				l = WithAdapters(&fakeMux{}, o)
+			}
+
+			ready := l.Ready(tc.asked)
+			_, err = l.Deliver(tc.asked, "hello", "")
+			if err != nil {
+				t.Fatalf("Deliver: %s", err)
+			}
+
+			if ready != tc.wantReady {
+				t.Errorf("ready %v, want %v", ready, tc.wantReady)
+			}
+			if !slices.Equal(claude.delivered, tc.wantClaude) || !slices.Equal(other.delivered, tc.wantOther) {
+				t.Errorf("claude took %q and other took %q, want %q and %q", claude.delivered, other.delivered, tc.wantClaude, tc.wantOther)
+			}
+		})
+	}
+}
+
 func TestStartPicksTheAdapterOfTheHarness(t *testing.T) {
 	m, claude, other := &fakeMux{}, &fakeProvider{}, &fakeProvider{}
 	o := testOptions(t, claude, nil)

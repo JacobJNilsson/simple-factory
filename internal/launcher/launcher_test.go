@@ -118,13 +118,15 @@ type fakeProvider struct {
 	refused []string
 	// lead scripts when the start hook of the lead runs.
 	lead *leadScript
+	// alwaysReady makes Ready answer true for every session.
+	alwaysReady bool
 	// keep is what Command returns as the variables that a clean session keeps. refuse makes Command fail.
 	keep   []string
 	refuse error
 }
 
 func (p *fakeProvider) Ready(name string) bool {
-	return p.lead != nil && name == "lead" && p.lead.ready()
+	return p.alwaysReady || p.lead != nil && name == "lead" && p.lead.ready()
 }
 
 func (p *fakeProvider) Preflight(string) error     { return p.preflight }
