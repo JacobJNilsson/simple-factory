@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/JacobJNilsson/simple-factory/internal/envrun"
+	"github.com/JacobJNilsson/simple-factory/internal/factoryenv"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
@@ -53,10 +54,19 @@ func (l launcher) prepare(p provider.Provider, spec session.Spec) ([]string, err
 		}
 		env = append(env, inherited(slices.Concat(passEnv, cmd.Keep))...)
 	}
-	env = envrun.Overlay(env, cmd.Env)
+	env = envrun.Overlay(envrun.Overlay(env, l.fileEnv()), cmd.Env)
 	// sfy run keeps the values out of argv, and the process becomes the agent CLI itself after the exec.
 	// Its record of that process lets the CLI read the token file from inside the session.
 	return envrun.Wrap(folder, env, clean, true, l.Bin, cmd.Argv)
+}
+
+// fileEnv returns the entries of the factory's env file. A refused file gives none, so it stops no start.
+func (l launcher) fileEnv() []string {
+	entries, err := factoryenv.Read(l.Home)
+	if err != nil && l.Warn != nil {
+		l.Warn("sfy ignores the env file of the factory, so sessions get none of its variables: " + err.Error())
+	}
+	return entries
 }
 
 // tempDir returns the session's own temporary folder. It returns "" for the lead, which keeps the operator's, and when l hands out none.
