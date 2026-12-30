@@ -24,7 +24,7 @@ func runningRig(t *testing.T) *rig {
 	r.m.alive["sfy"] = true
 	r.m.alive["lead"] = true
 	r.m.alive["worker-t1"] = true
-	if _, err := lead.RecordPrompt(r.o.home, r.o.layers); err != nil {
+	if _, err := lead.RecordPrompt(r.o.home, r.o.layers, r.o.config.QuickList); err != nil {
 		t.Fatal(err)
 	}
 	return r

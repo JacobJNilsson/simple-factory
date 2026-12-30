@@ -26,6 +26,10 @@ const WorkerRepoPart = "worker-repo"
 // A file prompts/lead-memory.md in a layer replaces its default.
 const LeadMemoryPart = "lead-memory"
 
+// LeadStepsPart is the kind of the lead prompt part that says which tasks take the list quick.
+// A file prompts/lead-steps.md in a layer replaces its default.
+const LeadStepsPart = "lead-steps"
+
 // DefaultBase is the base source that Sources names when no layer has a <kind>.md file.
 const DefaultBase = "default"
 
@@ -37,6 +41,19 @@ type Addition struct {
 	File string
 	// Removed is true when File is empty, so the addition of that name drops out of the prompt.
 	Removed bool
+}
+
+// Lead returns the lead's prompt. It ends with the steps part only when quickList is true.
+func Lead(layers []string, quickList bool) (string, error) {
+	text, err := Role(lead, layers, false)
+	if err != nil || !quickList {
+		return text, err
+	}
+	steps, err := For(LeadStepsPart, layers)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(text, "\n") + "\n\n" + steps, nil
 }
 
 // Role returns the prompt for a session of kind. The lead gets its prompt followed by the memory part.

@@ -420,6 +420,23 @@ func TestALayerReplacesTheLeadMemoryPart(t *testing.T) {
 	}
 }
 
+func TestTheLeadPromptOffersQuickOnlyWithTheQuickList(t *testing.T) {
+	layers := []string{t.TempDir()}
+
+	on, err := prompts.Lead(layers, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	off, err := prompts.Lead(layers, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(on, "`quick`") || strings.Contains(off, "`quick`") {
+		t.Errorf("with the list:\n%s\nwithout it:\n%s", on, off)
+	}
+}
+
 func TestOnlyTheWorkerGetsTheRepoPart(t *testing.T) {
 	for _, kind := range []string{"lead", "reviewer"} {
 		withRepo, err := prompts.Role(kind, []string{t.TempDir()}, true)

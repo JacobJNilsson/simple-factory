@@ -102,6 +102,10 @@
       "value": "10m0s",
       "source": "default"
     },
+    "quick_list": {
+      "value": true,
+      "source": "default"
+    },
     "resend_minutes": {
       "value": 5,
       "source": "default"

@@ -272,7 +272,7 @@ func TestUpWithServeStartedAndLeadRunningNotesTheLead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
 			r.m.alive["lead"] = true
-			if _, err := lead.RecordPrompt(r.o.home, r.o.layers); err != nil {
+			if _, err := lead.RecordPrompt(r.o.home, r.o.layers, r.o.config.QuickList); err != nil {
 				t.Fatal(err)
 			}
 			if tc.registered {

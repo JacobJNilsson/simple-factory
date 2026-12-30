@@ -102,9 +102,9 @@ From then on the agent's own `sfy` commands run as `lead`, and the operator-only
 
 ## Prompts
 
-sfy reads prompts from every layer of a factory: the bases, the factory folder and each `.sfy/` folder on the walk, as the section Override a factory from a folder describes. A file `prompts/<kind>.md` replaces the default prompt of a kind of agent, and the file of the nearest layer wins. The kinds are `lead`, `lead-memory`, `worker`, `reviewer` and `worker-repo`.
+sfy reads prompts from every layer of a factory: the bases, the factory folder and each `.sfy/` folder on the walk, as the section Override a factory from a folder describes. A file `prompts/<kind>.md` replaces the default prompt of a kind of agent, and the file of the nearest layer wins. The kinds are `lead`, `lead-memory`, `lead-steps`, `worker`, `reviewer` and `worker-repo`.
 
-The lead's prompt ends with the `lead-memory` part. The default part tells the lead to keep `notes.md` and to read it with `status.md` at each start. A factory whose lead keeps its memory elsewhere puts its own rules in `prompts/lead-memory.md`. The lead's first messages then point at those rules, and `sfy up` creates no `notes.md`.
+The lead's prompt ends with the `lead-memory` part and then the `lead-steps` part. The `lead-steps` part says when a task takes the list `quick`, and `quick_list = false` leaves it out. The default memory part tells the lead to keep `notes.md` and to read it with `status.md` at each start. A factory whose lead keeps its memory elsewhere puts its own rules in `prompts/lead-memory.md`. The lead's first messages then point at those rules, and `sfy up` creates no `notes.md`.
 
 To add lines without a copy of the whole prompt, put files that end in `.md` in `prompts/<kind>.d/` of any layer. sfy merges the folders by file name. A file of a nearer layer replaces the file with the same name in a farther layer, and an empty file removes it. sfy appends the result in name order, each after a blank line, to the default or to the replacing prompt. A missing folder adds nothing, and files without `.md` are skipped. `sfy restart` tells the lead when an addition to its prompt changed.
 
@@ -566,6 +566,20 @@ With `agent_prefix` set, the check runs behind the prefix, and the prefix runs o
 ```toml
 check_timeout = "40m"
 ```
+
+## Let the lead leave out the review
+
+sfy has two lists that a task can start in. `build`, the default, runs the worker, the check and the reviewer. `quick` runs the worker and the check, and the result then goes to the lead. A failed check goes back to the worker in both.
+
+The lead picks `quick` with a `## List` section, for work where a mistake costs little and a person sees the whole result. A task with a `## Repo` section cannot start in `quick`, so sfy merges no code without a review.
+
+For work that always needs a review, turn the choice off:
+
+```toml
+quick_list = false
+```
+
+sfy then refuses `quick`, and the lead's prompt does not offer it. The default is `true`, and a per-repo `.sfy.toml` file refuses the key. `[lists.quick]` changes the list as `[lists.build]` changes `build`. The rule for `## Repo` holds for the name `quick`, so code without a review needs a list of another name.
 
 ## Add a step to the task process
 

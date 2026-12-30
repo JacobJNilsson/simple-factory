@@ -31,7 +31,7 @@ func TestRecordLeadPromptJoinsTheMachineAndTheFactoryAdditions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lead.RecordPrompt(home, layers); err != nil {
+	if _, err := lead.RecordPrompt(home, layers, false); err != nil {
 		t.Fatal(err)
 	}
 
