@@ -1,6 +1,8 @@
 // Package protocol defines the socket commands, and the request and answer that the CLI and the sfy process exchange.
 package protocol
 
+import "errors"
+
 // Caller identifies who runs a command.
 type Caller struct {
 	// Agent is the session name, and empty for the operator and for outside programs.
@@ -41,8 +43,11 @@ const NoDefinitionChange = "The definition did not change since the last start."
 // RelayCommand is the request that one factory's sfy process sends to another, to pass on a message of its lead.
 const RelayCommand = "relay"
 
-// RelayTaskCommand is the request that one factory's sfy process sends to another, to pass on a task of its lead.
+// RelayTaskCommand asks another factory to create a task. The sfy process of an older release sends it, and gets ErrTaskRelay.
 const RelayTaskCommand = "relay task"
+
+// ErrTaskRelay refuses a task for another factory, because only that factory's lead writes its tasks.
+var ErrTaskRelay = errors.New("a lead creates no task in another factory. Run: sfy send <factory>/lead <text>")
 
 // Request is one command from the CLI.
 type Request struct {

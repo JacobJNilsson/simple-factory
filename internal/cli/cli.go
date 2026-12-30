@@ -50,7 +50,7 @@ const usage = `usage:
                        list the features of this binary, one name per line, for outside programs.
                        --json adds the release and features of the running sfy process
   sfy help
-  sfy task new [--factory <factory>] <file|->
+  sfy task new <file|->
   sfy task list [--archived] [--json]
   sfy task show <id> [--json]
   sfy task edit <id> <file>
@@ -198,12 +198,8 @@ func parse(args []string, env func(string) string, stdin io.Reader) (protocol.Re
 	if f.Verdict {
 		return parseVerdict(req, name, rest, stdin)
 	}
-	var option []string
-	if f.Option != "" && len(rest) > 0 && rest[0] == f.Option {
-		if len(rest) < 2 {
-			return req, &usageError{fmt.Sprintf("%s needs a value", f.Option)}
-		}
-		option, rest = []string{rest[0], rest[1]}, rest[2:]
+	if name == "task new" && len(rest) > 0 && rest[0] == "--factory" {
+		return req, protocol.ErrTaskRelay
 	}
 	if len(f.Flags) > 0 && len(rest) == need+1 && slices.Contains(f.Flags, rest[need]) {
 		req.Command, req.Args = name, rest[need:]
@@ -248,8 +244,8 @@ func parse(args []string, env func(string) string, stdin io.Reader) (protocol.Re
 		req.Body = body
 		rest = rest[:need-1]
 	}
-	if option = append(option, rest...); len(option) > 0 {
-		req.Args = option
+	if len(rest) > 0 {
+		req.Args = rest
 	}
 	return req, nil
 }

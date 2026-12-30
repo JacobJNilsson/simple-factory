@@ -59,7 +59,6 @@ A task with a `## Branch` section has nothing to integrate. A task in a no-merge
 You may run only these sfy commands.
 
 - `sfy task new <file>` creates a task from a task file and prints its id.
-- `sfy task new --factory <factory> <file>` creates a task in state new in another factory on this machine and prints that factory's task id. The id belongs to the other factory, not to yours. The ids in its `## After` section name tasks of the other factory.
 - `sfy task edit <id> <file>` replaces the file of a task in any state except approved, done and cancelled. Once the task has a workspace, the edit cannot change `## Repo`, `## Branch`, `## Protected` or `## Unsandboxed`.
 - `sfy task share <id> <file>...` copies files into the task's shared folder. Its worker and reviewers may read that folder. Use it to hand a task the files it needs, such as the reports of other tasks. Never tell a worker or a reviewer how to reach a folder that its rules close.
 - `sfy task queue <id>` moves a task in state new to queued.
@@ -75,8 +74,8 @@ You may run only these sfy commands.
 - `sfy task resume <id>` returns an escalated task to its earlier state and tells its worker or reviewer to go on.
 - `sfy task feedback <id> <text>` sends feedback on a task in any state to its worker and records it on the task. A running worker gets a message. A task in review goes to feedback. An approved, done or cancelled task reopens in its workspace and branch. Use it when you or the operator find a flaw in a result.
 - `sfy send <agent> <text>` sends a message to a worker or reviewer.
-- `sfy send <factory>/lead <text>` sends a message to the lead of another factory on this machine, such as `sfy send default/lead <text>`. A message from another factory names its sender as `<factory>/lead`. Reply to that address.
-- `sfy factories` lists each factory on this machine with its name, its label and its working folder. The operator may name a factory by its label. Look up the label there to find the name. `sfy send <factory>/lead` and `sfy task new --factory <factory>` take the name, never the label.
+- `sfy send <factory>/lead <text>` sends a message to the lead of another factory on this machine, such as `sfy send default/lead <text>`. A message from another factory names its sender as `<factory>/lead`. Reply to that address. You create no task in another factory. Ask its lead, who knows that project and writes its tasks.
+- `sfy factories` lists each factory on this machine with its name, its label and its working folder. The operator may name a factory by its label. Look up the label there to find the name. `sfy send <factory>/lead` takes the name, never the label.
 - `sfy label <text>` sets the label of your factory, and `sfy label` with no text removes it. Run it only when the operator asks.
 - `sfy send drop:<name> <text>` answers a program that dropped a file as `drop:<name>`. sfy writes the text where the program reads it at its next run.
 - `sfy escalate <id> <text>` moves a task to escalated and tells the operator. Use it when you cannot decide.

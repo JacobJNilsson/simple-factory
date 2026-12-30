@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
-	"github.com/JacobJNilsson/simple-factory/internal/task"
 )
 
 // Factories reaches the other factories on this machine.
@@ -26,17 +25,13 @@ func (e *Engine) SetFactories(f Factories) {
 	e.factories = f
 }
 
-// outgoing is a request of the lead to another factory, which Handle sends after it lets go of the lock.
+// outgoing is a message of the lead to another factory, which Handle sends after it lets go of the lock.
 type outgoing struct {
 	factories Factories
 	factory   string
-	// command is the relay request, and args are its arguments.
-	command string
-	args    []string
-	token   string
-	body    string
-	// selfHint is the command that the error names when the target is this factory.
-	selfHint string
+	agent     string
+	token     string
+	body      string
 }
 
 // relayTarget splits a send target of the form factory/agent.
@@ -62,44 +57,10 @@ func (e *Engine) prepareRelay(req protocol.Request, factory, agent string) (*out
 	if e.factories == nil {
 		return nil, errors.New("this sfy process cannot reach other factories")
 	}
-	return &outgoing{
-		factories: e.factories, factory: factory, command: protocol.RelayCommand, args: []string{agent},
-		token: req.Caller.Token, body: body, selfHint: "sfy send " + agent + " <text>",
-	}, nil
+	return &outgoing{factories: e.factories, factory: factory, agent: agent, token: req.Caller.Token, body: body}, nil
 }
 
-// taskRelayTarget returns the factory of a "task new --factory <factory>" request.
-func taskRelayTarget(req protocol.Request) (factory string, ok bool) {
-	if req.Command != "task new" || len(req.Args) == 0 || req.Args[0] != "--factory" {
-		return "", false
-	}
-	if len(req.Args) < 2 {
-		return "", true
-	}
-	return req.Args[1], true
-}
-
-// prepareTaskRelay checks a task for another factory and returns what relayOut sends. Only the lead may create one there.
-func (e *Engine) prepareTaskRelay(req protocol.Request, factory string) (*outgoing, error) {
-	if req.Caller.Agent == "" {
-		return nil, fmt.Errorf("the operator has no session token to relay with. Run: SFY_HOME=<factory folder of %s> sfy task new <file>", factory)
-	}
-	if factory == "" {
-		return nil, errors.New("task new --factory needs the name of a factory")
-	}
-	if req.Body == "" {
-		return nil, errors.New("task new needs a task file")
-	}
-	if e.factories == nil {
-		return nil, errors.New("this sfy process cannot reach other factories")
-	}
-	return &outgoing{
-		factories: e.factories, factory: factory, command: protocol.RelayTaskCommand,
-		token: req.Caller.Token, body: req.Body, selfHint: "sfy task new <file>",
-	}, nil
-}
-
-// relayOut sends the request to the other factory's sfy process with the caller's token. That process checks the token.
+// relayOut sends the message to the other factory's sfy process with the caller's token. That process checks the token.
 // It runs without the engine's lock, so two factories that relay to each other at once do not wait on each other.
 func relayOut(o outgoing) protocol.Answer {
 	self, err := o.factories.Self()
@@ -107,12 +68,12 @@ func relayOut(o outgoing) protocol.Answer {
 		return protocol.Answer{Error: err.Error()}
 	}
 	if o.factory == self {
-		return protocol.Answer{Error: fmt.Sprintf("%s is this factory. Run: %s", self, o.selfHint)}
+		return protocol.Answer{Error: fmt.Sprintf("%s is this factory. Run: sfy send %s <text>", self, o.agent)}
 	}
 	req := protocol.Request{
-		Command: o.command,
+		Command: protocol.RelayCommand,
 		Caller:  protocol.Caller{Factory: self, Agent: protocol.Lead, Token: o.token},
-		Args:    o.args,
+		Args:    []string{o.agent},
 		Body:    o.body,
 	}
 	ans, err := o.factories.Call(o.factory, req)
@@ -125,9 +86,6 @@ func relayOut(o outgoing) protocol.Answer {
 // relay takes a message that another factory's sfy process passes on. The token must belong to that factory's lead.
 // The message names the sender as <factory>/lead, so it never shows as the operator's.
 func (e *Engine) relay(req protocol.Request) (string, error) {
-	if e.factories == nil {
-		return "", errors.New("this sfy process takes no messages from other factories")
-	}
 	from, err := e.relaySender(req)
 	if err != nil {
 		return "", err
@@ -141,25 +99,9 @@ func (e *Engine) relay(req protocol.Request) (string, error) {
 	return "", e.message(protocol.Lead, from+"/"+protocol.Lead, req.Body)
 }
 
-// relayTask takes a task that another factory's sfy process passes on. The token must belong to that factory's lead.
-// The task starts in new with the source <factory>/lead, so this factory's lead prepares it. The answer is the id.
-func (e *Engine) relayTask(req protocol.Request) (string, error) {
-	if e.factories == nil {
-		return "", errors.New("this sfy process takes no tasks from other factories")
-	}
-	from, err := e.relaySender(req)
-	if err != nil {
-		return "", err
-	}
-	t, err := task.Parse(req.Body)
-	if err != nil {
-		return "", err
-	}
-	t, err = e.createTask(t, from+"/"+protocol.Lead)
-	if err != nil {
-		return "", err
-	}
-	return t.ID, nil
+// relayTask refuses a task from another factory.
+func (e *Engine) relayTask(protocol.Request) (string, error) {
+	return "", protocol.ErrTaskRelay
 }
 
 // leadOf describes a factory source such as a/lead as "the lead of factory a".
@@ -169,8 +111,10 @@ func leadOf(source string) string {
 }
 
 // relaySender checks that a relay comes from the lead of another factory and returns that factory's name.
-// The caller checks first that this process has Factories, because its error names what the relay brings.
 func (e *Engine) relaySender(req protocol.Request) (string, error) {
+	if e.factories == nil {
+		return "", errors.New("this sfy process takes no messages from other factories")
+	}
 	from := req.Caller.Factory
 	if from == "" {
 		return "", errors.New("a relay needs the factory of its sender")

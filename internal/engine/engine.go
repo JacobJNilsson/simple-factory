@@ -567,13 +567,6 @@ func (e *Engine) handleLocal(req protocol.Request, cmd protocol.Command) (protoc
 		}
 		return protocol.Answer{}, out
 	}
-	if factory, ok := taskRelayTarget(req); ok {
-		out, err := e.prepareTaskRelay(req, factory)
-		if err != nil {
-			return protocol.Answer{Error: err.Error()}, nil
-		}
-		return protocol.Answer{}, out
-	}
 	req, warning := oldTarget(req)
 	text, err := handlers[cmd.Name](e, req)
 	var applied *appliedError
