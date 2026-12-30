@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Folders hands out the temporary folders of one factory's sessions.
@@ -105,7 +106,51 @@ func (f Folders) removeBelowRoot(dir string) error {
 	if !st.IsDir() {
 		return &NotFolderError{Path: f.Root}
 	}
-	return os.RemoveAll(dir)
+	err = os.RemoveAll(dir)
+	// A folder without the write permission, as in a Go module cache, keeps its files.
+	if errors.Is(err, fs.ErrPermission) {
+		makeWritable(dir)
+		err = os.RemoveAll(dir)
+	}
+	return err
+}
+
+// makeWritable gives the folder dir and each folder in it the mode 0700. It changes no mode outside dir.
+// It skips what it cannot change, because the removal that follows reports what stays.
+func makeWritable(dir string) {
+	before, err := os.Lstat(dir)
+	if err != nil || !before.IsDir() {
+		return
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	// OpenRoot follows a link, which may have taken the place of the folder after Lstat.
+	if opened, err := root.Stat("."); err != nil || !os.SameFile(before, opened) {
+		return
+	}
+	makeWritableIn(root, ".")
+}
+
+// makeWritableIn does the work of makeWritable for the folder at path in root.
+// root refuses a path that a link leads out of it, also a link that takes the place of a folder during the walk.
+func makeWritableIn(root *os.Root, path string) {
+	_ = root.Chmod(path, 0o700)
+	// Without O_NONBLOCK, the open waits for a writer when a pipe takes the place of the folder.
+	folder, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return
+	}
+	// A partial list still names folders to change.
+	entries, _ := folder.ReadDir(-1)
+	_ = folder.Close()
+	for _, e := range entries {
+		if e.IsDir() {
+			makeWritableIn(root, filepath.Join(path, e.Name()))
+		}
+	}
 }
 
 // makeRoot creates the root with mode 0700. It refuses a link, which could point at a folder that other users or sessions read.
