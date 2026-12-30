@@ -20,7 +20,6 @@ func TestUsageNamesEveryFlag(t *testing.T) {
 	for _, line := range []string{
 		"sfy up [--headless] [--new-factory]",
 		"sfy restart [--update] [--headless]",
-		"sfy task new [--factory <factory>] <file|->",
 		"sfy task list [--archived] [--json]",
 		"sfy task archive <id>|--done",
 		"sfy label [<text>]",
@@ -52,9 +51,6 @@ func TestUsageListsEveryFormFlag(t *testing.T) {
 		want := slices.Clone(c.Form.Flags)
 		if c.Form.JSON {
 			want = append(want, "--json")
-		}
-		if c.Form.Option != "" {
-			want = append(want, c.Form.Option)
 		}
 		if len(want) == 0 {
 			continue

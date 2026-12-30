@@ -69,20 +69,6 @@ func relayTo(v env, agent, token string) protocol.Answer {
 	})
 }
 
-// taskNewAt runs sfy task new --factory in factory v, as the named session of v.
-func taskNewAt(v env, agent, token, factory, file string) protocol.Answer {
-	return v.e.Handle(protocol.Request{
-		Caller: protocol.Caller{Agent: agent, Token: token}, Command: "task new", Args: []string{"--factory", factory}, Body: file,
-	})
-}
-
-// relayTaskTo sends a task relay straight to factory v, as a process that claims to be factory a would.
-func relayTaskTo(v env, agent, token string) protocol.Answer {
-	return v.e.Handle(protocol.Request{
-		Command: protocol.RelayTaskCommand, Caller: protocol.Caller{Factory: "a", Agent: agent, Token: token}, Body: taskFile,
-	})
-}
-
 // noTasks fails the test when factory v holds a task.
 func noTasks(t *testing.T, v env) {
 	t.Helper()
@@ -95,106 +81,50 @@ func noTasks(t *testing.T, v env) {
 	}
 }
 
-func TestTheLeadOfOneFactoryCreatesANewTaskInAnother(t *testing.T) {
+func TestTaskNewForAnotherFactoryNamesTheMessageCommandAndStoresNothing(t *testing.T) {
 	a, b := twoFactories(t)
 
-	ans := taskNewAt(a, "lead", issue(t, a, "lead"), "b", taskFile)
+	ans := a.e.Handle(protocol.Request{
+		Caller: protocol.Caller{Agent: "lead", Token: issue(t, a, "lead")}, Command: "task new", Args: []string{"--factory", "b"}, Body: taskFile,
+	})
 
-	mustOK(t, ans)
-	got := b.state(t, ans.Text)
-	if got.State != task.New || got.Source != "a/lead" {
-		t.Fatalf("b's task %s: state %s, source %q", got.ID, got.State, got.Source)
-	}
-	msgs := b.inbox(t, "lead")
-	if len(msgs) != 1 || !strings.Contains(msgs[0].Body, "New task "+got.ID) || !strings.Contains(msgs[0].Body, "a/lead, the lead of factory a") || !strings.Contains(msgs[0].Body, taskFileIsData) {
-		t.Fatalf("b's lead inbox: %+v", msgs)
-	}
+	mustFail(t, ans, "sfy send <factory>/lead <text>")
 	noTasks(t, a)
-}
-
-func TestARelayedTaskWithATokenOfTheReceiverClaimedAsAnotherFactoryFails(t *testing.T) {
-	_, b := twoFactories(t)
-
-	mustFail(t, relayTaskTo(b, "lead", issue(t, b, "lead")), "no valid token")
-
 	noTasks(t, b)
 }
 
-func TestARelayedTaskWithNoTokenFails(t *testing.T) {
-	_, b := twoFactories(t)
-
-	mustFail(t, relayTaskTo(b, "lead", ""), "no session token")
-
-	noTasks(t, b)
-}
-
-func TestARelayedTaskWithAValidWorkerTokenOfTheSenderFails(t *testing.T) {
+func TestARelayTaskRequestNamesTheMessageCommandAndStoresNothing(t *testing.T) {
 	a, b := twoFactories(t)
 
-	mustFail(t, relayTaskTo(b, "", issue(t, a, "worker-t1")), "only the lead")
+	ans := b.e.Handle(protocol.Request{
+		Command: protocol.RelayTaskCommand, Caller: protocol.Caller{Factory: "a", Agent: "lead", Token: issue(t, a, "lead")}, Body: taskFile,
+	})
 
+	mustFail(t, ans, "sfy send <factory>/lead <text>")
 	noTasks(t, b)
 }
 
-func TestAWorkerCannotCreateATaskInAnotherFactory(t *testing.T) {
-	a, b := twoFactories(t)
+func TestATaskFromTheLeadOfAnotherFactoryShowsItsSource(t *testing.T) {
+	v := newEnv(t)
+	err := v.st.Create(task.Task{ID: "t1", Title: "Title", Description: "Do it.", Goal: "Done.", State: task.New, Source: "a/lead"})
+	if err != nil {
+		t.Fatalf("Create: %s", err)
+	}
+	// The queue command writes status.md.
+	mustOK(t, v.run("lead", "", "task queue", "", "t1"))
 
-	mustFail(t, taskNewAt(a, "worker-t1", issue(t, a, "worker-t1"), "b", taskFile), "not for a worker")
-
-	noTasks(t, b)
-}
-
-func TestTheOperatorCannotCreateATaskInAnotherFactory(t *testing.T) {
-	a, b := twoFactories(t)
-
-	mustFail(t, taskNewAt(a, "", "", "b", taskFile), "no session token")
-
-	noTasks(t, b)
-}
-
-func TestATaskForAFactoryThatDoesNotRunFails(t *testing.T) {
-	a, _ := twoFactories(t)
-
-	mustFail(t, taskNewAt(a, "lead", issue(t, a, "lead"), "c", taskFile), "factory c is not running")
-}
-
-func TestATaskForTheOwnFactoryFails(t *testing.T) {
-	a, _ := twoFactories(t)
-
-	mustFail(t, taskNewAt(a, "lead", issue(t, a, "lead"), "a", taskFile), "a is this factory. Run: sfy task new <file>")
-
-	noTasks(t, a)
-}
-
-func TestARelayedTaskWithAnUnsandboxedSectionFailsAndStoresNothing(t *testing.T) {
-	a, b := twoFactories(t)
-
-	ans := taskNewAt(a, "lead", issue(t, a, "lead"), "b", taskFile+"\n## Unsandboxed\n\n- make test\n")
-
-	mustFail(t, ans, "a task from a/lead cannot have an ## Unsandboxed section. Only the lead of this factory may add it")
-	noTasks(t, b)
-}
-
-func TestAnInvalidRelayedTaskFileCreatesNothing(t *testing.T) {
-	a, b := twoFactories(t)
-
-	mustFail(t, taskNewAt(a, "lead", issue(t, a, "lead"), "b", "# Title\n\n## Description\n\nDo it.\n"), "Goal")
-
-	noTasks(t, b)
-}
-
-func TestARelayedTaskShowsItsFactorySource(t *testing.T) {
-	a, b := twoFactories(t)
-	id := taskNewAt(a, "lead", issue(t, a, "lead"), "b", taskFile).Text
-
-	show := b.run("", "", "task show", "", id).Text
-	list := b.run("", "", "task list", "").Text
+	show := v.run("", "", "task show", "", "t1").Text
+	list := v.run("", "", "task list", "").Text
+	status := v.status(t)
 
 	if !strings.Contains(show, "Source: a/lead, the lead of factory a\n") {
 		t.Fatalf("task show:\n%s", show)
 	}
 	if !strings.Contains(list, "Title (from a/lead)") {
 		t.Fatalf("task list:\n%s", list)
+	}
+	if !strings.Contains(status, "Title (from a/lead)") {
+		t.Fatalf("status.md:\n%s", status)
 	}
 }
 

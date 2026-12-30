@@ -411,7 +411,7 @@ func (t Task) StatedSource() string {
 	return ""
 }
 
-// FactorySource returns the source of a task that the lead of another factory relayed, such as a/lead, and an empty string for any other task.
+// FactorySource returns the source of a task that came from the lead of another factory, such as a/lead, and an empty string for any other task.
 // A factory name holds no slash and no colon, so a drop source or a session name never matches.
 func (t Task) FactorySource() string {
 	factory, agent, ok := strings.Cut(t.Source, "/")
