@@ -143,21 +143,95 @@ func TestSweepRemovesTheSessionsThatKeepRefuses(t *testing.T) {
 	}
 }
 
+// folderWithReadOnlyFolder returns the folder of the session of name, with a file in a folder of mode 0555.
+func folderWithReadOnlyFolder(t *testing.T, f sessiontmp.Folders, name string) string {
+	t.Helper()
+	dir := folderWithFile(t, f, name)
+	readOnly := filepath.Join(dir, "cache", "module")
+	err := os.MkdirAll(readOnly, 0o700)
+	if err != nil {
+		t.Fatalf("MkdirAll: %s", err)
+	}
+	err = os.WriteFile(filepath.Join(readOnly, "go.mod"), nil, 0o400)
+	if err != nil {
+		t.Fatalf("WriteFile: %s", err)
+	}
+	err = os.Chmod(readOnly, 0o555)
+	if err != nil {
+		t.Fatalf("Chmod: %s", err)
+	}
+	// A failed removal leaves the folder.
+	t.Cleanup(func() { _ = os.Chmod(readOnly, 0o700) })
+	return dir
+}
+
+func TestRemoveTakesAFolderThatHoldsAReadOnlyFolder(t *testing.T) {
+	f := folders(t)
+	dir := folderWithReadOnlyFolder(t, f, "worker-t1")
+
+	err := f.Remove("worker-t1")
+
+	if err != nil || exists(t, dir) {
+		t.Errorf("Remove gave %v and the folder exists: %t, want it gone", err, exists(t, dir))
+	}
+}
+
+func TestRemoveChangesNothingBehindALink(t *testing.T) {
+	f := folders(t)
+	dir := folderWithReadOnlyFolder(t, f, "worker-t1")
+	outside := t.TempDir()
+	file := filepath.Join(outside, "file")
+	err := os.WriteFile(file, nil, 0o400)
+	if err != nil {
+		t.Fatalf("WriteFile: %s", err)
+	}
+	err = os.Chmod(outside, 0o500)
+	if err != nil {
+		t.Fatalf("Chmod: %s", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(outside, 0o700) })
+	// The links lie in the read-only folder, so they are still there when Remove changes the modes.
+	readOnly := filepath.Join(dir, "cache", "module")
+	err = errors.Join(
+		os.Chmod(readOnly, 0o700),
+		os.Symlink(outside, filepath.Join(readOnly, "folder-link")),
+		os.Symlink(file, filepath.Join(readOnly, "file-link")),
+		os.Chmod(readOnly, 0o555),
+	)
+	if err != nil {
+		t.Fatalf("links in the read-only folder: %s", err)
+	}
+
+	err = f.Remove("worker-t1")
+	if err != nil {
+		t.Fatalf("Remove: %s", err)
+	}
+
+	folderAfter, err := os.Stat(outside)
+	if err != nil {
+		t.Fatalf("Stat of the folder: %s", err)
+	}
+	fileAfter, err := os.Stat(file)
+	if err != nil {
+		t.Fatalf("Stat of the file: %s", err)
+	}
+	if folderAfter.Mode().Perm() != 0o500 || fileAfter.Mode().Perm() != 0o400 {
+		t.Errorf("outside are the modes %s and %s, want 0500 and 0400", folderAfter.Mode(), fileAfter.Mode())
+	}
+}
+
 func TestAFolderThatCannotBeRemovedKeepsItsRecordForALaterTry(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root removes a folder without the write permission")
 	}
 	f := folders(t)
-	locked := filepath.Join(folderWithFile(t, f, "worker-t1"), "locked")
-	err := os.MkdirAll(filepath.Join(locked, "inside"), 0o700)
-	if err != nil {
-		t.Fatalf("MkdirAll: %s", err)
-	}
-	err = os.Chmod(locked, 0o500)
+	folderWithFile(t, f, "worker-t1")
+	// The root holds the entry of the session's folder, so the folder cannot leave it.
+	err := os.Chmod(f.Root, 0o500)
 	if err != nil {
 		t.Fatalf("Chmod: %s", err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(f.Root, 0o700) })
 
 	err = f.Sweep(func(string) bool { return false })
 
