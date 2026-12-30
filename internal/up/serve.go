@@ -473,7 +473,7 @@ func checker(ctx context.Context, p parts, userHome string) taskcheck.Runner {
 	hidden := slices.Clone(deny)
 	deny = append(deny, p.cfg.DenyRead...)
 	return taskcheck.Runner{
-		Ctx: ctx, Timeout: p.cfg.CheckTimeout,
+		Ctx: ctx, Timeout: p.cfg.CheckTimeout, Home: p.home,
 		Sandbox: taskcheck.Sandbox{DenyRead: deny, AllowWrite: p.cfg.AllowWrite},
 		Hidden:  hidden,
 		Prefix:  p.agentPrefix,
