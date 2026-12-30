@@ -13,7 +13,7 @@ import (
 func TestTheWakeSpecIsTheLeadSpecWithTheWakePrompt(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	home := t.TempDir()
-	ld := New(home, "/work", nil, true, "opus", nil)
+	ld := New(home, "/work", nil, true, "opus", &recorder{})
 
 	got, err := ld.WakeSpec()
 
@@ -33,9 +33,13 @@ func TestTheWakeSpecIsTheLeadSpecWithTheWakePrompt(t *testing.T) {
 
 // recorder keeps the spec that Start or Command passes to it.
 type recorder struct {
-	// Launcher stays nil, because Start and Command call only the two methods below.
+	// Launcher stays nil, because Start, Command and WakeSpec call only the three methods below.
 	launcher.Launcher
 	spec session.Spec
+}
+
+func (r *recorder) Rules(string) map[string]string {
+	return map[string]string{"delivery": " by the adapter"}
 }
 
 func (r *recorder) StartLead(spec session.Spec) (bool, error) {
@@ -69,9 +73,12 @@ func TestStartAndCommandRecordThePromptAndResumeWithTheResumeMessage(t *testing.
 			if !reflect.DeepEqual(r.spec, want) {
 				t.Errorf("got %+v, want %+v", r.spec, want)
 			}
-			_, err = os.Stat(PromptPath(home))
+			prompt, err := os.ReadFile(PromptPath(home))
 			if err != nil {
 				t.Fatalf("recorded prompt: %s", err)
+			}
+			if !strings.Contains(string(prompt), "notes and messages by the adapter") {
+				t.Errorf("the recorded prompt lacks the adapter's text: %q", prompt)
 			}
 		})
 	}

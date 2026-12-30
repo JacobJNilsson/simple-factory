@@ -32,6 +32,8 @@ type Launcher interface {
 	Preflight(harness, kind string) error
 	// Ready reports whether the latest start of the session of name proved that it runs.
 	Ready(name string) bool
+	// Rules returns the lead's provider's text for each slot of the built-in prompt of kind, keyed by slot name.
+	Rules(kind string) map[string]string
 	// ShowLead shows the lead's session again with the show_lead template.
 	ShowLead(name string) error
 	// StartLead starts the lead. It resumes the last conversation when it can, and reports whether it did.
@@ -393,6 +395,9 @@ func (l launcher) logf(format string, args ...any) {
 		_, _ = fmt.Fprintf(l.Log, "%s %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
 	}
 }
+
+// Rules asks the lead's provider for its text of each slot of the built-in prompt of kind.
+func (l launcher) Rules(kind string) map[string]string { return l.Adapters[l.Fallback].Rules(kind) }
 
 // TrustWarning asks the provider whether it would stop at a trust prompt for dir.
 func (l launcher) TrustWarning(dir string) string { return l.Adapters[l.Fallback].TrustWarning(dir) }

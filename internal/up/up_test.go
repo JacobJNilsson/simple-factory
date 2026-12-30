@@ -107,6 +107,9 @@ func (l *fakeLauncher) TrustWarning(dir string) string {
 	return l.warning
 }
 
+func (l *fakeLauncher) Rules(string) map[string]string {
+	return map[string]string{"delivery": " by the adapter"}
+}
 func (l *fakeLauncher) RefusedCommand(string) bool  { return false }
 func (l *fakeLauncher) Resumes(session.Spec) bool   { return false }
 func (l *fakeLauncher) Preflight(_, _ string) error { return nil }
@@ -272,7 +275,7 @@ func TestUpWithServeStartedAndLeadRunningNotesTheLead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
 			r.m.alive["lead"] = true
-			if _, err := lead.RecordPrompt(r.o.home, r.o.layers, r.o.config.QuickList); err != nil {
+			if _, err := lead.RecordPrompt(r.o.home, r.o.launcher.Rules, r.o.layers, r.o.config.QuickList); err != nil {
 				t.Fatal(err)
 			}
 			if tc.registered {
