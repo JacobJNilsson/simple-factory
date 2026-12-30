@@ -37,6 +37,7 @@ func (e *Engine) leadCommand(req protocol.Request) (string, error) {
 const maxLeadText = 16 << 10
 
 // leadType types the operator's text into the lead as a user turn at once. It holds the text while a dialog is open or the lead is starting.
+// After a start of the lead, the text waits for the lead's first hook report.
 // The answer and the log never hold the text, because a web message may be long and private.
 func (e *Engine) leadType(req protocol.Request) (string, error) {
 	body := text(req, req.Args)
@@ -46,7 +47,7 @@ func (e *Engine) leadType(req protocol.Request) (string, error) {
 	outcome, err := e.notes.Text(protocol.Lead, body)
 	switch outcome {
 	case delivery.Held:
-		return "The lead does not wait for input now. sfy types the text when it waits. Reason: " + e.notes.HoldReason(protocol.Lead) + ".", err
+		return "The lead does not wait for input now. sfy types the text when it waits. Reason: " + e.notes.TextHoldReason(protocol.Lead) + ".", err
 	case delivery.TypedIntoTurn:
 		return "Typed the text into the running turn. The lead reads it after its current tool call or at the end of the turn.", err
 	case delivery.Skipped:
