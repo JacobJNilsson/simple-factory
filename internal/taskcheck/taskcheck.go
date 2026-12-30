@@ -15,6 +15,8 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/agentprefix"
 	"github.com/JacobJNilsson/simple-factory/internal/engine"
+	"github.com/JacobJNilsson/simple-factory/internal/envrun"
+	"github.com/JacobJNilsson/simple-factory/internal/factoryenv"
 )
 
 // MaxOutput is how many bytes of output a result keeps. The kept bytes are the last ones.
@@ -37,6 +39,21 @@ type Runner struct {
 	Hidden []string
 	// Prefix is agent_prefix. Each task check runs behind it, outside the sandbox, and its zero value adds nothing.
 	Prefix agentprefix.Prefix
+	// Home is the factory folder, whose env file each command gets. When it is empty, commands get no such file.
+	Home string
+}
+
+// environ returns the variables of sfy's environment that keep lets through, under the entries of the env file.
+func (r Runner) environ(keep func(string) bool) []string {
+	var out []string
+	for _, e := range os.Environ() {
+		if name, _, _ := strings.Cut(e, "="); keep(name) {
+			out = append(out, e)
+		}
+	}
+	// A refused file gives no entries, and a session start reports why.
+	fileEnv, _ := factoryenv.Read(r.Home)
+	return envrun.Overlay(out, fileEnv)
 }
 
 // Start runs command in dir on a new goroutine and calls done with the result.
@@ -45,7 +62,9 @@ func (r Runner) Start(dir, command string, done func(engine.CheckResult)) {
 	wrap := func(dir, tmp string, argv []string) ([]string, error) {
 		return r.Sandbox.Wrap(runtime.GOOS, dir, tmp, argv)
 	}
-	goCheck(done, func() engine.CheckResult { return Run(r.Ctx, dir, command, r.Timeout, r.prefixed(wrap)) })
+	goCheck(done, func() engine.CheckResult {
+		return runWith(r.Ctx, dir, command, r.Timeout, r.prefixed(wrap), r.environ(keepAll))
+	})
 }
 
 // goCheck runs check on a new goroutine and calls done once with its result.
@@ -114,7 +133,7 @@ func (r Runner) StartShell(spec engine.ShellSpec, done func(engine.CheckResult))
 		keep = keepOnly(*spec.PassEnv)
 	}
 	goCheck(done, func() engine.CheckResult {
-		res := runWith(r.Ctx, spec.Dir, spec.Command, r.Timeout, wrap, keep)
+		res := runWith(r.Ctx, spec.Dir, spec.Command, r.Timeout, wrap, r.environ(keep))
 		res.Drops = readDrops(spec.Drop)
 		return res
 	})
@@ -154,23 +173,18 @@ func readDrops(dir string) [][]byte {
 	return out
 }
 
-// Run runs `sh -c command` in dir and waits for it. The command gets its own session, no stdin and the environment from checkEnv.
+// runWith runs `sh -c command` in dir and waits for it. The command gets its own session, no stdin and the environment that checkEnv makes from environ.
 // A timeout or the end of ctx kills the whole process group.
-func Run(ctx context.Context, dir, command string, timeout time.Duration, wrap Wrapper) engine.CheckResult {
-	return runWith(ctx, dir, command, timeout, wrap, keepAll)
-}
-
-// runWith is Run with keep, which picks the variables of sfy's environment that the command gets.
-func runWith(ctx context.Context, dir, command string, timeout time.Duration, wrap Wrapper, keep func(string) bool) engine.CheckResult {
+func runWith(ctx context.Context, dir, command string, timeout time.Duration, wrap Wrapper, environ []string) engine.CheckResult {
 	start := time.Now()
 	out := &tailBuffer{max: MaxOutput}
-	timedOut, err := run(ctx, dir, command, timeout, wrap, keep, out)
+	timedOut, err := run(ctx, dir, command, timeout, wrap, environ, out)
 	text, cut := out.String()
 	return engine.CheckResult{Output: text, Cut: cut, Err: err, TimedOut: timedOut, Took: time.Since(start)}
 }
 
 // run reports whether the timeout, and not ctx, stopped the command.
-func run(ctx context.Context, dir, command string, timeout time.Duration, wrap Wrapper, keep func(string) bool, out *tailBuffer) (timedOut bool, err error) {
+func run(ctx context.Context, dir, command string, timeout time.Duration, wrap Wrapper, environ []string, out *tailBuffer) (timedOut bool, err error) {
 	tmp, err := os.MkdirTemp("", "sfy-check-")
 	if err != nil {
 		return false, err
@@ -183,12 +197,6 @@ func run(ctx context.Context, dir, command string, timeout time.Duration, wrap W
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	var environ []string
-	for _, e := range os.Environ() {
-		if name, _, _ := strings.Cut(e, "="); keep(name) {
-			environ = append(environ, e)
-		}
-	}
 	cmd.Dir, cmd.Env = dir, checkEnv(environ, tmp)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

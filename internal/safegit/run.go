@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/JacobJNilsson/simple-factory/internal/envrun"
+	"github.com/JacobJNilsson/simple-factory/internal/factoryenv"
 )
 
 // gitTimeout bounds one git call, so that a stuck remote cannot hold sfy without end.
@@ -34,6 +37,8 @@ type setting struct{ key, value string }
 // Runner runs git with settings that no repo can change.
 // It holds sfy's own git folder and the operator's login settings, which it reads once in New.
 type Runner struct {
+	// home is the factory folder, whose env file each call gets.
+	home   string
 	folder string
 	login  []setting
 	// loginErr is the error from reading the login settings, or nil. Every call that reaches a remote returns it.
@@ -47,11 +52,12 @@ func Folder(home string) string {
 
 // New returns a Runner whose own git folder is Folder(home). It makes that folder.
 func New(home string) *Runner {
-	return newRunner(Folder(home), configFiles{})
+	return newRunner(home, configFiles{})
 }
 
-func newRunner(folder string, files configFiles) *Runner {
-	r := &Runner{folder: folder}
+func newRunner(home string, files configFiles) *Runner {
+	folder := Folder(home)
+	r := &Runner{home: home, folder: folder}
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		r.loginErr = err
 		return r
@@ -77,7 +83,9 @@ func (r *Runner) run(dir string, n Network, vars []string, args ...string) (stri
 	if n != Offline && r.loginErr != nil {
 		return "", fmt.Errorf("git %s: read the login settings: %w", subcommand(args), r.loginErr)
 	}
-	out, err := start(dir, append(environment(os.Environ(), r.settings(n)), vars...), args)
+	// A refused file gives no entries, and a session start reports why.
+	fileEnv, _ := factoryenv.Read(r.home)
+	out, err := start(dir, append(environment(envrun.Overlay(os.Environ(), fileEnv), r.settings(n)), vars...), args)
 	return strings.TrimSpace(out), err
 }
 
