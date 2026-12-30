@@ -17,7 +17,7 @@ run = ["sh gate.sh"]
 
 func parseProcess(t *testing.T, text string) process.Process {
 	t.Helper()
-	p, err := process.Parse("claude", text)
+	p, err := process.Parse("claude", process.SessionHarnesses(), text)
 	if err != nil {
 		t.Fatal(err)
 	}

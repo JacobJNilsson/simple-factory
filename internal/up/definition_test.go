@@ -108,7 +108,7 @@ func TestDefinitionReportNamesAPromptFileThatABaseGains(t *testing.T) {
 
 func TestDefinitionListsAgentPermissions(t *testing.T) {
 	// The agent push copies the worker's lists and sets none, and the agent fix sets its own.
-	p, err := process.Parse("claude", `
+	p, err := process.Parse("claude", process.SessionHarnesses(), `
 [agents.worker.permissions]
 allow = ["Bash(gh pr view *)"]
 
