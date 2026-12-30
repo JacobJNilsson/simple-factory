@@ -211,6 +211,13 @@ func (a adapter) writeSettings(spec session.Spec, dir, tempDir string, texts ...
 			s.Permissions.Deny = append(s.Permissions.Deny, "Edit("+rulePath(t.path)+")")
 		}
 	}
+	// The Read and Write tools follow the permission rules and not the sandbox. Claude Code applies an Edit rule to Write too.
+	for _, p := range a.tempDirPaths(tempDir) {
+		s.Permissions.Allow = append(s.Permissions.Allow, "Read("+rulePath(p)+"/**)")
+		if spec.Kind == "worker" {
+			s.Permissions.Allow = append(s.Permissions.Allow, "Edit("+rulePath(p)+"/**)")
+		}
+	}
 	s.Permissions.DenyInsteadOfPrompting = spec.Kind != "lead"
 	// The working hook runs before every tool call. It makes sfy see a running turn again.
 	s.Hooks["PreToolUse"] = []hookGroup{{Hooks: []hook{a.hook("working")}}}
@@ -367,8 +374,7 @@ func (a adapter) sandboxFor(s *settings, spec session.Spec, tempDir string, excl
 		// allowUnixSockets takes a folder as a prefix and stays narrower than allowAllUnixSockets.
 		sockets := shared
 		if tempDir != "" {
-			// macOS matches the resolved path, which differs when a folder above is a link.
-			sockets = slices.Compact([]string{tempDir, config.CanonicalPath(tempDir)})
+			sockets = a.tempDirPaths(tempDir)
 		}
 		s.Sandbox.Network = &network{AllowUnixSockets: sockets}
 	}
@@ -378,6 +384,18 @@ func (a adapter) sandboxFor(s *settings, spec session.Spec, tempDir string, excl
 	// Search engines block WebFetch as a bot, so a session needs WebSearch to find a URL. Both are read-only.
 	s.Permissions.Allow = append(s.Permissions.Allow, "WebFetch(domain:*)", "WebSearch")
 	return nil
+}
+
+// tempDirPaths returns the paths that rules name the session's temporary folder by, or none when tempDir is empty.
+func (a adapter) tempDirPaths(tempDir string) []string {
+	switch {
+	case tempDir == "":
+		return nil
+	case a.goos == "darwin":
+		// macOS matches the resolved path, which differs when a folder above is a link.
+		return slices.Compact([]string{tempDir, config.CanonicalPath(tempDir)})
+	}
+	return []string{tempDir}
 }
 
 // hiddenFolders lists the sessions and private folders of the session's own factory first, then the rest of config.HiddenFolders.
