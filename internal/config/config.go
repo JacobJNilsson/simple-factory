@@ -33,6 +33,8 @@ type Config struct {
 	ReviewRounds  int `toml:"review_rounds"`
 	MaxWorkers    int `toml:"max_workers"`
 	ResendMinutes int `toml:"resend_minutes"`
+	// QuickList is true when a task may start in the list quick, which has no review.
+	QuickList bool `toml:"quick_list"`
 	// MaxWorkersMachine caps the active tasks of all factories on this machine together. sfy starts a queued task only below it.
 	MaxWorkersMachine int `toml:"max_workers_machine"`
 	// NoteFallbackAfter is how long a queued note may stay unread before sfy types it into an idle pane.
@@ -185,6 +187,7 @@ func defaults(userTempDir func() (string, error)) Config {
 		MaxWorkers:            2,
 		MaxWorkersMachine:     6,
 		ResendMinutes:         5,
+		QuickList:             true,
 		NoteFallbackAfter:     DefaultNoteFallbackAfter,
 		CheckTimeout:          DefaultCheckTimeout,
 		LeadStartTimeout:      DefaultLeadStartTimeout,

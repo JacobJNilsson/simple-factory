@@ -152,12 +152,13 @@ func newParts(env func(string) string) (parts, error) {
 	warner := &envWarner{home: home, log: log}
 	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
 	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), launcher.Options{
-		Warn:     warner.warn,
-		Home:     home,
-		Layers:   layers,
-		Bin:      bin,
-		PassEnv:  cfg.PassEnv,
-		Adapters: adapters, Fallback: cfg.Provider, LeadWait: cfg.LeadStartTimeout, Prefix: agentPrefix,
+		Warn:      warner.warn,
+		Home:      home,
+		Layers:    layers,
+		QuickList: cfg.QuickList,
+		Bin:       bin,
+		PassEnv:   cfg.PassEnv,
+		Adapters:  adapters, Fallback: cfg.Provider, LeadWait: cfg.LeadStartTimeout, Prefix: agentPrefix,
 		Log:      log,
 		TempDirs: tempDirs,
 	})

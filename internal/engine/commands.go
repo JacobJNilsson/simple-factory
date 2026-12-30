@@ -118,7 +118,11 @@ func (e *Engine) taskList(req protocol.Request) (string, error) {
 		if t.Archived != archived {
 			continue
 		}
-		fmt.Fprintf(&b, "%s\t%s\t%s\n", t.ID, e.label(t, tasks), t.ShownTitle())
+		fmt.Fprintf(&b, "%s\t%s\t%s", t.ID, e.label(t, tasks), t.ShownTitle())
+		if list := e.otherList(t); list != "" {
+			fmt.Fprintf(&b, "\tlist: %s", list)
+		}
+		b.WriteString("\n")
 	}
 	return b.String(), nil
 }
@@ -144,6 +148,9 @@ func (e *Engine) taskShow(req protocol.Request) (string, error) {
 	fmt.Fprintf(&b, "State: %s\n", e.label(t, tasks))
 	if t.Archived {
 		b.WriteString("Archived: yes\n")
+	}
+	if list := e.otherList(t); list != "" {
+		fmt.Fprintf(&b, "List: %s\n", list)
 	}
 	fmt.Fprintf(&b, "Round: %d\nProgress: %s\n", t.Round, t.Progress)
 	if block, ok := e.openBlock(t); ok {
@@ -254,8 +261,40 @@ func (e *Engine) checkExisting(t task.Task) error {
 	return err
 }
 
-// checkList refuses a List section that names no list of the process, or a list that a task cannot start in.
+// The names of the default lists that the engine treats in their own way.
+const (
+	buildList = "build"
+	quickList = "quick"
+)
+
+// checkQuick refuses a task that would start in the list quick and may not.
+func (e *Engine) checkQuick(t task.Task) error {
+	if e.sess.startList(t) != quickList {
+		return nil
+	}
+	if !e.cfg.QuickList {
+		return errors.New("a task cannot start in list quick, because quick_list = false in the config turns it off")
+	}
+	if t.Repo != "" {
+		return errors.New("a task with a ## Repo section cannot start in list quick, because no code is merged without a review")
+	}
+	return nil
+}
+
+// otherList returns the list that a task starts in, or an empty string for build.
+func (e *Engine) otherList(t task.Task) string {
+	if list := e.sess.startList(t); list != buildList {
+		return list
+	}
+	return ""
+}
+
+// checkList refuses a list that the task cannot start in: a List section that names no list of the process,
+// a list that does not start with a worker, or a refused quick.
 func (e *Engine) checkList(t task.Task) error {
+	if err := e.checkQuick(t); err != nil {
+		return err
+	}
 	if t.List == "" {
 		return nil
 	}

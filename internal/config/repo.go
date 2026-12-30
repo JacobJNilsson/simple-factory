@@ -49,7 +49,7 @@ func (s repoSettings) apply(c *Config) {
 var globalOnly = []string{
 	"review_rounds", "max_workers", "max_workers_machine", "resend_minutes", "note_fallback_after", "check_timeout", "lead_start_timeout", "queue_wait_note", "notes_max_lines", "archive_after", "archive_cancelled_after", "provider", "multiplexer", "models", "allow",
 	"headless", "deny_read", "allow_write", "pass_env", "multiplexers", "session_settings", "session_rules", "wake",
-	"agent_prefix", "start_hook", "agents", "lists", "start",
+	"agent_prefix", "start_hook", "agents", "lists", "start", "quick_list",
 }
 
 // RepoFileError reports a .sfy.toml setting that sfy refuses. File names the file.

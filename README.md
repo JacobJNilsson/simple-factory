@@ -8,7 +8,7 @@ The core stays small and knows nothing about any one kind of work. It holds the 
 
 - The generic task lifecycle, from a queued task to a reviewed result.
 - Agent sessions in terminal panes, behind a provider adapter and a set of multiplexer command templates.
-- A fresh review of each result.
+- A fresh review of each result, unless the task takes a list without one.
 - Integration hooks, so that an implementation can add its own steps.
 
 An implementation holds everything that is specific to a person or a company: rules, merge flows, models and prompts. A feature that only one implementation needs belongs in that implementation and not in sfy.
@@ -22,7 +22,7 @@ These implementations build on sfy. They are examples and not part of the core.
 
 ## How sfy works
 
-sfy runs coding agents as interactive sessions in terminal panes. You talk to one agent, the lead. It hands tasks to workers, and each worker does its task in its own git worktree. A fresh reviewer checks each result, and the lead integrates the branch with plain git when the review passes. You can watch every session in your terminal.
+sfy runs coding agents as interactive sessions in terminal panes. You talk to one agent, the lead. It hands tasks to workers, and each worker does its task in its own git worktree. A fresh reviewer checks the result, and the lead integrates the branch with plain git when the review passes. For a small task with no repo, the lead can leave out the review. You can watch every session in your terminal.
 
 ## Requirements
 
@@ -185,7 +185,7 @@ See `docs/configuration.md` for the details of each item.
 - Prompt additions: files in `~/.sfy/prompts/<kind>.d/` add lines to the prompt of an agent kind in every factory. Files in `prompts/<kind>.d/` of a factory folder or of a nearer `.sfy/` folder add lines for that factory, and a file with the name of a farther file replaces it.
 - Session settings: `[session_settings.<kind>]` tables add keys to the settings file of a session.
 - Session rules: `[session_rules.<kind>]` tables add permission rules and unsandboxed commands to a kind of session.
-- Task process: `[agents.<name>]` and `[lists.<name>]` tables change the steps that every task runs through, for example a gate script before the check. A factory may define agents and lists of its own names, a shell agent that picks the next list, and an operator step that waits for `sfy task release <id>`. A `## List` section in a task file picks the list that the task starts in. `sfy config` prints the process. See `docs/configuration.md`.
+- Task process: `[agents.<name>]` and `[lists.<name>]` tables change the steps that every task runs through, for example a gate script before the check. A factory may define agents and lists of its own names, a shell agent that picks the next list, and an operator step that waits for `sfy task release <id>`. A `## List` section in a task file picks the list that the task starts in. The lead puts `quick` there for a small task with no repo, such as a list or a summary. Such a task has no reviewer, and `quick_list = false` turns the choice off. `sfy config` prints the process. See `docs/configuration.md`.
 - Terminal tools: a template set under `[multiplexers.<name>]` plugs in another tool. See `docs/rex.md`.
 - A factory per folder: `sfy up` in a working folder runs a separate factory for it, with no setup. Its factory folder is `~/.sfy/factories/<name>/`, and sfy writes nothing in the working folder. A wrapper command can set `SFY_NAME_PREFIX`, such as `ex-`, so that one working folder has a factory for each name prefix, and it can ask for the factory folder with `sfy factory-folder`. `sfy factory-folder --check` exits 4 when the folder has no factory yet. `sfy factory-folder --create --exact` gives a sub-folder of a working folder its own factory, and `--check --exact` counts only a factory of exactly this folder. Without a name prefix, sfy takes the folder's factory that has none, or else its only factory. When the folder has several factories that all have a name prefix, sfy names them and changes nothing. With a name prefix, `sfy up` refuses in a folder whose factories all have other name prefixes. `sfy up --new-factory` makes the factory anyway. See `docs/configuration.md`.
 - A second factory folder by hand: `SFY_HOME=~/.sfy-work sfy up` runs a separate lead.

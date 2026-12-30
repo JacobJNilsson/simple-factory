@@ -28,6 +28,8 @@ type taskFacts struct {
 	Push     string   `json:"push"`
 	// Claim is the ref of a claimed task, and the key is absent otherwise.
 	Claim string `json:"claim,omitempty"`
+	// List is the list that the task starts in, and the key is absent for build.
+	List string `json:"list,omitempty"`
 }
 
 type taskListFile struct {
@@ -40,7 +42,7 @@ func (e *Engine) factsOfTask(t task.Task, all []task.Task) taskFacts {
 	s := e.statusTask(t, all)
 	return taskFacts{
 		ID: s.ID, Title: s.Title, State: s.State, Label: s.Label, Round: s.Round, Agents: s.Agents, Updated: s.UpdatedText(), QueuedAt: s.QueuedAtText(),
-		Archived: t.Archived, Repo: t.Repo, Branch: e.w.BranchOf(t), Push: string(t.Push), Claim: t.Claim.Ref,
+		Archived: t.Archived, Repo: t.Repo, Branch: e.w.BranchOf(t), Push: string(t.Push), Claim: t.Claim.Ref, List: e.otherList(t),
 	}
 }
 

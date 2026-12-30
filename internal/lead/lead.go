@@ -34,14 +34,15 @@ func wakeMessage(home string) string {
 type Lead struct {
 	home, dir string
 	layers    []string
+	quickList bool
 	model     string
 	l         launcher.Launcher
 }
 
 // New returns the lead of the factory folder home, which works in dir and runs model.
-// Its prompt comes from layers, lowest first, and l starts its session.
-func New(home, dir string, layers []string, model string, l launcher.Launcher) Lead {
-	return Lead{home: home, dir: dir, layers: layers, model: model, l: l}
+// Its prompt comes from layers, lowest first, and offers the list quick when quickList is true. l starts its session.
+func New(home, dir string, layers []string, quickList bool, model string, l launcher.Launcher) Lead {
+	return Lead{home: home, dir: dir, layers: layers, quickList: quickList, model: model, l: l}
 }
 
 // Spec returns the spec of the lead, with first as the first message of a resumed conversation.
@@ -54,7 +55,7 @@ func (ld Lead) Spec(first string) session.Spec {
 
 // Start records the prompt and starts the lead. It resumes the last conversation when it can, and reports whether it did.
 func (ld Lead) Start() (resumed bool, err error) {
-	if _, err := RecordPrompt(ld.home, ld.layers); err != nil {
+	if _, err := RecordPrompt(ld.home, ld.layers, ld.quickList); err != nil {
 		return false, err
 	}
 	return ld.l.StartLead(ld.Spec(resumeMessage(ld.home)))
@@ -63,7 +64,7 @@ func (ld Lead) Start() (resumed bool, err error) {
 // Command records the prompt and returns the argv that runs the lead in the caller's terminal, without starting a session.
 // resumed reports whether the argv resumes the last conversation.
 func (ld Lead) Command() (argv []string, resumed bool, err error) {
-	if _, err := RecordPrompt(ld.home, ld.layers); err != nil {
+	if _, err := RecordPrompt(ld.home, ld.layers, ld.quickList); err != nil {
 		return nil, false, err
 	}
 	return ld.l.LeadCommand(ld.Spec(resumeMessage(ld.home)))
@@ -71,7 +72,7 @@ func (ld Lead) Command() (argv []string, resumed bool, err error) {
 
 // WakeSpec returns the spec of a lead wake. It records the prompt first, as every lead start does.
 func (ld Lead) WakeSpec() (session.Spec, error) {
-	if _, err := RecordPrompt(ld.home, ld.layers); err != nil {
+	if _, err := RecordPrompt(ld.home, ld.layers, ld.quickList); err != nil {
 		return session.Spec{}, err
 	}
 	return ld.Spec(wakeMessage(ld.home)), nil
@@ -82,8 +83,8 @@ func PromptPath(home string) string { return filepath.Join(home, "lead-prompt.md
 
 // RecordPrompt saves the lead's prompt that a build uses now, and reports whether it differs from the saved one.
 // A missing file counts as a change, because the lead may predate the file.
-func RecordPrompt(home string, layers []string) (changed bool, err error) {
-	text, err := prompts.Role(protocol.Lead, layers, false)
+func RecordPrompt(home string, layers []string, quickList bool) (changed bool, err error) {
+	text, err := prompts.Lead(layers, quickList)
 	if err != nil {
 		return false, err
 	}

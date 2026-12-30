@@ -43,6 +43,7 @@ func TestLoadGivesSpecDefaultsForAnEmptyFolder(t *testing.T) {
 		MaxWorkers:            2,
 		MaxWorkersMachine:     6,
 		ResendMinutes:         5,
+		QuickList:             true,
 		NoteFallbackAfter:     5 * time.Minute,
 		CheckTimeout:          20 * time.Minute,
 		LeadStartTimeout:      90 * time.Second,

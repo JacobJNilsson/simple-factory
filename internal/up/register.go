@@ -10,7 +10,6 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/lead"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
-	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/registration"
 )
 
@@ -71,7 +70,7 @@ func register(o options) error {
 			return err
 		}
 	}
-	if _, err := lead.RecordPrompt(o.home, o.layers); err != nil {
+	if _, err := lead.RecordPrompt(o.home, o.layers, o.config.QuickList); err != nil {
 		return err
 	}
 	if _, err := (identity.Folder{Home: o.home}).Issue(leadSession); err != nil {
@@ -80,7 +79,7 @@ func register(o options) error {
 	if err := o.record(address, registration.Record{ID: id, Dir: dir}); err != nil {
 		return err
 	}
-	text, err := prompts.Role(protocol.Lead, o.layers, false)
+	text, err := prompts.Lead(o.layers, o.config.QuickList)
 	if err != nil {
 		return err
 	}

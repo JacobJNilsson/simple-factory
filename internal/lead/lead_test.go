@@ -13,7 +13,7 @@ import (
 func TestTheWakeSpecIsTheLeadSpecWithTheWakePrompt(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	home := t.TempDir()
-	ld := New(home, "/work", nil, "opus", nil)
+	ld := New(home, "/work", nil, true, "opus", nil)
 
 	got, err := ld.WakeSpec()
 
@@ -58,7 +58,7 @@ func TestStartAndCommandRecordThePromptAndResumeWithTheResumeMessage(t *testing.
 			home := t.TempDir()
 			r := &recorder{}
 
-			err := call(New(home, "/work", nil, "opus", r))
+			err := call(New(home, "/work", nil, true, "opus", r))
 			if err != nil {
 				t.Fatalf("%s: %s", name, err)
 			}
