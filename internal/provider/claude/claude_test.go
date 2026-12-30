@@ -199,16 +199,33 @@ func TestIdleHookMatchesOnlyIdlePrompts(t *testing.T) {
 	}
 }
 
-func TestHooksHaveATenSecondTimeout(t *testing.T) {
-	p, home := setup(t, bin)
-	command(t, p, worker())
+func TestOnlyPreToolUseHooksHaveALongTimeout(t *testing.T) {
+	reviewer := worker()
+	reviewer.Name, reviewer.Kind = "review-t1-1", "reviewer"
+	for _, spec := range []session.Spec{leadSpec(), worker(), reviewer} {
+		t.Run(spec.Kind, func(t *testing.T) {
+			p, home := setup(t, bin)
+			command(t, p, spec)
 
-	s := readSettings(t, home, "worker-t1")
+			s := readSettings(t, home, spec.Name)
 
-	for _, event := range []string{"Stop", "PermissionRequest"} {
-		if got := hookOf(t, s, event).Timeout; got != 10 {
-			t.Errorf("%s timeout %d", event, got)
-		}
+			if len(s.Hooks["PreToolUse"]) == 0 {
+				t.Fatal("no PreToolUse hook")
+			}
+			for event, groups := range s.Hooks {
+				want := 10
+				if event == "PreToolUse" {
+					want = 60
+				}
+				for _, g := range groups {
+					for _, h := range g.Hooks {
+						if h.Timeout != want {
+							t.Errorf("%s %q timeout = %d, want %d", event, h.Command, h.Timeout, want)
+						}
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -289,7 +306,7 @@ func TestLeadSettingsGuardMergesWithAHook(t *testing.T) {
 	s := readSettings(t, home, "lead")
 
 	groups := s.Hooks["PreToolUse"]
-	if len(groups) != 2 || groups[0].Matcher != "" || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].Command != bin+" hook working" || groups[0].Hooks[0].Timeout != 10 ||
+	if len(groups) != 2 || groups[0].Matcher != "" || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].Command != bin+" hook working" ||
 		groups[1].Matcher != "Bash" || len(groups[1].Hooks) != 1 || groups[1].Hooks[0].Command != bin+" hook merge-guard" {
 		t.Errorf("PreToolUse hooks = %+v", groups)
 	}

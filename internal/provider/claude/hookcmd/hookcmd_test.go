@@ -812,13 +812,20 @@ func TestToolCallHooksDropAReportThatFails(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			env, home := socketEnv(t)
 			if c.listens {
-				// Nothing accepts, so the report connects and writes but gets no answer.
 				var lc net.ListenConfig
 				l, err := lc.Listen(context.Background(), "unix", filepath.Join(home, "sfy.sock"))
 				if err != nil {
 					t.Fatalf("Listen: %s", err)
 				}
 				t.Cleanup(func() { _ = l.Close() })
+				// The listener accepts the report and keeps the connection open without an answer.
+				go func() {
+					conn, err := l.Accept()
+					if err != nil {
+						return
+					}
+					t.Cleanup(func() { _ = conn.Close() })
+				}()
 			}
 			start := time.Now()
 
