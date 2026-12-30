@@ -101,11 +101,13 @@ type Engine struct {
 
 	log io.Writer
 	// logMu guards the writes to log, because logf may run without mu.
-	logMu   sync.Mutex
-	reg     Registration
-	auth    Authenticator
-	mu      sync.Mutex
-	counter int
+	logMu sync.Mutex
+	reg   Registration
+	auth  Authenticator
+	// tempDirs is nil when sfy manages no temporary folders.
+	tempDirs TempDirs
+	mu       sync.Mutex
+	counter  int
 	// inTick is true while Tick runs.
 	inTick bool
 	// tickList holds what the last load of the running tick read, until a task write.
@@ -302,6 +304,53 @@ func (e *Engine) dropEnvToken(name string) {
 	}
 }
 
+// TempDirs removes the temporary folders of sessions.
+type TempDirs interface {
+	// Remove removes the folder of the session of name. A session without a folder gives nil.
+	Remove(name string) error
+	// Sweep removes the folder of each session whose name keep refuses.
+	Sweep(keep func(name string) bool) error
+}
+
+// SetTempDirs makes the engine remove the temporary folder of each session that ends.
+func (e *Engine) SetTempDirs(d TempDirs) {
+	e.lock()
+	defer e.mu.Unlock()
+	e.tempDirs = d
+}
+
+// dropTempDir removes the temporary folder of a session that ended. A failure goes to the log only, so it stops no task.
+func (e *Engine) dropTempDir(name string) {
+	if e.tempDirs == nil {
+		return
+	}
+	if err := e.tempDirs.Remove(name); err != nil {
+		e.logf("removing the temporary folder of %s failed: %v", name, err)
+	}
+}
+
+// SweepTempDirs removes the temporary folders of the sessions whose task has no workspace.
+// A crash, or a removal that failed, leaves such a folder behind.
+func (e *Engine) SweepTempDirs() error {
+	e.lock()
+	defer e.mu.Unlock()
+	if e.tempDirs == nil {
+		return nil
+	}
+	tasks, err := e.st.Tasks()
+	if err != nil {
+		return err
+	}
+	hasWorkspace := map[string]bool{}
+	for _, t := range tasks {
+		hasWorkspace[t.ID] = t.Dir != ""
+	}
+	return e.tempDirs.Sweep(func(name string) bool {
+		id, ok := e.proc.ParseSession(name)
+		return ok && hasWorkspace[id.Task]
+	})
+}
+
 // SetAuth makes the engine take the caller's identity from the session token in each request.
 // Without it, the engine trusts the name in the request.
 // Call it before Handle runs, because a hook report reads the authenticator without the engine's lock.
@@ -355,7 +404,7 @@ func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg conf
 		startingNotes: func(name string) { e.notes.Starting(name) },
 		forgetNotes:   func(name string) { e.notes.Forget(name) },
 		endNotes:      func(name string) { e.notes.Ended(name) },
-		dropEnvToken:  e.dropEnvToken, agents: map[string]*agentState{}, ended: map[string]bool{}, gone: map[string]bool{},
+		dropEnvToken:  e.dropEnvToken, dropTempDir: e.dropTempDir, agents: map[string]*agentState{}, ended: map[string]bool{}, gone: map[string]bool{},
 	}
 	grace := cfg.NoteFallbackAfter
 	// A config without the setting, as tests build it, gets the default.
