@@ -65,6 +65,15 @@ type fakeTempDirs struct {
 	err error
 	// deletion is what SetAside returns. Without it, the deletion does nothing.
 	deletion func() error
+	// deleteSetAside is what DeleteSetAside runs. Without it, DeleteSetAside does nothing.
+	deleteSetAside func() error
+}
+
+func (f *fakeTempDirs) DeleteSetAside() error {
+	if f.deleteSetAside == nil {
+		return nil
+	}
+	return f.deleteSetAside()
 }
 
 func (f *fakeTempDirs) SetAside(name string) (func() error, error) {
@@ -144,10 +153,25 @@ func TestSweepTempDirsKeepsOnlyTheSessionsOfTasksWithAWorkspace(t *testing.T) {
 	}
 	dirs := &fakeTempDirs{recorded: []string{"worker-t1", "review-t1-1", "worker-t2", "review-t2-1", "worker-t9", "other"}}
 	v.e.SetTempDirs(dirs)
+	release := make(chan struct{})
+	dirs.deleteSetAside = func() error {
+		<-release
+		return errors.New("disk failed")
+	}
+	var deletions sync.WaitGroup
+	v.e.SetBackground(func(call func()) { deletions.Go(call) })
+	logs := v.logLines()
 
 	err = v.e.SweepTempDirs()
 	if err != nil {
 		t.Fatalf("SweepTempDirs: %s", err)
+	}
+	close(release)
+	deletions.Wait()
+
+	log := strings.Join(logs(), "\n")
+	if line := "removing the temporary folders set aside failed: disk failed"; !strings.Contains(log, line) {
+		t.Errorf("log %q, want the line %q", log, line)
 	}
 
 	want := []string{"worker-t2", "review-t2-1", "worker-t9", "other"}

@@ -83,7 +83,28 @@ func (f Folders) SetAside(name string) (func() error, error) {
 	return deletion, nil
 }
 
-// Sweep removes the folder of each recorded session whose name keep refuses.
+// DeleteSetAside deletes every folder in the root that SetAside renamed, also those of other factories.
+func (f Folders) DeleteSetAside() error {
+	if err := f.checkRoot(); err != nil {
+		return fmt.Errorf("sessiontmp: %w", err)
+	}
+	entries, err := os.ReadDir(f.Root)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("sessiontmp: %w", err)
+	}
+	var errs []error
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), setAsideSuffix) {
+			errs = append(errs, f.deleteBelowRoot(filepath.Join(f.Root, e.Name())))
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("sessiontmp: %w", err)
+	}
+	return nil
+}
+
+// Sweep sets aside the folder of each recorded session whose name keep refuses. DeleteSetAside deletes these folders.
 func (f Folders) Sweep(keep func(name string) bool) error {
 	sessions, err := os.ReadDir(filepath.Join(f.Home, "sessions"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -94,11 +115,7 @@ func (f Folders) Sweep(keep func(name string) bool) error {
 		if keep(s.Name()) || !s.IsDir() {
 			continue
 		}
-		deletion, err := f.SetAside(s.Name())
-		if err == nil {
-			err = deletion()
-		}
-		if err != nil {
+		if _, err := f.SetAside(s.Name()); err != nil {
 			errs = append(errs, fmt.Errorf("session %s: %w", s.Name(), err))
 		}
 	}

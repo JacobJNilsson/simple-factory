@@ -138,7 +138,39 @@ func TestANameGetsANewFolderWhileItsOldOneWaitsForTheDeletion(t *testing.T) {
 	}
 }
 
-func TestSweepRemovesTheSessionsThatKeepRefuses(t *testing.T) {
+// Two factories that start at the same time both delete every folder that is set aside.
+func TestDeleteSetAsideTakesTheSetAsideFoldersOfEveryFactory(t *testing.T) {
+	f := folders(t)
+	other := sessiontmp.Folders{Home: t.TempDir(), Root: f.Root}
+	kept := folderWithFile(t, f, "worker-t1")
+	old := []string{folderWithReadOnlyFolder(t, f, "worker-t2"), folderWithReadOnlyFolder(t, other, "worker-t3")}
+	err := f.Sweep(func(name string) bool { return name == "worker-t1" })
+	if err != nil {
+		t.Fatalf("Sweep: %s", err)
+	}
+	err = other.Sweep(func(string) bool { return false })
+	if err != nil {
+		t.Fatalf("Sweep of the other factory: %s", err)
+	}
+
+	second := make(chan error)
+	go func() { second <- other.DeleteSetAside() }()
+	err = f.DeleteSetAside()
+
+	if err := errors.Join(err, <-second); err != nil {
+		t.Fatalf("DeleteSetAside: %s", err)
+	}
+	for _, dir := range old {
+		if exists(t, dir+".old") {
+			t.Errorf("%s.old stays", dir)
+		}
+	}
+	if !exists(t, kept) {
+		t.Error("the folder of the kept session is gone")
+	}
+}
+
+func TestSweepSetsAsideTheSessionsThatKeepRefuses(t *testing.T) {
 	f := folders(t)
 	kept := map[string]bool{"worker-t1": true, "worker-t2": false, "review-t2-1": false}
 	dirs := map[string]string{}
@@ -282,7 +314,7 @@ func TestNothingOutsideTheRootIsDeleted(t *testing.T) {
 			f := folders(t)
 			dir := folderWithFile(t, f, "worker-t1")
 			outside := t.TempDir()
-			err := os.Mkdir(filepath.Join(outside, "kept"), 0o700)
+			err := os.Mkdir(filepath.Join(outside, "kept.old"), 0o700)
 			if err != nil {
 				t.Fatalf("Mkdir: %s", err)
 			}
@@ -299,6 +331,7 @@ func TestNothingOutsideTheRootIsDeleted(t *testing.T) {
 			if deletion, err := f.SetAside("worker-t1"); err == nil {
 				_ = deletion()
 			}
+			_ = f.DeleteSetAside()
 
 			after, err := filepath.Glob(filepath.Join(outside, "*"))
 			if err != nil {

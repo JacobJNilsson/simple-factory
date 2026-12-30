@@ -310,8 +310,11 @@ type TempDirs interface {
 	// SetAside takes the folder from the session of name and returns the call that deletes it.
 	// The deletion can take long, so the engine makes it outside its lock.
 	SetAside(name string) (func() error, error)
-	// Sweep removes the folder of each session whose name keep refuses.
+	// Sweep sets aside the folder of each session whose name keep refuses.
 	Sweep(keep func(name string) bool) error
+	// DeleteSetAside deletes every folder that is set aside, also one that no session of this factory had.
+	// It can take long, as the deletion of SetAside can.
+	DeleteSetAside() error
 }
 
 // SetTempDirs makes the engine remove the temporary folder of each session that ends.
@@ -333,11 +336,17 @@ func (e *Engine) dropTempDir(name string) {
 		e.logf("%s failed: %v", what, err)
 		return
 	}
+	e.deleteInBackground(what, deletion)
+}
+
+// deleteInBackground runs deletion outside the lock and logs its failure with what.
+func (e *Engine) deleteInBackground(what string, deletion func() error) {
 	e.background(func() { e.logBackground(what, Safely(deletion)) })
 }
 
-// SweepTempDirs removes the temporary folders of the sessions whose task has no workspace.
-// A crash, or a removal that failed, leaves such a folder behind.
+// SweepTempDirs sets aside the temporary folders of the sessions whose task has no workspace.
+// It then deletes every folder that is set aside, in the background, so it returns before the folders are gone.
+// A crash, or a deletion that failed, leaves such a folder behind.
 func (e *Engine) SweepTempDirs() error {
 	e.lock()
 	defer e.mu.Unlock()
@@ -352,10 +361,12 @@ func (e *Engine) SweepTempDirs() error {
 	for _, t := range tasks {
 		hasWorkspace[t.ID] = t.Dir != ""
 	}
-	return e.tempDirs.Sweep(func(name string) bool {
+	err = e.tempDirs.Sweep(func(name string) bool {
 		id, ok := e.proc.ParseSession(name)
 		return ok && hasWorkspace[id.Task]
 	})
+	e.deleteInBackground("removing the temporary folders set aside", e.tempDirs.DeleteSetAside)
+	return err
 }
 
 // SetAuth makes the engine take the caller's identity from the session token in each request.
