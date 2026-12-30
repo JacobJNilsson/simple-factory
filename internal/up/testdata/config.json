@@ -138,5 +138,11 @@
       "value": true,
       "source": "default"
     }
-  }
+  },
+  "harnesses": [
+    {
+      "name": "claude",
+      "lead": true
+    }
+  ]
 }

@@ -71,7 +71,7 @@ func TestAWorkspaceThatFailsItsGitCheckEscalatesBeforeACommand(t *testing.T) {
 		}, checkCommand},
 		{"a shell branch", func(t *testing.T, v *env) *fakeChecker {
 			fc := v.seedChecked(t, task.Working, 0)
-			p, err := process.Parse("claude", routeProcess)
+			p, err := process.Parse("claude", process.SessionHarnesses(), routeProcess)
 			if err != nil {
 				t.Fatal(err)
 			}

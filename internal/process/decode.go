@@ -96,7 +96,7 @@ func DefaultText() string { return defaultTOML }
 
 // Default returns the embedded default process with claude as the default harness.
 func Default() Process {
-	p, err := Parse("claude")
+	p, err := Parse("claude", SessionHarnesses())
 	if err != nil {
 		// The default is part of the binary, so a default that does not load is a build fault that no caller can handle.
 		panic(fmt.Sprintf("process: the embedded default does not load: %v", err))
@@ -114,7 +114,8 @@ func IsDefault(p Process) bool {
 
 // Parse merges the agents, lists and start keys of each TOML text onto the embedded default, in order, and decodes the result.
 // Other keys of a text are ignored. provider is the harness of an agent that names none and copies no other agent.
-func Parse(provider string, texts ...string) (Process, error) {
+// sessionHarnesses names every harness whose agents run in a session, and Validate refuses the others.
+func Parse(provider string, sessionHarnesses []string, texts ...string) (Process, error) {
 	merged := rawTable{}
 	for _, text := range append([]string{defaultTOML}, texts...) {
 		raw := rawTable{}
@@ -133,16 +134,16 @@ func Parse(provider string, texts ...string) (Process, error) {
 	if err := toml.NewEncoder(&text).Encode(map[string]any(merged)); err != nil {
 		return Process{}, fmt.Errorf("process: %w", err)
 	}
-	return decode(text.String(), provider)
+	return decode(text.String(), provider, sessionHarnesses)
 }
 
-func decode(text, provider string) (Process, error) {
+func decode(text, provider string, sessionHarnesses []string) (Process, error) {
 	var t tables
 	md, err := toml.Decode(text, &t)
 	if err != nil {
 		return Process{}, fmt.Errorf("process: %w", err)
 	}
-	p := Process{Start: t.Start, Agents: map[string]Agent{}, Lists: map[string]List{}}
+	p := Process{Start: t.Start, Agents: map[string]Agent{}, Lists: map[string]List{}, sessionHarnesses: sessionHarnesses}
 	for name, a := range t.Agents {
 		p.Agents[name] = a.agent(name, keysBelow(md, "agents", name), keysBelow(md, "agents", name, "permissions"))
 	}
