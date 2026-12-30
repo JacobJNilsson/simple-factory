@@ -42,8 +42,10 @@ const usage = `usage:
                        --json prints the factory and the settings as JSON, for outside programs
   sfy config --env-tokens
                        list the running sessions that hold a token in the environment
-  sfy label [<text>]   show the factory as <text> in sfy status and sfy factories, with no text remove the label
-                       (operator and lead). A label is for display only and never addresses a factory.
+  sfy label [<text>] [--clear] [--undo]
+                       show the factory as <text> in sfy status and sfy factories (operator and lead).
+                       With no text, print the label. --clear removes it, and --undo brings back the one before.
+                       A label is for display only and never addresses a factory.
   sfy factories [--json]
                        list each factory's name, label and working folder (operator and lead).
                        --json lists every factory on the machine with its folder, prefixes and home
@@ -115,6 +117,8 @@ const usage = `usage:
   sfy hook tool-done   tell sfy that a tool call of the lead finished (a PostToolUse hook of the lead's settings)
   sfy hook merge-guard block a hand push, merge or rebase in a no-merge repo (a hook of the lead's settings)
   sfy hook --user <event>
+  sfy <command> --help print the usage of the command and change nothing (also -h).
+                       Put -- before a text that starts with -, unless the text holds a space.
 
 settings:
   ~/.sfy/config.toml holds global keys, such as headless = true, max_workers and check_timeout.
@@ -196,6 +200,18 @@ func parse(args []string, env func(string) string, stdin io.Reader) (protocol.Re
 		rest = slices.DeleteFunc(slices.Clone(rest), func(word string) bool { return word == "--json" })
 	}
 	need := f.IDs
+	if (f.Text || f.Verdict) && len(rest) > need {
+		options := f.Flags
+		// "-" reads the text from standard input for these forms.
+		if f.Stdin || f.Verdict {
+			options = append(slices.Clone(f.Flags), "-")
+		}
+		words, ok := TextWords(rest[need:], options...)
+		if !ok {
+			return req, &usageError{fmt.Sprintf("%q has no option %q. Put -- before a text that starts with -", name, rest[need])}
+		}
+		rest = append(slices.Clip(rest[:need]), words...)
+	}
 	if f.Verdict {
 		return parseVerdict(req, name, rest, stdin)
 	}

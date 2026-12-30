@@ -22,7 +22,7 @@ func TestUsageNamesEveryFlag(t *testing.T) {
 		"sfy restart [--update] [--headless]",
 		"sfy task list [--archived] [--json]",
 		"sfy task archive <id>|--done",
-		"sfy label [<text>]",
+		"sfy label [<text>] [--clear] [--undo]",
 		"sfy factories [--json]",
 	} {
 		if !strings.Contains(text, line) {

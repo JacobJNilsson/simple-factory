@@ -22,6 +22,9 @@ const namePrefixFile = "name-prefix"
 // LabelFile is the file in a factory folder that holds its display label. The label never addresses the factory.
 const LabelFile = "label"
 
+// PreviousLabelFile holds the label from before the last change, and is empty when the factory had none then.
+const PreviousLabelFile = LabelFile + ".previous"
+
 // PrivateFolder is the folder in a factory folder that the sandbox of workers, reviewers and checks hides, so the lead can have files of its own.
 const PrivateFolder = "private"
 
@@ -30,7 +33,7 @@ const PagesFolder = "pages"
 
 // StateNames are the names that sfy owns in a factory folder. A factory repo's install must not write them.
 var StateNames = []string{
-	namePrefixFile, LabelFile, "tasks", "work", "repos", "git", "sessions", PrivateFolder, "inbox", "outbox", "next-id", "status.md", "status.json", "lead-prompt.md", "main-prompt.md", "definition.toml",
+	namePrefixFile, LabelFile, PreviousLabelFile, "tasks", "work", "repos", "git", "sessions", PrivateFolder, "inbox", "outbox", "next-id", "status.md", "status.json", "lead-prompt.md", "main-prompt.md", "definition.toml",
 	"sfy.log", "sfy.sock", "sfy.lock", "sfy.pid", "drop", "workers.lock", "slot-wait.json", "queue-note.json", "pause.json", "pause-noted", "pause-all.json", "pause-others", "restart-note",
 }
 

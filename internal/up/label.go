@@ -24,6 +24,22 @@ func (e *InvalidLabelError) Error() string {
 	return fmt.Sprintf("the label %q is not 1 to %d characters of valid UTF-8 with no control characters", e.Text, maxLabelLength)
 }
 
+// ShowLabel prints the display label of the factory that config.Home finds.
+func ShowLabel(env func(string) string, stdout io.Writer) error {
+	home := config.Home(env)
+	name, _ := config.Describe(home, env)
+	return printLabel(stdout, name, config.LabelOf(home))
+}
+
+func printLabel(stdout io.Writer, name, label string) error {
+	if label == "" {
+		_, err := fmt.Fprintf(stdout, "Factory %s has no label.\n", name)
+		return err
+	}
+	_, err := fmt.Fprintf(stdout, "Factory %s is shown as %s.\n", name, label)
+	return err
+}
+
 // Label sets the display label of the factory that config.Home finds, as sfy label <text> does.
 // An empty text removes the label. A text that is no valid label gives an InvalidLabelError and changes nothing.
 func Label(env func(string) string, stdout io.Writer, text string) error {
@@ -33,23 +49,56 @@ func Label(env func(string) string, stdout io.Writer, text string) error {
 	}
 	home := config.Home(env)
 	name, _ := config.Describe(home, env)
-	path := filepath.Join(home, config.LabelFile)
-	if text == "" {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		_, err := fmt.Fprintf(stdout, "Factory %s has no label.\n", name)
+	old := config.LabelOf(home)
+	// The same label again is no change, so UndoLabel still brings back the label from before.
+	if text == old {
+		return printLabel(stdout, name, old)
+	}
+	if err := writePrivate(filepath.Join(home, config.PreviousLabelFile), old); err != nil {
 		return err
 	}
+	path := filepath.Join(home, config.LabelFile)
+	var err error
+	if text == "" {
+		err = os.Remove(path)
+	} else {
+		err = writePrivate(path, text)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "The label of factory %s changed from %s to %s.\n", name, quoteLabel(old), quoteLabel(text))
+	return err
+}
+
+// UndoLabel brings back the label from before the last change. A second call takes that back.
+func UndoLabel(env func(string) string, stdout io.Writer) error {
+	home := config.Home(env)
+	previous, err := os.ReadFile(filepath.Join(home, config.PreviousLabelFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		name, _ := config.Describe(home, env)
+		return fmt.Errorf("factory %s has no earlier label to bring back", name)
+	}
+	if err != nil {
+		return err
+	}
+	return Label(env, stdout, string(previous))
+}
+
+func quoteLabel(label string) string {
+	if label == "" {
+		return "no label"
+	}
+	return `"` + label + `"`
+}
+
+// writePrivate writes text as the one line of the file at path, with mode 0600.
+func writePrivate(path, text string) error {
 	if err := os.WriteFile(path, []byte(text+"\n"), 0o600); err != nil {
 		return err
 	}
-	// WriteFile keeps the mode of a file that exists, so the label file gets its mode here.
-	if err := os.Chmod(path, 0o600); err != nil {
-		return err
-	}
-	_, err := fmt.Fprintf(stdout, "Factory %s is shown as %s.\n", name, text)
-	return err
+	// WriteFile keeps the mode of a file that exists, so the file gets its mode here.
+	return os.Chmod(path, 0o600)
 }
 
 // validLabel reports whether text may be a label. The empty text is valid, because it removes the label.

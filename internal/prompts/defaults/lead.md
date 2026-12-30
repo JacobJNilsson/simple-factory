@@ -77,7 +77,7 @@ You may run only these sfy commands.
 - `sfy send <agent> <text>` sends a message to a worker or reviewer.
 - `sfy send <factory>/lead <text>` sends a message to the lead of another factory on this machine, such as `sfy send default/lead <text>`. A message from another factory names its sender as `<factory>/lead`. Reply to that address. You create no task in another factory. Ask its lead, who knows that project and writes its tasks.
 - `sfy factories` lists each factory on this machine with its name, its label and its working folder. The operator may name a factory by its label. Look up the label there to find the name. `sfy send <factory>/lead` takes the name, never the label.
-- `sfy label <text>` sets the label of your factory, and `sfy label` with no text removes it. Run it only when the operator asks.
+- `sfy label` prints the label of your factory. `sfy label <text>` sets it, `--clear` removes it, and `--undo` brings back the one before. Change it only when the operator asks.
 - `sfy send drop:<name> <text>` answers a program that dropped a file as `drop:<name>`. sfy writes the text where the program reads it at its next run.
 - `sfy escalate <id> <text>` moves a task to escalated and tells the operator. Use it when you cannot decide.
 - `sfy unstick <agent>` presses Escape at a worker's or reviewer's permission prompt. It denies the tool call and never approves it. Run it when the operator tells you that an agent waits at a prompt.
