@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -516,15 +515,6 @@ func checker(ctx context.Context, p parts, userHome string) taskcheck.Runner {
 	}
 }
 
-// socketPathLimit is the longest Unix socket path in bytes, with the terminating zero byte.
-// macOS allows 104 bytes and Linux 108.
-func socketPathLimit() int {
-	if runtime.GOOS == "darwin" {
-		return 104
-	}
-	return 108
-}
-
 // socketPathError reports a socket path that is too long to bind.
 type socketPathError struct {
 	path string
@@ -537,7 +527,7 @@ func (e *socketPathError) Error() string {
 
 // checkSocketPath fails when the socket path is too long to bind.
 func checkSocketPath(path string) error {
-	limit := socketPathLimit()
+	limit := server.SocketPathLimit()
 	if len(path) >= limit {
 		return &socketPathError{path: path, max: limit - 1}
 	}
