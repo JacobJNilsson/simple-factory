@@ -27,6 +27,9 @@ type Command struct {
 	Keep []string
 	// Env holds NAME=value entries that replace sfy's own values of those names. It is empty when the agent CLI needs none.
 	Env []string
+	// ReportSocket asks for a socket of the session's own, for a sandbox that hides the sfy socket.
+	// Only a session with a temporary folder can have one.
+	ReportSocket bool
 }
 
 // Provider turns a session into the command that runs the agent CLI.

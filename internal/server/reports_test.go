@@ -37,6 +37,7 @@ func startReporting(t *testing.T) reporting {
 	cfg := config.Config{ReviewRounds: 3, MaxWorkers: 2, ResendMinutes: 5}
 	r.eng = engine.New(r.store, &launcher{}, nil, workspaces{}, cfg, clock{})
 	r.reports = server.NewReportSockets(home, io.Discard)
+	r.eng.SetTempDirs(r.reports.TempDirs(r.folders))
 	r.reports.Start(r.eng)
 	t.Cleanup(r.reports.Shutdown)
 	lead := protocol.Caller{Agent: protocol.Lead}
@@ -129,6 +130,55 @@ func TestASocketTakesOnlyTheCommandsOfItsKind(t *testing.T) {
 				t.Fatalf("refused %v, want %v: %+v", refused, tc.refused, ans)
 			}
 		})
+	}
+}
+
+// keptFolders leaves each temporary folder in place, so only the report sockets can remove a socket.
+type keptFolders struct{ sessiontmp.Folders }
+
+func (keptFolders) SetAside(string) (func() error, error) {
+	return func() error { return nil }, nil
+}
+
+func TestTheSocketEndsWithItsSession(t *testing.T) {
+	r := startReporting(t)
+	r.eng.SetTempDirs(r.reports.TempDirs(keptFolders{r.folders}))
+	socket := r.listen(t, workerOfT1)
+	// A second name of the socket file reaches the listener after the first name is gone.
+	link := filepath.Join(r.home, "link")
+	if err := os.Link(socket, link); err != nil {
+		t.Fatalf("Link: %s", err)
+	}
+
+	ans := r.eng.Handle(protocol.Request{Command: "task cancel", Args: []string{"t1"}})
+
+	if !ans.OK {
+		t.Fatalf("task cancel: %s", ans.Error)
+	}
+	if _, err := os.Stat(socket); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Stat: %v, want no socket file", err)
+	}
+	var notRunning *server.NotRunningError
+	if _, err := server.Call(link, protocol.Request{Command: "inbox"}); !errors.As(err, &notRunning) {
+		t.Errorf("Call: %v, want a NotRunningError", err)
+	}
+}
+
+func TestARestartedProcessListensAgainForARunningSession(t *testing.T) {
+	r := startReporting(t)
+	socket := r.listen(t, workerOfT1)
+	r.reports.Shutdown()
+
+	restarted := server.NewReportSockets(r.home, io.Discard)
+	restarted.Start(r.eng)
+	t.Cleanup(restarted.Shutdown)
+
+	ans, err := server.Call(socket, protocol.Request{Command: "report progress", Args: []string{"half"}})
+	if err != nil {
+		t.Fatalf("Call: %s", err)
+	}
+	if !ans.OK {
+		t.Fatalf("report progress: %s", ans.Error)
 	}
 }
 
