@@ -2,6 +2,7 @@
 package up
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -422,6 +423,7 @@ func envValue(environ []string, key string) string {
 // It passes the identity, locale, ssh, token and proxy variables.
 // It also passes every variable with a prefix of the agent CLI that providerName names, and every LC_ and XDG_ variable.
 // It also passes the variables that passEnv names, apart from SFY_HOME.
+// It copies TMUX_TMPDIR and CODEX_HOME to the names that protocol gives them.
 func serveEnv(environ []string, home, providerName string, passEnv []string) []string {
 	// newParts refused a provider with no adapter.
 	client, _ := harness.Lookup(providerName)
@@ -433,6 +435,12 @@ func serveEnv(environ []string, home, providerName string, passEnv []string) []s
 			continue
 		}
 		out = append(out, entry)
+	}
+	for _, v := range []struct{ name, copy string }{{"TMUX_TMPDIR", protocol.TmuxTempDirEnv}, {"CODEX_HOME", protocol.CodexHomeEnv}} {
+		// A restart from a process that has the copy alone keeps it.
+		if value := cmp.Or(envValue(environ, v.name), envValue(environ, v.copy)); value != "" {
+			out = append(out, v.copy+"="+value)
+		}
 	}
 	return out
 }

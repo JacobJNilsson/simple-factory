@@ -376,13 +376,17 @@ So the prompt of each worker and reviewer tells it to read `AGENTS.md`, `CLAUDE.
 
 sfy has an adapter for Codex that no factory can choose. It runs a worker or a reviewer in Codex's own sandbox, with the network on. It refuses macOS. On macOS, the sandbox cannot keep a session from the sockets of other sessions.
 
-The sandbox lets the session read the whole machine except the denied places. It denies the `sessions` and `private` folders, `~/.sfy/tmp`, `~/.sfy/archived-factories` and each other factory folder. It also denies `/tmp`, `/run/user`, the container and system bus sockets, the folders of tmux and the SSH agent, `deny_read` and the Codex login file. The session still writes its own temporary folder.
+The sandbox lets the session read the whole machine except the denied places. It denies the `sessions` and `private` folders, `~/.sfy/tmp`, `~/.sfy/archived-factories` and each other factory folder. The default factory folder holds the other factories, so the sandbox denies each of its other entries that exists at session start. It also denies `/tmp`, `/run/user`, `XDG_RUNTIME_DIR`, the container and system bus sockets, `deny_read` and the Codex login file. It denies the folders of tmux and the SSH agent, and the socket that `TMUX` names. It denies every place in the list of sockets that a task check hides, but an `allow_write` folder below a denied one stays open. The session still writes its own temporary folder.
 
 These limits remain:
 
 - A Unix socket outside the denied places stays open, and so does an abstract socket.
 - A socket that someone makes later beside the sfy sockets, in `~/.sfy` or the factory folder, stays open.
 - A factory that someone makes after the session started stays open, with its sfy socket, until the session restarts.
+- A file or folder that someone makes later in `~/.sfy` stays open until the session restarts.
+- A link in `~/.sfy/factories` or in `~/.sfy` hides nothing, so a linked factory stays open with its sfy socket.
+- An MCP server from your Codex config runs outside this sandbox.
+- A factory or a repo below `/tmp` cannot work, because the session cannot read its git folder.
 - The session reads the other files of its factory, such as other tasks.
 - `edit = false` does not stop a reviewer from writing its workspace.
 

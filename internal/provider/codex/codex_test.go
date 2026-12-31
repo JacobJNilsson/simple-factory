@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/BurntSushi/toml"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/hostsocket"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/codex"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
@@ -27,15 +29,22 @@ func machine(t *testing.T) (base string, adapter provider.Provider) {
 	if err != nil {
 		t.Fatalf("EvalSymlinks: %s", err)
 	}
-	for _, dir := range []string{"home/.sfy/factories/web", "home/.sfy/factories/other"} {
+	// The tasks folder belongs to the default factory, whose folder is .sfy.
+	for _, dir := range []string{"home/.sfy/factories/web", "home/.sfy/factories/other", "home/.sfy/tasks"} {
 		if err := os.MkdirAll(filepath.Join(base, dir), 0o700); err != nil {
 			t.Fatalf("MkdirAll: %s", err)
 		}
 	}
 	t.Setenv("HOME", filepath.Join(base, "home"))
+	// The variables are those of the sfy process after a shell that sets CODEX_HOME and TMUX_TMPDIR.
 	t.Setenv("CODEX_HOME", "")
-	t.Setenv("TMUX_TMPDIR", filepath.Join(base, "tmux"))
+	t.Setenv("SFY_CODEX_HOME", filepath.Join(base, "codex"))
+	t.Setenv("TMUX_TMPDIR", "")
+	t.Setenv("SFY_TMUX_TMPDIR", filepath.Join(base, "tmux"))
 	t.Setenv("SSH_AUTH_SOCK", filepath.Join(base, "agent", "sock"))
+	// A runtime folder and a tmux socket in places of their own, which no folder that the adapter names holds.
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(base, "runtime"))
+	t.Setenv("TMUX", filepath.Join(base, "named")+",1,0")
 	cfg := config.Config{AllowWrite: []string{filepath.Join(base, "cache")}, DenyRead: []string{"~/.ssh"}}
 	return base, codex.New(cfg, filepath.Join(base, "home/.sfy/factories/web"))
 }
@@ -117,11 +126,20 @@ func TestAWorkerGetsItsWholeConfigInTheCommand(t *testing.T) {
 		in("home/.sfy/archived-factories"): "deny", in("home/.sfy/sfy.sock"): "deny",
 		in(web + "sessions"): "deny", in(web + "private"): "deny", in(web + "sfy.sock"): "deny",
 		in("home/.sfy/factories/other"): "deny", in("home/.sfy/factories/other/sessions"): "deny",
-		in("home/.sfy/factories/other/private"): "deny",
-		"/tmp":                                  "deny", "/run/user": "deny", "/run/docker": "deny", "/run/docker.sock": "deny",
+		in("home/.sfy/factories/other/private"): "deny", in("home/.sfy/tasks"): "deny",
+		"/tmp": "deny", "/run/user": "deny", "/run/docker": "deny", "/run/docker.sock": "deny",
 		"/run/containerd": "deny", "/run/podman": "deny", "/run/dbus": "deny",
 		in("home/.docker/run"): "deny", in("home/.docker/desktop"): "deny", in("tmux"): "deny",
-		in("agent"): "deny", in("home/.codex/auth.json"): "deny", in("home/.ssh"): "deny",
+		in("agent"): "deny", in("codex/auth.json"): "deny", in("home/.ssh"): "deny",
+		in("runtime"): "deny", in("named"): "deny", in("agent/sock"): "deny", in("home/.sfy/factories/other/sfy.sock"): "deny",
+	}
+	// These places are outside the fixture, and a symbolic link of the machine may give one another name.
+	uid := strconv.Itoa(os.Getuid())
+	for _, p := range []string{
+		"/run/user/" + uid, "/tmp/tmux-" + uid, "/var/run/docker.sock", "/run/docker.sock",
+		"/run/podman/podman.sock", "/run/containerd/containerd.sock", "/run/containerd/containerd.sock.ttrpc",
+	} {
+		wantFilesystem[config.CanonicalPath(p)] = "deny"
 	}
 	// Keys that only one side holds, or that differ, fail the comparison.
 	if filesystem := got.Permissions["sfy"].Filesystem; !maps.Equal(wantFilesystem, filesystem) {
@@ -139,7 +157,7 @@ func TestAWorkerGetsItsWholeConfigInTheCommand(t *testing.T) {
 	argv := cmd.Argv
 	cmd.Argv = nil
 	wantCommand := provider.Command{
-		Keep: []string{"CODEX_HOME"}, Env: []string{"TMPDIR=" + s.TempDir},
+		Env:  []string{"TMPDIR=" + s.TempDir, "CODEX_HOME=" + in("codex")},
 		Drop: []string{"SSH_AUTH_SOCK"}, ReportSocket: true,
 	}
 	if !reflect.DeepEqual(wantCommand, cmd) {
@@ -165,18 +183,50 @@ func TestASessionReadsItsTaskAndRepoAndWritesNeither(t *testing.T) {
 
 			common := filepath.Join(s.Spec.TrustDir, ".git")
 			for _, path := range []string{s.Spec.TaskFile, s.Spec.SharedDir, common, filepath.Join(common, "config"), filepath.Join(common, "hooks")} {
-				// The most specific entry wins. The fixture lies below /tmp, so the walk stops at the fixture's base.
-				access := "read"
-				for p := path; p != base; p = filepath.Dir(p) {
-					if a, ok := filesystem[p]; ok {
-						access = a
-						break
-					}
-				}
+				access := accessOf(filesystem, base, path)
 				if access != "read" {
 					t.Errorf("access of %s is %q, want read", path, access)
 				}
 			}
 		})
+	}
+}
+
+// accessOf returns the access that filesystem gives to path, where the most specific entry wins.
+// The fixture lies below /tmp, which every session is denied, so the search stops at the fixture's base.
+func accessOf(filesystem map[string]string, base, path string) string {
+	for p := path; p != base && p != "/"; p = filepath.Dir(p) {
+		if access, ok := filesystem[p]; ok {
+			return access
+		}
+	}
+	return filesystem[":root"]
+}
+
+func TestASessionHidesEveryPlaceOfTheHostsSocketsAndKeepsItsOwn(t *testing.T) {
+	base, adapter := machine(t)
+	s := repoTask(base, "worker")
+	runtimes, sockets, err := hostsocket.Paths(filepath.Join(base, "home"))
+	if err != nil {
+		t.Fatalf("Paths: %s", err)
+	}
+
+	cmd, err := adapter.Command(s)
+	if err != nil {
+		t.Fatalf("Command: %s", err)
+	}
+	filesystem := written(t, cmd.Argv).Permissions["sfy"].Filesystem
+
+	for _, p := range slices.Concat(runtimes, sockets) {
+		access := accessOf(filesystem, base, config.CanonicalPath(p))
+		if access != "deny" {
+			t.Errorf("access of %s is %q, want deny", p, access)
+		}
+	}
+	for _, p := range []string{s.Spec.Dir, s.TempDir, filepath.Join(s.TempDir, "sfy.sock")} {
+		access := accessOf(filesystem, base, p)
+		if access != "write" {
+			t.Errorf("access of %s is %q, want write", p, access)
+		}
 	}
 }
