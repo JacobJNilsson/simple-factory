@@ -4,6 +4,7 @@ package codex
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -71,6 +72,7 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 		{"default_permissions", profile},
 		{"permissions", table{profile: table{"filesystem": filesystem, "network": table{"enabled": true}}}},
 		{"projects", table{spec.Dir: untrusted, spec.TrustDir: untrusted}},
+		{"hooks", denyHooks()},
 		{"developer_instructions", s.Role},
 	} {
 		argv = append(argv, "-c", c.key+"="+tomlValue(c.value))
@@ -179,18 +181,47 @@ func within(path, dir string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-// tomlValue writes v as a TOML value on one line. It takes strings, booleans and tables.
+const (
+	// denyCommand is the PermissionRequest hook. It denies every request, and it needs no sfy process.
+	denyCommand = `echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Nobody answers a permission prompt in this session."}}}'`
+	// hookTimeout is in seconds. It is part of the hook's trust hash.
+	hookTimeout = 10
+	// hookKey is the name that Codex gives the first PermissionRequest hook of the -c flags.
+	hookKey = "/<session-flags>/config.toml:permission_request:0:0"
+)
+
+// denyHooks returns the hooks table with the deny hook and its trust, so Codex runs it without a review by a person.
+// The trust is the SHA-256 of the hook as compact JSON with sorted keys. It covers this hook alone.
+func denyHooks() table {
+	hooks := []any{table{"type": "command", "command": denyCommand, "timeout": hookTimeout}}
+	identity := jsonText(table{
+		"event_name": "permission_request",
+		"hooks":      []any{table{"type": "command", "command": denyCommand, "timeout": hookTimeout, "async": false}},
+	})
+	return table{
+		"PermissionRequest": []any{table{"hooks": hooks}},
+		"state":             table{hookKey: table{"trusted_hash": fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(identity)))}},
+	}
+}
+
+// tomlValue writes v as a TOML value on one line. It takes strings, numbers, booleans, lists and tables.
 // CONTRACT: the value of a -c flag is any TOML value.
 func tomlValue(v any) string {
-	t, ok := v.(table)
-	if !ok {
-		return jsonText(v)
+	switch v := v.(type) {
+	case table:
+		var fields []string
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			fields = append(fields, jsonText(k)+"="+tomlValue(v[k]))
+		}
+		return "{" + strings.Join(fields, ",") + "}"
+	case []any:
+		items := make([]string, len(v))
+		for i, item := range v {
+			items[i] = tomlValue(item)
+		}
+		return "[" + strings.Join(items, ",") + "]"
 	}
-	var fields []string
-	for _, k := range slices.Sorted(maps.Keys(t)) {
-		fields = append(fields, jsonText(k)+"="+tomlValue(t[k]))
-	}
-	return "{" + strings.Join(fields, ",") + "}"
+	return jsonText(v)
 }
 
 // jsonText encodes a value of tomlValue as JSON, whose strings and numbers TOML reads too.
