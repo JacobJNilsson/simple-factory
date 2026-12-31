@@ -51,7 +51,7 @@ type systemClock struct{}
 
 func (systemClock) Now() time.Time { return time.Now() }
 
-func socket(home string) string { return filepath.Join(home, "sfy.sock") }
+func socket(home string) string { return filepath.Join(home, config.SocketName) }
 
 // parts is what Serve and Command both build from the config.
 type parts struct {
@@ -531,7 +531,7 @@ func checker(ctx context.Context, p parts, userHome string) taskcheck.Runner {
 	deny = append(deny, p.cfg.DenyRead...)
 	return taskcheck.Runner{
 		Ctx: ctx, Timeout: p.cfg.CheckTimeout, Home: p.home,
-		Sandbox: taskcheck.Sandbox{DenyRead: deny, AllowWrite: p.cfg.AllowWrite},
+		Sandbox: taskcheck.Sandbox{DenyRead: deny, AllowWrite: p.cfg.AllowWrite, UserHome: userHome},
 		Hidden:  hidden,
 		Prefix:  p.agentPrefix,
 	}

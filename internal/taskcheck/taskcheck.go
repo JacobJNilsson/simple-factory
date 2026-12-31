@@ -63,7 +63,7 @@ func (r Runner) Start(dir, command string, done func(engine.CheckResult)) {
 		return r.Sandbox.Wrap(runtime.GOOS, dir, tmp, argv)
 	}
 	goCheck(done, func() engine.CheckResult {
-		return runWith(r.Ctx, dir, command, r.Timeout, r.prefixed(wrap), r.environ(keepAll))
+		return runWith(r.Ctx, dir, command, r.Timeout, r.prefixed(wrap), r.environ(outsideTmux(keepAll)))
 	})
 }
 
@@ -132,6 +132,9 @@ func (r Runner) StartShell(spec engine.ShellSpec, done func(engine.CheckResult))
 	if spec.PassEnv != nil {
 		keep = keepOnly(*spec.PassEnv)
 	}
+	if spec.Sandbox {
+		keep = outsideTmux(keep)
+	}
 	goCheck(done, func() engine.CheckResult {
 		res := runWith(r.Ctx, spec.Dir, spec.Command, r.Timeout, wrap, r.environ(keep))
 		res.Drops = readDrops(spec.Drop)
@@ -150,6 +153,12 @@ func keepOnly(names []string) func(string) bool {
 	return func(name string) bool {
 		return slices.Contains(shellBase, name) || slices.Contains(names, name) || strings.HasPrefix(name, "LC_")
 	}
+}
+
+// outsideTmux drops the variables that point at the tmux server of sfy from what keep lets through.
+// The sandbox hides that server, and without them a command can start a tmux of its own.
+func outsideTmux(keep func(string) bool) func(string) bool {
+	return func(name string) bool { return name != "TMUX" && name != "TMUX_PANE" && keep(name) }
 }
 
 // readDrops returns the .md files of a drop folder in name order. A folder that cannot be read gives none.
