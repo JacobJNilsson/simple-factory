@@ -78,6 +78,8 @@ type Workspaces interface {
 	// GitFolder returns the git folder of the task's worktree after it checks the workspace's git link against the task's repo.
 	// It returns "" for a task with no repo.
 	GitFolder(task.Task) (string, error)
+	// GitWritePaths returns the git folders that a commit in the task's worktree writes, after the check of GitFolder.
+	GitWritePaths(task.Task) ([]string, error)
 	// Integrate rebases the task branch onto the repo's default branch, fast-forwards the default branch, and pushes it to the recorded push URL when the repo has a remote.
 	// It returns a *workspace.NoPushURLError for a repo with a remote and a task without a record, and a *safegit.GitFileError for a git link of another repo.
 	Integrate(task.Task) error
@@ -419,6 +421,7 @@ func New(st store.Store, l Launcher, ch delivery.Channel, w Workspaces, cfg conf
 		sharedFiles:   func(id string) ([]store.SharedFile, error) { return e.st.SharedFiles(id) },
 		branchOf:      func(t task.Task) string { return e.w.BranchOf(t) },
 		repoFolder:    func(repo string) string { return e.w.RepoFolder(repo) },
+		gitWritePaths: func(t task.Task) ([]string, error) { return e.w.GitWritePaths(t) },
 		startingNotes: func(name string) { e.notes.Starting(name) },
 		forgetNotes:   func(name string) { e.notes.Forget(name) },
 		endNotes:      func(name string) { e.notes.Ended(name) },

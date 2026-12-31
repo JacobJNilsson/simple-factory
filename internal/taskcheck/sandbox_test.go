@@ -37,6 +37,28 @@ func TestWrapOnLinuxBindsTheWritePathsAndHidesTheDeniedOnes(t *testing.T) {
 	}
 }
 
+func TestWrapOnLinuxBindsAWritableFolderAfterItHidesItsParent(t *testing.T) {
+	hidden := t.TempDir()
+	inner := filepath.Join(hidden, "session")
+	if err := os.Mkdir(inner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sb := taskcheck.Sandbox{DenyRead: []string{hidden}, WritableInHidden: []string{inner}}
+
+	argv, err := sb.Wrap("linux", t.TempDir(), t.TempDir(), []string{"true"})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := " " + strings.Join(argv, " ") + " "
+	// The masks of the host's sockets may stand between the two mounts.
+	tmpfs := strings.Index(line, " --tmpfs "+realPath(t, hidden)+" ")
+	bind := strings.Index(line, " --bind "+realPath(t, inner)+" "+realPath(t, inner)+" ")
+	if tmpfs < 0 || bind <= tmpfs {
+		t.Errorf("argv lacks a --bind of %s after a --tmpfs of %s: %v", inner, hidden, argv)
+	}
+}
+
 func TestWrapOnLinuxHidesTheUserBusAndTheDockerSocket(t *testing.T) {
 	dir, tmp, runtime := t.TempDir(), t.TempDir(), t.TempDir()
 	bus := filepath.Join(runtime, "bus")
@@ -68,8 +90,13 @@ func TestWrapOnLinuxHidesTheUserBusAndTheDockerSocket(t *testing.T) {
 
 func TestWrapOnMacOSWritesTheProfileForSandboxExec(t *testing.T) {
 	dir, tmp, secret := t.TempDir(), t.TempDir(), t.TempDir()
+	inner := filepath.Join(secret, "session")
+	if err := os.Mkdir(inner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sb := taskcheck.Sandbox{DenyRead: []string{secret}, WritableInHidden: []string{inner}}
 
-	argv, err := taskcheck.Sandbox{DenyRead: []string{secret}}.Wrap("darwin", dir, tmp, []string{"sh", "-c", "true"})
+	argv, err := sb.Wrap("darwin", dir, tmp, []string{"sh", "-c", "true"})
 
 	if err != nil {
 		t.Fatal(err)
@@ -81,6 +108,12 @@ func TestWrapOnMacOSWritesTheProfileForSandboxExec(t *testing.T) {
 		if !strings.Contains(argv[2], want) {
 			t.Errorf("profile lacks %q:\n%s", want, argv[2])
 		}
+	}
+	// The last rule that matches wins, so both rules for the inner folder must follow the denial.
+	quoted := `(subpath "` + realPath(t, inner) + `"))`
+	want := `(deny file-read* (subpath "` + realPath(t, secret) + `"))` + "\n(allow file-read* " + quoted + "\n(allow file-write* " + quoted + "\n"
+	if !strings.HasSuffix(argv[2], want) {
+		t.Errorf("profile does not end with %q:\n%s", want, argv[2])
 	}
 }
 
@@ -161,6 +194,33 @@ func TestRunInBwrapHidesTheGitHubLoginByDefault(t *testing.T) {
 
 	if res.Err != nil {
 		t.Fatalf("err = %v, output = %q", res.Err, res.Output)
+	}
+}
+
+func TestRunInBwrapReadsAndWritesAWritableFolderInAHiddenOne(t *testing.T) {
+	needBwrap(t)
+	hidden := t.TempDir()
+	inner := filepath.Join(hidden, "session")
+	if err := os.Mkdir(inner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Join(hidden, "key"), filepath.Join(inner, "in")} {
+		if err := os.WriteFile(p, []byte("text"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sb := taskcheck.Sandbox{DenyRead: []string{hidden}, WritableInHidden: []string{inner}}
+	wrap := func(d, tmp string, argv []string) ([]string, error) { return sb.Wrap("linux", d, tmp, argv) }
+	command := "cp " + filepath.Join(inner, "in") + " " + filepath.Join(inner, "out") + " && test ! -e " + filepath.Join(hidden, "key")
+
+	res := taskcheck.Run(context.Background(), t.TempDir(), command, time.Minute, wrap)
+
+	if res.Err != nil {
+		t.Fatalf("err = %v, output = %q", res.Err, res.Output)
+	}
+	got, err := os.ReadFile(filepath.Join(inner, "out"))
+	if err != nil || string(got) != "text" {
+		t.Errorf("out = %q, %v, want %q", got, err, "text")
 	}
 }
 
