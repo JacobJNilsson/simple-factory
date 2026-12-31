@@ -68,6 +68,15 @@ type codexConfig struct {
 		Network    map[string]bool
 	}
 	Projects map[string]map[string]string
+	Hooks    struct {
+		PermissionRequest []struct {
+			Hooks []struct {
+				Command string
+				Timeout int
+			}
+		}
+		State map[string]map[string]string
+	}
 }
 
 // written returns the config of the -c flags of argv.
