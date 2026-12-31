@@ -13,6 +13,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude/hookcmd"
+	"github.com/JacobJNilsson/simple-factory/internal/provider/codex"
 )
 
 // Client holds the functions and variable prefixes that sfy uses for one agent CLI.
@@ -31,6 +32,7 @@ type Client struct {
 	Check func(cfg config.Config, proc process.Process, home string, sources map[string]string) error
 	// InstallHooks adds sfy's hooks, which run bin, to the user's settings of the agent CLI.
 	// It returns the settings file and one line for each change, and no lines when the hooks are already there.
+	// It is nil for an agent CLI that cannot run the lead.
 	InstallHooks func(env func(string) string, bin string) (path string, changes []string, err error)
 	// Session returns the id of the agent session that runs the calling process, or "" outside a session.
 	Session func(env func(string) string) string
@@ -57,6 +59,16 @@ var clients = map[string]Client{
 		Session:               claude.CurrentSession,
 		OwnHook:               hookcmd.Own,
 		RunHook:               hookcmd.Run,
+	},
+	process.Codex: {
+		Adapter: func(cfg config.Config, home, bin string, _ []string) provider.Provider {
+			return codex.New(cfg, home, bin)
+		},
+		Check: codex.CheckConfig,
+		// sfy asks for the id of a calling session only for a lead.
+		Session: func(func(string) string) string { return "" },
+		OwnHook: hookcmd.Own,
+		RunHook: hookcmd.Run,
 	},
 }
 

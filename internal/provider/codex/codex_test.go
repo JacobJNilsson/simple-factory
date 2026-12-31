@@ -121,7 +121,9 @@ func TestAWorkerGetsItsWholeConfigInTheCommand(t *testing.T) {
 		in(git + "worktrees/t1"): "write", in(git + "objects"): "write", in(git + "refs"): "write", in(git + "logs"): "write",
 		in(web + "work/t1/secrets"): "read", in(git + "worktrees/t1/commondir"): "read",
 		in(git + "worktrees/t1/gitdir"): "read", in(git + "worktrees/t1/config.worktree"): "read",
-		in("home/.sfy/tmp"): "deny", in("home/.sfy/sessions"): "deny", in("home/.sfy/private"): "deny",
+		// The .git file of the workspace names the git folder that git reads the config and hooks of.
+		in(web + "work/t1/.git"): "read",
+		in("home/.sfy/tmp"):      "deny", in("home/.sfy/sessions"): "deny", in("home/.sfy/private"): "deny",
 		in("home/.sfy/archived-factories"): "deny", in("home/.sfy/sfy.sock"): "deny",
 		in(web + "sessions"): "deny", in(web + "private"): "deny", in(web + "sfy.sock"): "deny",
 		in("home/.sfy/factories/other"): "deny", in("home/.sfy/factories/other/sessions"): "deny",
@@ -210,6 +212,33 @@ func TestAFolderReachedThroughALinkIsUntrustedUnderBothPaths(t *testing.T) {
 	want := []string{target + "/other", target + "/web", link + "/other", link + "/web"}
 	if !slices.Equal(want, got) {
 		t.Errorf("projects %q, want %q", got, want)
+	}
+}
+
+// The default factory's folder holds the other factories, the temporary folders and the session's own workspace.
+func TestASessionOfTheDefaultFactoryKeepsItsFoldersAndNoOtherFactory(t *testing.T) {
+	base, _ := machine(t)
+	home := filepath.Join(base, "home/.sfy")
+	s := repoTask(base, "worker")
+	s.Spec.Dir, s.Spec.TrustDir = filepath.Join(home, "work/t1"), filepath.Join(home, "repos/app")
+	s.Spec.GitWrite = nil
+
+	cmd, err := codex.New(config.Config{}, home, "/opt/sfy").Command(s)
+	if err != nil {
+		t.Fatalf("Command: %s", err)
+	}
+	filesystem := written(t, cmd.Argv).Permissions["sfy"].Filesystem
+
+	got := map[string]string{}
+	for _, p := range []string{"work/t1", "work/t1/.git", "tmp/abc", "tmp/other", "sessions", "private", "sfy.sock", "factories/other", "factories/web"} {
+		got[p] = accessOf(filesystem, base, filepath.Join(home, p))
+	}
+	want := map[string]string{
+		"work/t1": "write", "work/t1/.git": "read", "tmp/abc": "write", "tmp/other": "deny", "sessions": "deny",
+		"private": "deny", "sfy.sock": "deny", "factories/other": "deny", "factories/web": "deny",
+	}
+	if !maps.Equal(want, got) {
+		t.Errorf("access %v, want %v", got, want)
 	}
 }
 

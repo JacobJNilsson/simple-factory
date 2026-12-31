@@ -1,12 +1,14 @@
 package harness_test
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"testing"
 
 	"github.com/JacobJNilsson/simple-factory/internal/config"
 	"github.com/JacobJNilsson/simple-factory/internal/process"
+	"github.com/JacobJNilsson/simple-factory/internal/provider/codex"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/harness"
 )
 
@@ -39,6 +41,21 @@ func TestAdaptersHoldsOneAdapterForEachSessionHarness(t *testing.T) {
 	}
 	if adapters[harness.Default] == nil {
 		t.Fatalf("Adapters has a nil adapter for %q", harness.Default)
+	}
+}
+
+func TestCheckRefusesAClaudeCodeTableOfACodexAgent(t *testing.T) {
+	proc, err := process.Parse("claude", process.SessionHarnesses(), "[agents.worker]\nharness = \"codex\"\n")
+	if err != nil {
+		t.Fatalf("Parse: %s", err)
+	}
+	cfg := config.Config{SessionRules: map[string]map[string]any{"worker": {"allow": []any{"Bash(ls)"}}}}
+
+	err = harness.Check(cfg, proc, t.TempDir(), nil)
+
+	var refused *codex.ClaudeTableError
+	if !errors.As(err, &refused) || *refused != (codex.ClaudeTableError{Table: "session_rules", Agent: "worker"}) {
+		t.Errorf("Check = %v, want a refusal of session_rules.worker", err)
 	}
 }
 

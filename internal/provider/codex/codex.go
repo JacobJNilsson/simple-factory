@@ -144,17 +144,28 @@ func (a adapter) filesystem(spec session.Spec, tempDir, userHome, codexHome stri
 		}
 		set("read", p)
 	}
-	if len(spec.GitWrite) > 0 {
-		// The first folder is the worktree's git folder, and these files in it choose the config and hooks that git runs.
-		gitDir := spec.GitWrite[0]
-		set("read", filepath.Join(gitDir, "commondir"), filepath.Join(gitDir, "gitdir"), filepath.Join(gitDir, "config.worktree"))
-	}
+	set("read", gitChoosers(spec)...)
 	deny, err := a.denied(spec, userHome)
 	if err != nil {
 		return nil, err
 	}
 	set("deny", append(deny, filepath.Join(codexHome, "auth.json"))...)
 	return out, nil
+}
+
+// gitChoosers returns the files that choose the config and hooks that git runs for the session. A task with no repo has none.
+func gitChoosers(spec session.Spec) []string {
+	var out []string
+	// A task with a repo has a trust folder of its own. The .git file of its workspace names the git folder.
+	if spec.TrustDir != spec.Dir {
+		out = append(out, filepath.Join(spec.Dir, ".git"))
+	}
+	if len(spec.GitWrite) > 0 {
+		// The first folder is the worktree's git folder.
+		gitDir := spec.GitWrite[0]
+		out = append(out, filepath.Join(gitDir, "commondir"), filepath.Join(gitDir, "gitdir"), filepath.Join(gitDir, "config.worktree"))
+	}
+	return out
 }
 
 // denied returns the paths that a session may not read, write or connect to.

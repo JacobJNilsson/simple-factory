@@ -147,6 +147,10 @@
     {
       "name": "claude",
       "lead": true
+    },
+    {
+      "name": "codex",
+      "lead": false
     }
   ]
 }
