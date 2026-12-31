@@ -121,6 +121,19 @@ func serve(ctx context.Context, lock *HeldLock, socket string, eng *engine.Engin
 		cancel()
 		wg.Wait()
 	}()
+	return accept(ctx, ln, conns, &wg, func(conn net.Conn) {
+		req, ans := handle(conn, maxLine, func(req protocol.Request) protocol.Answer { return answer(eng, release, req) })
+		// The answer is written, so the connection can close with the process.
+		// A probe or another request must not end the server, because it could close the connection of sfy down before its answer.
+		if req.Command == "down" && ans.OK && eng.Stopping() {
+			cancel()
+		}
+	})
+}
+
+// accept runs serve for each connection of ln in a goroutine of wg, and closes the connection after serve.
+// It returns nil when ctx ends, and the error of an Accept that no retry can fix.
+func accept(ctx context.Context, ln net.Listener, conns *connSet, wg *sync.WaitGroup, serve func(net.Conn)) error {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -145,11 +158,7 @@ func serve(ctx context.Context, lock *HeldLock, socket string, eng *engine.Engin
 		go func() {
 			defer wg.Done()
 			defer conns.remove(conn)
-			stop := handle(conn, eng, release, maxLine)
-			// The answer is written, so the connection can close with the process.
-			if stop {
-				cancel()
-			}
+			serve(conn)
 		}()
 	}
 }
@@ -296,10 +305,20 @@ func safeHandle(eng *engine.Engine, req protocol.Request) (ans protocol.Answer) 
 
 var errTooLarge = errors.New("request too large")
 
-// handle answers one request. It returns true when the request was the sfy down that stops the process.
-// A probe or another request must not end the server, because it could close the connection of sfy down before its answer.
+// answer runs one request of the sfy socket.
 // It answers the features request itself and checks no token, because the socket has mode 0600 and the answer holds no secret.
-func handle(conn net.Conn, eng *engine.Engine, release string, maxLine int) bool {
+func answer(eng *engine.Engine, release string, req protocol.Request) protocol.Answer {
+	switch req.Command {
+	case protocol.FeaturesCommand:
+		return featuresAnswer(release)
+	case protocol.PauseProbeCommand:
+		return protocol.Answer{OK: true}
+	}
+	return safeHandle(eng, req)
+}
+
+// handle reads one request of conn, writes the answer that answer gives for it, and closes conn.
+func handle(conn net.Conn, maxLine int, answer func(protocol.Request) protocol.Answer) (protocol.Request, protocol.Answer) {
 	defer func() { _ = conn.Close() }()
 	// The deadline covers the request only. The engine may take minutes to answer.
 	_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
@@ -315,12 +334,8 @@ func handle(conn net.Conn, eng *engine.Engine, release string, maxLine int) bool
 		ans = protocol.Answer{Error: errTooLarge.Error()}
 	case err != nil:
 		ans = protocol.Answer{Error: fmt.Sprintf("bad request: %v", err)}
-	case req.Command == protocol.FeaturesCommand:
-		ans = featuresAnswer(release)
-	case req.Command == protocol.PauseProbeCommand:
-		ans = protocol.Answer{OK: true}
 	default:
-		ans = safeHandle(eng, req)
+		ans = answer(req)
 	}
 	_ = json.NewEncoder(conn).Encode(ans)
 	if errors.Is(err, errTooLarge) {
@@ -328,7 +343,7 @@ func handle(conn net.Conn, eng *engine.Engine, release string, maxLine int) bool
 		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
 		_, _ = io.Copy(io.Discard, conn)
 	}
-	return req.Command == "down" && ans.OK && eng.Stopping()
+	return req, ans
 }
 
 // featuresAnswer reports the release and the features of this process as a JSON document.

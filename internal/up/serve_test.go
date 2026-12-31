@@ -63,7 +63,7 @@ func TestUpRefusesALongSocketPathBeforeItStartsAnything(t *testing.T) {
 	err := Command(nil, env, &bytes.Buffer{}, io.Discard, Mode{})
 
 	var perr *socketPathError
-	if !errors.As(err, &perr) || perr.max != socketPathLimit()-1 {
+	if !errors.As(err, &perr) || perr.max != server.SocketPathLimit()-1 {
 		t.Fatalf("got %v", err)
 	}
 	if _, serr := os.Stat(home); serr == nil {
@@ -206,7 +206,7 @@ func TestClearGitFolderRemovesWhatAnEarlierProcessLeft(t *testing.T) {
 }
 
 func TestCheckSocketPathAllowsOneByteUnderTheLimit(t *testing.T) {
-	limit := socketPathLimit()
+	limit := server.SocketPathLimit()
 
 	if err := checkSocketPath(strings.Repeat("a", limit-1)); err != nil {
 		t.Fatal(err)
