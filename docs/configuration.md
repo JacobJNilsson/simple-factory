@@ -372,6 +372,20 @@ Before you set the key, check what you lose:
 
 So the prompt of each worker and reviewer tells it to read `AGENTS.md`, `CLAUDE.md`, `.claude/rules`, `.claude/skills` and `.agents/skills` of its repo. The lead's prompt does not. A session that you register with `sfy register` keeps the settings that you started it with.
 
+## Limits of a Codex session
+
+sfy has an adapter for Codex that no factory can choose. It runs a worker or a reviewer in Codex's own sandbox, with the network on. It refuses macOS. On macOS, the sandbox cannot keep a session from the sockets of other sessions.
+
+The sandbox lets the session read the whole machine except the denied places. It denies the `sessions` and `private` folders, `~/.sfy/tmp`, `~/.sfy/archived-factories` and each other factory folder. It also denies `/tmp`, `/run/user`, the container and system bus sockets, the folders of tmux and the SSH agent, `deny_read` and the Codex login file. The session still writes its own temporary folder.
+
+These limits remain:
+
+- A Unix socket outside the denied places stays open, and so does an abstract socket.
+- A socket that someone makes later beside the sfy sockets, in `~/.sfy` or the factory folder, stays open.
+- A factory that someone makes after the session started stays open, with its sfy socket, until the session restarts.
+- The session reads the other files of its factory, such as other tasks.
+- `edit = false` does not stop a reviewer from writing its workspace.
+
 ## Per-repo config
 
 Per-repo keys come from `.sfy/` folders.

@@ -1,13 +1,207 @@
-// Package codex runs Codex sessions inside Codex's own Linux sandbox.
+// Package codex builds Codex sessions that run inside Codex's own Linux sandbox.
+// Each session gets its whole config as -c flags, which win over the config files of the user.
 package codex
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
 	"github.com/JacobJNilsson/simple-factory/internal/arrival"
+	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
 
+// profile is the name of the permission profile of a session.
+const profile = "sfy"
+
+// sharedSockets are the folders and sockets that give a command control of the machine outside its sandbox.
+// /tmp and /run/user hold the sockets of tmux, the user's systemd bus and rootless containers.
+var sharedSockets = []string{
+	"/tmp", "/run/user", "/run/docker", "/run/docker.sock", "/run/containerd", "/run/podman", "/run/dbus",
+	"~/.docker/run", "~/.docker/desktop",
+}
+
+// table is a TOML table.
+type table map[string]any
+
 type adapter struct {
+	cfg  config.Config
+	home string
 	goos string
+}
+
+// New returns the adapter for Codex of the factory in home.
+// CONTRACT: the harness registry takes each adapter as a provider.Provider.
+func New(cfg config.Config, home string) provider.Provider {
+	return adapter{cfg: cfg, home: home, goos: runtime.GOOS}
+}
+
+// Command returns the command that starts codex for a worker or a reviewer.
+func (a adapter) Command(s provider.Session) (provider.Command, error) {
+	spec := s.Spec
+	if (spec.Kind != "worker" && spec.Kind != "reviewer") || spec.TaskFile == "" || s.TempDir == "" {
+		return provider.Command{}, fmt.Errorf("codex: %s is no worker or reviewer with a task file and a temporary folder", spec.Name)
+	}
+	if spec.Resume {
+		return provider.Command{}, fmt.Errorf("codex: cannot resume the conversation of %s", spec.Name)
+	}
+	filesystem, err := a.filesystem(spec, s.TempDir)
+	if err != nil {
+		return provider.Command{}, fmt.Errorf("codex: %w", err)
+	}
+	// Codex then loads no hooks or config of the repo. It looks up the working folder before the repo folder.
+	untrusted := table{"trust_level": "untrusted"}
+	argv := []string{"codex"}
+	if spec.Model != "" {
+		argv = append(argv, "-m", spec.Model)
+	}
+	for _, c := range []struct {
+		key   string
+		value any
+	}{
+		{"approval_policy", "never"},
+		{"default_permissions", profile},
+		{"permissions", table{profile: table{"filesystem": filesystem, "network": table{"enabled": true}}}},
+		{"projects", table{spec.Dir: untrusted, spec.TrustDir: untrusted}},
+		{"developer_instructions", s.Role},
+	} {
+		argv = append(argv, "-c", c.key+"="+tomlValue(c.value))
+	}
+	return provider.Command{
+		Argv:         append(argv, "--", spec.Prompt),
+		Keep:         []string{"CODEX_HOME"},
+		Env:          []string{"TMPDIR=" + s.TempDir},
+		Drop:         []string{"SSH_AUTH_SOCK"},
+		ReportSocket: true,
+	}, nil
+}
+
+// filesystem returns the access of each path in the profile, which is "read", "write" or "deny".
+// The most specific path wins. On Linux, only a write path opens a folder below a denied one.
+func (a adapter) filesystem(spec session.Spec, tempDir string) (table, error) {
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	out := table{":root": "read"}
+	set := func(access string, paths ...string) {
+		for _, p := range paths {
+			if rest, ok := strings.CutPrefix(p, "~/"); ok {
+				p = filepath.Join(userHome, rest)
+			}
+			out[config.CanonicalPath(p)] = access
+		}
+	}
+	write := a.cfg.AllowWrite
+	if spec.AllowWrite != nil {
+		write = *spec.AllowWrite
+	}
+	set("write", write...)
+	// Codex skips a write path that does not exist.
+	for _, p := range write {
+		if rest, ok := strings.CutPrefix(p, "~/"); ok {
+			p = filepath.Join(userHome, rest)
+		}
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			return nil, err
+		}
+	}
+	set("write", append([]string{spec.Dir, tempDir}, spec.GitWrite...)...)
+	for _, p := range spec.Protected {
+		if !filepath.IsAbs(p) && !strings.HasPrefix(p, "~/") {
+			p = filepath.Join(spec.Dir, p)
+		}
+		set("read", p)
+	}
+	if len(spec.GitWrite) > 0 {
+		// The first folder is the worktree's git folder, and these files in it choose the config and hooks that git runs.
+		gitDir := spec.GitWrite[0]
+		set("read", filepath.Join(gitDir, "commondir"), filepath.Join(gitDir, "gitdir"), filepath.Join(gitDir, "config.worktree"))
+	}
+	deny, err := a.denied(spec, userHome)
+	if err != nil {
+		return nil, err
+	}
+	set("deny", deny...)
+	return out, nil
+}
+
+// denied returns the paths that a session may not read, write or connect to.
+func (a adapter) denied(spec session.Spec, userHome string) ([]string, error) {
+	factories, err := config.FactoryFolders(userHome)
+	if err != nil {
+		return nil, err
+	}
+	// A request with no token on the socket of a factory counts as the operator.
+	out := append(config.HiddenFolders(userHome),
+		filepath.Join(a.home, "sessions"), filepath.Join(a.home, config.PrivateFolder),
+		filepath.Join(a.home, "sfy.sock"), filepath.Join(config.DefaultHome(userHome), "sfy.sock"))
+	for _, f := range factories {
+		// The folder of the default factory holds the other factory folders, so a denial of it would hide the session's own files.
+		if !within(a.home, f) {
+			out = append(out, f)
+		}
+	}
+	out = append(out, sharedSockets...)
+	if dir := os.Getenv("TMUX_TMPDIR"); dir != "" {
+		out = append(out, dir)
+	}
+	if socket := os.Getenv("SSH_AUTH_SOCK"); socket != "" {
+		dir := filepath.Dir(socket)
+		// A socket directly in a folder above the home folder is denied by itself.
+		if within(userHome, dir) {
+			dir = socket
+		}
+		out = append(out, dir)
+	}
+	codexHome := os.Getenv("CODEX_HOME")
+	if codexHome == "" {
+		codexHome = filepath.Join(userHome, ".codex")
+	}
+	out = append(out, filepath.Join(codexHome, "auth.json"))
+	if spec.DenyRead != nil {
+		return append(out, *spec.DenyRead...), nil
+	}
+	return append(out, a.cfg.DenyRead...), nil
+}
+
+// within reports whether path is dir or lies below it.
+func within(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// tomlValue writes v as a TOML value on one line. It takes strings, booleans and tables.
+// CONTRACT: the value of a -c flag is any TOML value.
+func tomlValue(v any) string {
+	t, ok := v.(table)
+	if !ok {
+		return jsonText(v)
+	}
+	var fields []string
+	for _, k := range slices.Sorted(maps.Keys(t)) {
+		fields = append(fields, jsonText(k)+"="+tomlValue(t[k]))
+	}
+	return "{" + strings.Join(fields, ",") + "}"
+}
+
+// jsonText encodes a value of tomlValue as JSON, whose strings and numbers TOML reads too.
+// CONTRACT: json.Encoder.Encode takes any.
+func jsonText(v any) string {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	// Such a value always encodes.
+	_ = enc.Encode(v)
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // Rules fills no slot, so the built-in prompts keep their neutral lines.
