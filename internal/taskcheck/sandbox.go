@@ -56,7 +56,7 @@ func hostSockets(userHome string, write []string) ([]string, error) {
 			continue
 		}
 		// An empty folder in its place would hide the writable path too.
-		for _, name := range []string{"bus", "systemd/private", "podman/podman.sock", "containerd/containerd.sock", "containerd/containerd.sock.ttrpc"} {
+		for _, name := range []string{"bus", "systemd/private", "docker.sock", "podman/podman.sock", "containerd/containerd.sock", "containerd/containerd.sock.ttrpc"} {
 			paths = append(paths, filepath.Join(runtime, name))
 		}
 	}
