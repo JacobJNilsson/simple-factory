@@ -125,6 +125,21 @@ func TestWrapOnLinuxMasksTheSocketsOfTheHost(t *testing.T) {
 	}
 }
 
+func TestWrapHidesTheTmuxFolderOfTheUsersShell(t *testing.T) {
+	h := newHostFolders(t)
+	// The variables are those of the sfy process after a shell that sets TMUX_TMPDIR.
+	t.Setenv("TMUX_TMPDIR", "")
+	t.Setenv("SFY_TMUX_TMPDIR", h.tmuxTmp)
+
+	argv := h.wrapOverFiles(t, "linux")
+
+	line := " " + strings.Join(argv, " ") + " "
+	want := " --perms 0700 --tmpfs " + realPath(t, h.tmuxFolder) + " "
+	if !strings.Contains(line, want) {
+		t.Errorf("argv lacks %q: %v", want, argv)
+	}
+}
+
 func TestWrapOnMacOSDeniesTheConnectionToAHiddenSocket(t *testing.T) {
 	h := newHostFolders(t)
 
