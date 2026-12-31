@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -59,32 +58,35 @@ func TestWrapOnLinuxBindsAWritableFolderAfterItHidesItsParent(t *testing.T) {
 	}
 }
 
-func TestWrapOnLinuxHidesTheUserBusAndTheDockerSocket(t *testing.T) {
-	dir, tmp, runtime := t.TempDir(), t.TempDir(), t.TempDir()
-	bus := filepath.Join(runtime, "bus")
-	if err := os.WriteFile(bus, nil, 0o600); err != nil {
-		t.Fatal(err)
+func TestWrapOnLinuxMasksSingleSocketsInARuntimeFolderThatTheCommandWrites(t *testing.T) {
+	runtime := t.TempDir()
+	written := filepath.Join(runtime, "cache")
+	sockets := []string{"bus", "systemd/private", "podman/podman.sock", "containerd/containerd.sock", "containerd/containerd.sock.ttrpc"}
+	for _, dir := range []string{written, filepath.Join(runtime, "systemd"), filepath.Join(runtime, "podman"), filepath.Join(runtime, "containerd")} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range sockets {
+		if err := os.WriteFile(filepath.Join(runtime, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("XDG_RUNTIME_DIR", runtime)
 
-	argv, err := taskcheck.Sandbox{}.Wrap("linux", dir, tmp, []string{"true"})
+	argv, err := taskcheck.Sandbox{AllowWrite: []string{written}}.Wrap("linux", t.TempDir(), t.TempDir(), []string{"true"})
 
 	if err != nil {
 		t.Fatal(err)
 	}
 	line := " " + strings.Join(argv, " ") + " "
-	masked := []string{bus, "/run/docker.sock", "/var/run/docker.sock", "/run/user/" + strconv.Itoa(os.Getuid()) + "/bus"}
-	for _, p := range masked {
-		resolved, err := filepath.EvalSymlinks(p)
-		if err != nil {
-			continue
-		}
-		if want := " --ro-bind /dev/null " + resolved + " "; !strings.Contains(line, want) {
+	for _, name := range sockets {
+		if want := " --ro-bind /dev/null " + realPath(t, filepath.Join(runtime, name)) + " "; !strings.Contains(line, want) {
 			t.Errorf("argv lacks %q: %v", want, argv)
 		}
 	}
-	if !strings.Contains(line, " --ro-bind /dev/null "+realPath(t, bus)+" ") {
-		t.Errorf("argv does not mask the bus of XDG_RUNTIME_DIR: %v", argv)
+	if strings.Contains(line, " --tmpfs "+realPath(t, runtime)+" ") {
+		t.Errorf("argv hides the folder that holds a writable path: %v", argv)
 	}
 }
 
@@ -111,9 +113,11 @@ func TestWrapOnMacOSWritesTheProfileForSandboxExec(t *testing.T) {
 	}
 	// The last rule that matches wins, so both rules for the inner folder must follow the denial.
 	quoted := `(subpath "` + realPath(t, inner) + `"))`
-	want := `(deny file-read* (subpath "` + realPath(t, secret) + `"))` + "\n(allow file-read* " + quoted + "\n(allow file-write* " + quoted + "\n"
-	if !strings.HasSuffix(argv[2], want) {
-		t.Errorf("profile does not end with %q:\n%s", want, argv[2])
+	// The rules of the host's sockets may stand between the two.
+	denial := strings.Index(argv[2], `(deny file-read* (subpath "`+realPath(t, secret)+`"))`)
+	want := "(allow file-read* " + quoted + "\n(allow file-write* " + quoted + "\n"
+	if !strings.HasSuffix(argv[2], want) || denial > strings.Index(argv[2], want) {
+		t.Errorf("profile does not end with %q after the denial:\n%s", want, argv[2])
 	}
 }
 

@@ -464,7 +464,7 @@ An unsandboxed command runs with your full user rights, and it can run code that
 - `make test` matches only that exact command. `docker compose *` matches the command with or without arguments.
 - A call leaves the sandbox only when the patterns cover every command in it. A `cd`, a pipe, `&&`, a substitution, a subshell or a redirection to a file keeps the call in the sandbox. `2>&1` does not. Run each command in a call of its own.
 - sfy refuses a pattern whose first word holds `*`, a line that starts with `Bash(`, and a code fence in the section.
-- The task's `## Check` keeps its sandbox, which hides the Docker socket. Do not name a command that needs Docker in `## Check`. Let the worker and the reviewer run it from the section.
+- The task's `## Check` keeps its sandbox, which hides the Docker socket and the other sockets that [Run the task's check before review](#run-the-tasks-check-before-review) lists. Do not name a command that needs Docker in `## Check`. Let the worker and the reviewer run it from the section.
 
 ## Note delivery
 
@@ -596,7 +596,7 @@ A leading `~/` in the first word means your home folder. The default is an empty
 
 A task may have a `## Check` section with one command line. When the worker reports done, sfy runs that command in the task's workspace. A pass starts the review. A failure goes back to the worker as a message, with the command, the error and the last 8 KiB of the output, and no reviewer starts. A failed check counts as a review round.
 
-The command runs in a sandbox with the worker's `allow_write` and `deny_read` lists. It uses `bwrap` on Linux and `sandbox-exec` on macOS, and it leaves the network open. On Linux the sandbox also hides the Docker socket and the user's systemd bus socket, so a check cannot control the host through them. A check that needs another write path, such as a build cache, needs that path in `allow_write`.
+The command runs in a sandbox with the worker's `allow_write` and `deny_read` lists. It uses `bwrap` on Linux and `sandbox-exec` on macOS, and it leaves the network open. The sandbox also hides the sockets of sfy, tmux, the SSH agent, Docker, Podman and containerd, and the user's whole runtime folder. A check that needs one of them fails, usually with "connection refused" or "no such file", and its output goes to the worker. Run such a command in the repo's CI, or name it in a task's `## Unsandboxed` section. A check that needs another write path, such as a build cache, needs that path in `allow_write`.
 
 With `agent_prefix` set, the check runs behind the prefix, and the prefix runs outside the sandbox. The order is `<agent_prefix> <sandbox> sh -c <command>`. sfy probes the prefix first, as before an agent's start. A shell agent command runs behind the prefix only when its `run` entry holds `{task_check}`, so the gate of the next section never does. When the probe fails, the check does not run and counts no round. The task moves to `escalated` at its worker, and the lead and the operator get the error. After the fix, `sfy task resume <id>` lets the worker run `sfy report done` again.
 

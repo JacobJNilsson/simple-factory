@@ -31,10 +31,13 @@ const PrivateFolder = "private"
 // PagesFolder is the folder in PrivateFolder for pages that only the operator reads, so the lead's settings deny it too.
 const PagesFolder = "pages"
 
+// SocketName is the file in a factory folder that is the socket of the factory's sfy process.
+const SocketName = "sfy.sock"
+
 // StateNames are the names that sfy owns in a factory folder. A factory repo's install must not write them.
 var StateNames = []string{
 	namePrefixFile, LabelFile, PreviousLabelFile, "tasks", "work", "repos", "git", "sessions", PrivateFolder, "inbox", "outbox", "next-id", "status.md", "status.json", "lead-prompt.md", "main-prompt.md", "definition.toml",
-	"sfy.log", "sfy.sock", "sfy.lock", "sfy.pid", "drop", "workers.lock", "slot-wait.json", "queue-note.json", "pause.json", "pause-noted", "pause-all.json", "pause-others", "restart-note",
+	"sfy.log", SocketName, "sfy.lock", "sfy.pid", "drop", "workers.lock", "slot-wait.json", "queue-note.json", "pause.json", "pause-noted", "pause-all.json", "pause-others", "restart-note",
 }
 
 // definitionNames are the names in a factory folder that say how sfy behaves.

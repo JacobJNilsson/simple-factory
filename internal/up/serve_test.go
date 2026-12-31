@@ -102,6 +102,32 @@ func TestCheckerHidesThePrivateFolderOfEveryFactoryAndTheTempRoot(t *testing.T) 
 	}
 }
 
+func TestCheckerHidesTheSocketOfAFactoryMadeAfterTheStart(t *testing.T) {
+	userHome := t.TempDir()
+	r := checker(context.Background(), parts{home: t.TempDir()}, userHome)
+	later := filepath.Join(config.FactoriesDir(userHome), "later")
+	if err := os.MkdirAll(later, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(later, "sfy.sock")
+	if err := os.WriteFile(sock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	argv, err := r.Sandbox.Wrap("linux", t.TempDir(), t.TempDir(), []string{"true"})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(argv, " "), "--ro-bind /dev/null "+resolved) {
+		t.Errorf("argv does not mask %s: %v", resolved, argv)
+	}
+}
+
 func TestEnsureFolderLeavesAFolderThatOnlyTheUserCanOpen(t *testing.T) {
 	tests := []struct {
 		name    string
