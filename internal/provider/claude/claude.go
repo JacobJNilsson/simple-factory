@@ -119,7 +119,11 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 	if spec.ResumePrompt != "" && a.Resumes(spec) {
 		prompt = spec.ResumePrompt
 	}
-	message, role := textIn(s.Folder, "first-message.md", prompt), textIn(s.Folder, "role.md", s.Role)
+	roleText := s.Role
+	if a.cfg.LeavesOutRepoSettings() && spec.Kind != "lead" {
+		roleText = strings.TrimRight(roleText, "\n") + "\n\n" + repoRules
+	}
+	message, role := textIn(s.Folder, "first-message.md", prompt), textIn(s.Folder, "role.md", roleText)
 	// Claude Code puts its own files and the TMPDIR of sandboxed commands below CLAUDE_CODE_TMPDIR.
 	// Commands outside the sandbox inherit TMPDIR.
 	var env []string
@@ -145,6 +149,10 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 	} else {
 		// The lead gets no permission flag, so claude uses the operator's own default mode.
 		argv = append(argv, "--permission-mode", "acceptEdits")
+	}
+	if a.cfg.LeavesOutRepoSettings() {
+		// Claude Code then reads no project or local settings, and only the tool servers of --mcp-config, which sfy does not pass.
+		argv = append(argv, "--setting-sources", "user", "--strict-mcp-config")
 	}
 	argv = append(argv, "--settings", path)
 	argv = append(argv, role.role()...)

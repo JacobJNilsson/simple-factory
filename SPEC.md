@@ -701,6 +701,7 @@ sfy builds a factory's settings from the layers of its definition, lowest first:
 | `check_timeout` | `20m` | A Go duration. How long a task's check may run before sfy stops it and counts it as failed. |
 | `lead_start_timeout` | `90s` | A Go duration. How long sfy waits for a started lead to run its `SessionStart` hook before it counts the start as failed. It must be positive. A per-repo file refuses it. |
 | `provider` | `claude` | The session harness of the lead and of each agent with no `harness`. `sfy up`, `sfy restart` and `sfy config` refuse one that cannot run a lead. |
+| `repo_settings` | `true` | Whether the sessions load the harness settings that a repo brings, as the section Repo settings describes. A `.sfy.toml` file refuses it. |
 | `multiplexer` | `tmux` | The name of the template set to use. |
 | `models.lead` | `opus` | The lead's model. |
 | `models.worker` | `sonnet` | The workers' model. |
@@ -763,6 +764,16 @@ preferredNotifChannel = "notifications_disabled"
 ```
 
 A table may set `permissions`, `hooks` and `sandbox`, and sfy merges them with its own keys. `permissions.allow` and `permissions.deny` get the table's rules after sfy's rules. `sandbox.filesystem.allowRead` gets the table's paths after sfy's path. Each event in `hooks` gets the table's hooks after sfy's hooks. A key that sfy does not write, such as a network allow list in `sandbox`, is added. Where sfy writes a value itself, sfy's value wins, at every depth. That keeps the identity token, the note delivery and the sandbox working. So a table cannot turn off `permissions.denyInsteadOfPrompting` for a worker or a reviewer. A factory that needs a different value sets the sfy key that controls it, such as `allow_write`. A kind other than `lead` or the name of a `claude` agent of the process, such as `worker` or `reviewer`, is a config error. Worker and reviewer settings files hold `"promptSuggestionEnabled": false` by default, which turns off Claude Code's prompt suggestions. Nobody reads those panes, so a suggestion would only look like a stuck message and cost a model request. They also hold `"fastMode": false` by default. A `/fast on` in the lead's session writes `fastMode` to the user's `~/.claude/settings.json`, and the explicit `false` keeps that value from workers and reviewers. A table can set either key to `true` to override the default. The lead's file stays at Claude Code's defaults. Without the tables, the settings files hold only sfy's keys and these defaults.
+
+### Repo settings
+
+A repo can bring settings of the harness: hooks, permissions and tool servers. `repo_settings = false` stops every session of the factory from loading them, the lead too. Only the factory's layers set the key, as they set the other global settings. A `.sfy.toml` file refuses it, and a per-repo override skips it.
+
+Each harness turns the key into its own flags. sfy refuses to start when a harness of the factory cannot do that, and the error names the key and the harness. The Claude provider adds `--setting-sources user` and `--strict-mcp-config`. The second flag also drops the user's own tool servers.
+
+The key also leaves out the deny rules and the guarding hooks of the repo. The deny rules of sfy and of the user still hold. The settings that sfy passes with `--settings` still apply. The key leaves out `.claude/settings.local.json` and `.claude/settings.json` in the folder of the lead. An operator who keeps deny rules there moves them before setting the key.
+
+With these flags, Claude Code also loads neither the `CLAUDE.md` files nor the skills of a repo. So the prompt of each worker and reviewer gets one paragraph more. It tells the session to read `AGENTS.md`, `CLAUDE.md`, `.claude/rules`, `.claude/skills` and `.agents/skills` of the repo. The lead gets no such paragraph.
 
 ### Per-repo configuration
 

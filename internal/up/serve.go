@@ -248,6 +248,7 @@ func checkHarnesses(cfg config.Config, proc process.Process, clients map[string]
 }
 
 // checkRegistered refuses a provider key or a session agent whose harness has no client.
+// With repo_settings = false, it also refuses a harness whose client cannot leave out the settings of a repo.
 func checkRegistered(cfg config.Config, proc process.Process, clients map[string]harness.Client) error {
 	registered := slices.Sorted(maps.Keys(clients))
 	if _, ok := clients[cfg.Provider]; !ok {
@@ -261,18 +262,30 @@ func checkRegistered(cfg config.Config, proc process.Process, clients map[string
 			}
 		}
 	}
+	if !cfg.LeavesOutRepoSettings() {
+		return nil
+	}
+	for _, h := range append(sessionHarnesses(proc), cfg.Provider) {
+		if !clients[h].LeavesOutRepoSettings {
+			able := slices.DeleteFunc(registered, func(name string) bool { return !clients[name].LeavesOutRepoSettings })
+			return &harnessError{Key: repoSettingsKey, Harness: h, Names: able}
+		}
+	}
 	return nil
 }
 
-const providerKey = "provider"
+const (
+	providerKey     = "provider"
+	repoSettingsKey = "repo_settings"
+)
 
 // harnessError reports a key that names a harness which sfy cannot use there.
 type harnessError struct {
-	// Key is provider, or agents.<name> for an agent of the process.
+	// Key is provider, repo_settings, or agents.<name> for an agent of the process.
 	Key, Harness string
 	// NoLead is true when Harness has a client that cannot run the lead.
 	NoLead bool
-	// Names lists the registered harnesses. With NoLead, it lists those that can run the lead.
+	// Names lists the registered harnesses. With NoLead or the key repo_settings, it lists those that can do what the key asks.
 	Names []string
 }
 
@@ -280,6 +293,8 @@ func (e *harnessError) Error() string {
 	switch {
 	case e.NoLead:
 		return fmt.Sprintf("config: provider %q cannot run a lead. Set provider to %s, and set harness in an [agents.<name>] table to run that agent on %s", e.Harness, strings.Join(e.Names, " or "), e.Harness)
+	case e.Key == repoSettingsKey:
+		return fmt.Sprintf("config: the harness %q cannot run a session with repo_settings = false. Remove the key, or use only %s", e.Harness, strings.Join(e.Names, " or "))
 	case e.Key == providerKey:
 		return fmt.Sprintf("config: provider %q has no adapter. sfy has an adapter for %s", e.Harness, strings.Join(e.Names, ", "))
 	}
