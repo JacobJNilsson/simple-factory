@@ -121,7 +121,7 @@ func bwrapArgv(dir string, write, deny, inHidden, argv []string) []string {
 
 // seatbeltProfile allows everything except writes outside the write paths, reads of the denied paths
 // and connections to sockets at or below a denied path.
-// The command may also read and write inHidden, even below a denied path.
+// The command may also read, write and connect to sockets in inHidden, even below a denied path.
 func seatbeltProfile(write, deny, inHidden []string) string {
 	var b strings.Builder
 	b.WriteString("(version 1)\n(allow default)\n(deny file-write*)\n")
@@ -135,7 +135,7 @@ func seatbeltProfile(write, deny, inHidden []string) string {
 	}
 	// The last rule that matches wins, so these rules follow the denials.
 	for _, p := range inHidden {
-		fmt.Fprintf(&b, "(allow file-read* (subpath %[1]s))\n(allow file-write* (subpath %[1]s))\n", seatbeltString(p))
+		fmt.Fprintf(&b, "(allow file-read* (subpath %[1]s))\n(allow file-write* (subpath %[1]s))\n(allow network-outbound (remote unix-socket (subpath %[1]s)))\n", seatbeltString(p))
 	}
 	return b.String()
 }

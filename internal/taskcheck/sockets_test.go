@@ -142,16 +142,23 @@ func TestDialHelper(t *testing.T) {
 	_ = conn.Close()
 }
 
+// dial returns the shell command that connects to the socket at path, through TestDialHelper.
+func dial(path string) string {
+	return `DIAL="` + path + `" "` + os.Args[0] + `" -test.run='^TestDialHelper$'`
+}
+
+// failIfReached returns the shell line that ends the script with an error when the socket at path accepts a connection.
+func failIfReached(path string) string {
+	return "if " + dial(path) + " >/dev/null; then echo 'reached " + path + "'; exit 1; fi\n"
+}
+
 func TestRunInBwrapConnectsOnlyToTheSocketsOfTheCheck(t *testing.T) {
 	needBwrap(t)
 	h := newHostFolders(t)
 	var command strings.Builder
-	dial := func(path string) string {
-		return `DIAL="` + path + `" "` + os.Args[0] + `" -test.run='^TestDialHelper$'`
-	}
 	for _, p := range h.sockets() {
 		listen(t, p)
-		command.WriteString("if " + dial(p) + " >/dev/null; then echo 'reached " + p + "'; exit 1; fi\n")
+		command.WriteString(failIfReached(p))
 	}
 	command.WriteString(dial("$TMPDIR/own"))
 	t.Setenv("TMPDIR", filepath.Dir(h.userHome))
@@ -162,6 +169,44 @@ func TestRunInBwrapConnectsOnlyToTheSocketsOfTheCheck(t *testing.T) {
 	}
 
 	res := taskcheck.Run(context.Background(), t.TempDir(), command.String(), time.Minute, wrap)
+
+	if res.Err != nil {
+		t.Fatalf("err = %v, output = %q", res.Err, res.Output)
+	}
+}
+
+func TestRunInSeatbeltConnectsOnlyToTheSocketsOfTheCheck(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the check needs sandbox-exec of macOS")
+	}
+	h := newHostFolders(t)
+	hidden := filepath.Join(h.userHome, "hidden")
+	inner := filepath.Join(hidden, "inner")
+	if err := os.MkdirAll(inner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sb := taskcheck.Sandbox{UserHome: h.userHome, DenyRead: []string{hidden}, WritableInHidden: []string{inner}}
+	wrap := func(d, tmp string, argv []string) ([]string, error) { return sb.Wrap("darwin", d, tmp, argv) }
+
+	plain := taskcheck.Run(context.Background(), t.TempDir(), "echo ran", time.Minute, wrap)
+
+	if plain.Err != nil || plain.Output != "ran\n" {
+		t.Fatalf("plain command: err = %v, output = %q", plain.Err, plain.Output)
+	}
+
+	var command strings.Builder
+	for _, p := range append(h.sockets(), filepath.Join(hidden, "s")) {
+		listen(t, p)
+		command.WriteString(failIfReached(p))
+	}
+	listen(t, filepath.Join(inner, "s"))
+	command.WriteString(dial("$TMPDIR/own") + " && " + dial(filepath.Join(inner, "s")))
+	wrapWithOwnSocket := func(d, tmp string, argv []string) ([]string, error) {
+		listen(t, filepath.Join(tmp, "own"))
+		return wrap(d, tmp, argv)
+	}
+
+	res := taskcheck.Run(context.Background(), t.TempDir(), command.String(), time.Minute, wrapWithOwnSocket)
 
 	if res.Err != nil {
 		t.Fatalf("err = %v, output = %q", res.Err, res.Output)
