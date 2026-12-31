@@ -1,14 +1,13 @@
 package taskcheck
 
 import (
-	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/hostsocket"
 )
 
 // Sandbox holds the path lists of a worker's sandbox. A check runs under the same lists.
@@ -44,17 +43,14 @@ func (s Sandbox) Wrap(goos, dir, tmp string, argv []string) ([]string, error) {
 }
 
 // hostSockets returns the existing sockets, and folders of sockets, through which a command could act outside its sandbox.
-// They are the runtime folders and the sockets of sfy, tmux, the SSH agent, Docker, Podman and containerd. write lists the command's writable paths.
+// They are the places that hostsocket.Paths names. write lists the command's writable paths.
 func hostSockets(userHome string, write []string) ([]string, error) {
-	paths := []string{
-		"/run/docker.sock", "/var/run/docker.sock",
-		"/run/podman/podman.sock",
-		"/run/containerd/containerd.sock", "/run/containerd/containerd.sock.ttrpc",
-		os.Getenv("SSH_AUTH_SOCK"),
+	runtimes, sockets, err := hostsocket.Paths(userHome)
+	if err != nil {
+		return nil, err
 	}
-	// A runtime folder also holds the sockets of programs that this list does not know, such as terminal programs and agents.
-	runtimes := existing([]string{fmt.Sprintf("/run/user/%d", os.Getuid()), os.Getenv("XDG_RUNTIME_DIR")})
-	for _, runtime := range slices.Compact(runtimes) {
+	var paths []string
+	for _, runtime := range slices.Compact(existing(runtimes)) {
 		if !holds(runtime, write) {
 			paths = append(paths, runtime)
 			continue
@@ -64,23 +60,7 @@ func hostSockets(userHome string, write []string) ([]string, error) {
 			paths = append(paths, filepath.Join(runtime, name))
 		}
 	}
-	if userHome != "" {
-		homes, err := config.FactoryFolders(userHome)
-		if err != nil {
-			return nil, err
-		}
-		for _, home := range homes {
-			paths = append(paths, filepath.Join(home, config.SocketName))
-		}
-	}
-	tmuxFolder := filepath.Join(cmp.Or(os.Getenv("TMUX_TMPDIR"), "/tmp"), fmt.Sprintf("tmux-%d", os.Getuid()))
-	paths = append(paths, tmuxFolder)
-	// TMUX holds the socket's path, then a comma and numbers of the server and the session.
-	// A mask on a socket in the hidden tmux folder would also block the socket that a command's own tmux makes there.
-	if named, _, _ := strings.Cut(os.Getenv("TMUX"), ","); !liesIn(tmuxFolder, named) {
-		paths = append(paths, named)
-	}
-	return existing(paths), nil
+	return existing(append(paths, sockets...)), nil
 }
 
 // holds reports whether one of paths is folder or lies below it. All of them have their symbolic links resolved.
@@ -89,13 +69,6 @@ func holds(folder string, paths []string) bool {
 		rel, err := filepath.Rel(folder, p)
 		return err == nil && filepath.IsLocal(rel)
 	})
-}
-
-// liesIn reports whether path is a direct entry of folder, also when a symbolic link gives one of them another name.
-func liesIn(folder, path string) bool {
-	a, errA := os.Stat(folder)
-	b, errB := os.Stat(filepath.Dir(path))
-	return errA == nil && errB == nil && os.SameFile(a, b)
 }
 
 // bwrapArgv mounts the root read-only, makes the write paths writable, hides the denied paths, and then mounts inHidden writable.
