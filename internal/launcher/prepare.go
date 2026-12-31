@@ -53,6 +53,10 @@ func (l launcher) prepare(p provider.Provider, spec session.Spec) ([]string, err
 		env = append(env, inherited(slices.Concat(passEnv, cmd.Keep))...)
 	}
 	env = envrun.Overlay(envrun.Overlay(env, l.fileEnv()), cmd.Env)
+	env = slices.DeleteFunc(env, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(cmd.Drop, name)
+	})
 	// sfy run keeps the values out of argv, and the process becomes the agent CLI itself after the exec.
 	// Its record of that process lets the CLI read the token file from inside the session.
 	return envrun.Wrap(folder, env, clean, true, l.Bin, cmd.Argv)

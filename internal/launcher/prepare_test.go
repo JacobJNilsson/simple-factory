@@ -243,6 +243,18 @@ func TestWorkerEnvKeepsListedVariablesAndDropsSecrets(t *testing.T) {
 	}
 }
 
+func TestAVariableThatTheAdapterDropsNeverReachesAWorker(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "/tmp/agent.sock")
+	o := testOptions(t, &fakeProvider{drop: []string{"SSH_AUTH_SOCK"}}, nil)
+	o.PassEnv = []string{"SSH_AUTH_SOCK"}
+
+	c := envruntest.Parse(t, argvOf(t, o, workerSpec()))
+
+	if slices.Contains(c.Env, "SSH_AUTH_SOCK=/tmp/agent.sock") {
+		t.Errorf("env holds the dropped variable: %v", c.Env)
+	}
+}
+
 func TestAWorkerGetsGitConfigGlobalOnlyWhenPassEnvNamesIt(t *testing.T) {
 	t.Setenv("GOCACHE", "/cache")
 	t.Setenv("GIT_CONFIG_GLOBAL", "/gitconfig")
