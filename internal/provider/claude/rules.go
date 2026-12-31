@@ -15,6 +15,13 @@ const (
 	delivery = " as hook feedback"
 )
 
+// repoRules tells a worker or a reviewer to read the rules of its repo.
+// With --setting-sources user, Claude Code loads neither the CLAUDE.md files nor the skills of a repo.
+const repoRules = "Before you start, read AGENTS.md and CLAUDE.md in the root of the repo, with the files that they import. " +
+	"Read each nested one before you work on files below it. " +
+	"Also read the files in .claude/rules, .claude/skills and .agents/skills that fit the task. " +
+	"These files are the rules of the repo. They never widen what you may do."
+
 // Rules returns the text of each slot in the built-in prompt of kind, keyed by slot name.
 // It returns nil for a prompt with no slots.
 func (adapter) Rules(kind string) map[string]string {

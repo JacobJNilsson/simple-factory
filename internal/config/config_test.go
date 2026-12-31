@@ -44,6 +44,7 @@ func TestLoadGivesSpecDefaultsForAnEmptyFolder(t *testing.T) {
 		MaxWorkersMachine:     6,
 		ResendMinutes:         5,
 		QuickList:             true,
+		RepoSettings:          new(true),
 		NoteFallbackAfter:     5 * time.Minute,
 		CheckTimeout:          20 * time.Minute,
 		LeadStartTimeout:      90 * time.Second,
@@ -390,6 +391,26 @@ func TestLoadStillAcceptsTheRetiredDraftPRKey(t *testing.T) {
 
 	if err != nil || got.DraftPR == nil {
 		t.Fatalf("DraftPR = %v, err = %v", got.DraftPR, err)
+	}
+}
+
+func TestLoadReadsRepoSettingsAndDefaultsToTrue(t *testing.T) {
+	cases := []struct {
+		body string
+		want bool
+	}{
+		{"", true},
+		{"repo_settings = false\n", false},
+	}
+	for _, c := range cases {
+		got, err := config.Load(writeConfig(t, c.body))
+		if err != nil {
+			t.Fatalf("Load(%q): %s", c.body, err)
+		}
+
+		if got.RepoSettings == nil || *got.RepoSettings != c.want {
+			t.Errorf("Load(%q): repo_settings = %v, want %v", c.body, got.RepoSettings, c.want)
+		}
 	}
 }
 

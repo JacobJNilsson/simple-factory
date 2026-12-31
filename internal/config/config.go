@@ -64,6 +64,9 @@ type Config struct {
 	DraftPR *bool `toml:"draft_pr"`
 	// Headless runs the sfy process detached, with its log in sfy.log and no terminal window.
 	Headless bool `toml:"headless"`
+	// RepoSettings is false when no session of the factory may load the hooks, permissions and tool servers that a repo brings.
+	// Nil means true.
+	RepoSettings *bool `toml:"repo_settings"`
 	// DenyRead and AllowWrite are the sandbox paths for workers and reviewers. An empty list stays empty.
 	DenyRead   []string `toml:"deny_read"`
 	AllowWrite []string `toml:"allow_write"`
@@ -93,6 +96,9 @@ type Wake struct {
 	// MaxPerHour is how many wakes of one session, failed ones included, sfy runs in the last hour.
 	MaxPerHour int `toml:"max_per_hour"`
 }
+
+// LeavesOutRepoSettings reports whether repo_settings is false.
+func (c Config) LeavesOutRepoSettings() bool { return c.RepoSettings != nil && !*c.RepoSettings }
 
 // SessionSettingsError reports a session_settings or session_rules table of a kind that sfy does not know.
 type SessionSettingsError struct {
@@ -183,6 +189,7 @@ func (e *SettingError) Error() string {
 
 func defaults(userTempDir func() (string, error)) Config {
 	return Config{
+		RepoSettings:          new(true),
 		ReviewRounds:          3,
 		MaxWorkers:            2,
 		MaxWorkersMachine:     6,

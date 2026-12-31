@@ -333,6 +333,25 @@ An unknown kind is a config error.
 
 Worker and reviewer files set `"promptSuggestionEnabled": false` by default, which turns off Claude Code's prompt suggestions. To turn them back on, set `promptSuggestionEnabled = true` in `[session_settings.worker]` or `[session_settings.reviewer]`. They also set `"fastMode": false` by default. Claude Code saves a `/fast on` in the lead's session to the user's settings, and this default keeps it from workers and reviewers. To allow fast mode, set `fastMode = true` in the same tables. The lead keeps Claude Code's defaults.
 
+## Leave out the harness settings of a repo
+
+A repo can bring hooks, permissions and tool servers for the harness. On a machine that you lend to others, you may not want your sessions to load them. Set this in `config.toml` of the factory:
+
+```toml
+repo_settings = false
+```
+
+The default is `true`. The key is a global setting, so a `.sfy.toml` file refuses it. With `false`, every session of the factory starts without the settings of the repo, the lead too. For Claude Code, sfy adds `--setting-sources user` and `--strict-mcp-config`. The second flag also drops the tool servers that you set up yourself. sfy refuses to start when a harness of the factory cannot leave these settings out.
+
+Before you set the key, check what you lose:
+
+- The deny rules and the guarding hooks of the repo do not apply.
+- The deny rules of sfy and your own user settings still apply.
+- The lead does not read `.claude/settings.local.json` and `.claude/settings.json` in its folder. If you keep deny rules there, move them first, for example to your user settings.
+- Claude Code does not load the `CLAUDE.md` files and the skills of a repo.
+
+So the prompt of each worker and reviewer tells it to read `AGENTS.md`, `CLAUDE.md`, `.claude/rules`, `.claude/skills` and `.agents/skills` of its repo. The lead's prompt does not. A session that you register with `sfy register` keeps the settings that you started it with.
+
 ## Per-repo config
 
 Per-repo keys come from `.sfy/` folders.

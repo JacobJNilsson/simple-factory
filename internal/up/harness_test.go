@@ -90,6 +90,22 @@ func TestAWorkerOnASecondClientStartsASessionOfItsOwn(t *testing.T) {
 	}
 }
 
+func TestRepoSettingsFalseNeedsAHarnessThatCanLeaveThemOut(t *testing.T) {
+	off := false
+	cfg := config.Config{Provider: "claude", RepoSettings: &off}
+	err := checkHarnesses(cfg, parseWithOther(t, ""), harness.Clients())
+	if err != nil {
+		t.Fatalf("checkHarnesses with claude only: %s", err)
+	}
+
+	err = checkHarnesses(cfg, parseWithOther(t, "[agents.worker]\nharness = \"other\"\n"), clientsWithOther(nil))
+
+	want := `config: the harness "other" cannot run a session with repo_settings = false. Remove the key, or use only claude`
+	if err == nil || err.Error() != want {
+		t.Errorf("checkHarnesses = %v, want %s", err, want)
+	}
+}
+
 func TestCheckHarnessesRefuses(t *testing.T) {
 	withOther, claudeOnly := clientsWithOther(nil), harness.Clients()
 	cases := []struct {

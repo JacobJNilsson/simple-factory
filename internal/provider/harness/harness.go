@@ -19,6 +19,8 @@ import (
 type Client struct {
 	// Lead is true when the agent CLI can run the lead.
 	Lead bool
+	// LeavesOutRepoSettings is true when the adapter can start a session with repo_settings = false.
+	LeavesOutRepoSettings bool
 	// Adapter returns the provider of the factory in home. The sessions' hooks run bin, and their skills come from layers.
 	Adapter func(cfg config.Config, home, bin string, layers []string) provider.Provider
 	// EnvPrefixes are the prefixes of the variables that the agent CLI reads, which the sfy process passes on to its sessions.
@@ -46,14 +48,15 @@ const Default = process.Claude
 
 var clients = map[string]Client{
 	process.Claude: {
-		Lead:         true,
-		Adapter:      claude.New,
-		Check:        claude.CheckConfig,
-		EnvPrefixes:  claude.EnvPrefixes,
-		InstallHooks: installClaudeHooks,
-		Session:      claude.CurrentSession,
-		OwnHook:      hookcmd.Own,
-		RunHook:      hookcmd.Run,
+		Lead:                  true,
+		LeavesOutRepoSettings: true,
+		Adapter:               claude.New,
+		Check:                 claude.CheckConfig,
+		EnvPrefixes:           claude.EnvPrefixes,
+		InstallHooks:          installClaudeHooks,
+		Session:               claude.CurrentSession,
+		OwnHook:               hookcmd.Own,
+		RunHook:               hookcmd.Run,
 	},
 }
 
