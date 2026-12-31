@@ -97,5 +97,11 @@ func AgentName(name string) string {
 	return name
 }
 
+// Restricted reports whether agent names a session that sfy started for a task, such as worker-t4 or review-t4-2.
+// The lead and a caller without a name, such as the operator, are not restricted.
+func Restricted(agent string) bool {
+	return agent != "" && AgentName(agent) != Lead
+}
+
 // OldLeadWarning is the warning for a command that names the lead by its old name.
 const OldLeadWarning = "sfy: main is now lead. Run: sfy send lead <text>."

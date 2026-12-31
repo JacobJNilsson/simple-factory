@@ -243,6 +243,19 @@ func TestWorkerEnvKeepsListedVariablesAndDropsSecrets(t *testing.T) {
 	}
 }
 
+func TestAWorkerGetsGitConfigGlobalOnlyWhenPassEnvNamesIt(t *testing.T) {
+	t.Setenv("GOCACHE", "/cache")
+	t.Setenv("GIT_CONFIG_GLOBAL", "/gitconfig")
+	o := testOptions(t, &fakeProvider{}, nil)
+	o.PassEnv = []string{"GOCACHE"}
+
+	c := envruntest.Parse(t, argvOf(t, o, workerSpec()))
+
+	if !slices.Contains(c.Env, "GOCACHE=/cache") || slices.Contains(c.Env, "GIT_CONFIG_GLOBAL=/gitconfig") {
+		t.Errorf("env %v, want GOCACHE and no GIT_CONFIG_GLOBAL", c.Env)
+	}
+}
+
 func TestAnAgentsOwnPassEnvReplacesTheFactoryList(t *testing.T) {
 	t.Setenv("FACTORY_VAR", "f")
 	t.Setenv("AGENT_VAR", "a")

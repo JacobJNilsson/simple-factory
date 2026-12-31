@@ -140,6 +140,7 @@ func TestARepoFileRefusesAGlobalOnlyKey(t *testing.T) {
 		{"[multiplexers.x]\nstart = \"y\"", "multiplexers.x"},
 		{"[wake]\nworker = false", "wake"},
 		{"agent_prefix = [\"nice\"]", "agent_prefix"},
+		{"pass_env = [\"GOCACHE\"]", "pass_env"},
 		{"start_hook = \"true\"", "start_hook"},
 		{"headless = true", "headless"},
 		{"[agents.tester]\nprompt = \"tester.md\"", "agents.tester"},

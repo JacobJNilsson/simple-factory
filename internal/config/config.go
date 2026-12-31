@@ -257,13 +257,22 @@ func configFiles(home, userHome string) ([]string, error) {
 	}
 	var paths []string
 	for _, dir := range layers {
-		parts, err := configParts(filepath.Join(dir, "config.d"))
+		files, err := layerConfigFiles(dir)
 		if err != nil {
 			return nil, err
 		}
-		paths = append(append(paths, parts...), filepath.Join(dir, "config.toml"))
+		paths = append(paths, files...)
 	}
 	return paths, nil
+}
+
+// layerConfigFiles returns the config files of one layer folder in the order that sfy reads them. config.toml may be missing.
+func layerConfigFiles(dir string) ([]string, error) {
+	parts, err := configParts(filepath.Join(dir, "config.d"))
+	if err != nil {
+		return nil, err
+	}
+	return append(parts, filepath.Join(dir, "config.toml")), nil
 }
 
 // configParts returns the .toml files of the folder dir in name order, with links followed.

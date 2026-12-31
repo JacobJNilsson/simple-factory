@@ -33,6 +33,26 @@ When the shell fails, runs longer than 5 seconds or prints no `PATH`, sfy keeps 
 
 Put tool folders in the startup files of your login shell, such as `~/.profile`, `~/.bash_profile`, `~/.zprofile` or `~/.zshrc`.
 
+### Pass variables to sessions
+
+The sfy process gets only part of the environment of the command that starts it, such as `HOME`, `PATH` and the proxy variables. Workers and reviewers get a smaller part. Name each further variable in `pass_env`:
+
+```toml
+pass_env = ["GOCACHE", "GIT_CONFIG_GLOBAL"]
+```
+
+The sfy process then keeps each named variable, and workers and reviewers get it. The sfy process reads only the factory's `pass_env`, not the `pass_env` in the permissions of an agent.
+
+For the sfy process, `pass_env` counts only in these layers:
+
+- `~/.sfy`
+- the factory folder, with `config.d/` and `config.toml`
+- `local/` in the factory folder
+
+It does not count in a base or in a `.sfy/` override of the walk. Such a folder can be part of a repo, and a repo must not take a variable from the service that starts sfy. sfy drops a name that only such a layer holds, without an error.
+
+`GIT_CONFIG_GLOBAL` names the file that replaces your global git config. Use it when your git login is in a file of its own. The git calls of sfy then take `core.sshCommand` and the credential helpers from that file, and not from the one in your home folder. A `sfy` command of a worker or a reviewer ignores the variable, because a git config can name programs that git runs.
+
 ## Stop and start
 
 Run `sfy down` from a terminal outside the agent sessions. It stops the workers and the reviewers, then stops the sfy process. It never stops the lead, whether sfy started it, it runs in your terminal, or you registered it. The lead's records stay, so the next `sfy` finds the lead. It uses the terminal tool settings that the sfy process loaded at start, so a later change to `~/.sfy/config.toml` does not matter. Tasks stay on disk in their current state. Without a sfy process, `sfy down` prints "sfy is not running." Agents cannot run it.

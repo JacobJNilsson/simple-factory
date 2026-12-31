@@ -14,6 +14,7 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/envrun"
 	"github.com/JacobJNilsson/simple-factory/internal/factoryenv"
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 )
 
 // gitTimeout bounds one git call, so that a stuck remote cannot hold sfy without end.
@@ -120,17 +121,36 @@ func environment(inherited []string, settings []setting) []string {
 	return env
 }
 
-// baseEnv drops each GIT_ variable apart from the identity in GIT_AUTHOR_ and GIT_COMMITTER_.
+// globalConfigVariable names the variable that replaces git's global config file.
+const globalConfigVariable = "GIT_CONFIG_GLOBAL"
+
+// baseEnv drops each GIT_ variable apart from the identity in GIT_AUTHOR_ and GIT_COMMITTER_, and from globalConfigVariable.
+// A worker or a reviewer loses globalConfigVariable too, because the file it names can name programs that git runs.
 // It also drops SSH_ASKPASS, because it names a program.
 func baseEnv(inherited []string) []string {
+	restricted := protocol.Restricted(envValue(inherited, "SFY_AGENT"))
 	return slices.DeleteFunc(slices.Clone(inherited), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		if name == "SSH_ASKPASS" {
+		switch name {
+		case "SSH_ASKPASS":
 			return true
+		case globalConfigVariable:
+			return restricted
 		}
 		identity := strings.HasPrefix(name, "GIT_AUTHOR_") || strings.HasPrefix(name, "GIT_COMMITTER_")
 		return strings.HasPrefix(name, "GIT_") && !identity
 	})
+}
+
+// envValue returns the last value of name in env, or "" when env has no such entry. The last entry is the one a process gets.
+func envValue(env []string, name string) string {
+	value := ""
+	for _, kv := range env {
+		if key, v, _ := strings.Cut(kv, "="); key == name {
+			value = v
+		}
+	}
+	return value
 }
 
 // start runs git in dir with env and returns its output as it is.
@@ -145,7 +165,12 @@ func start(dir string, env, args []string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return "", &Error{Subcommand: subcommand(args), Stderr: strings.TrimSpace(stderr.String()), Err: err}
+		message := strings.TrimSpace(stderr.String())
+		// Git names a config file by its path, and an error of sfy names a variable and never its value.
+		if path := envValue(env, globalConfigVariable); path != "" {
+			message = strings.ReplaceAll(message, path, "$"+globalConfigVariable)
+		}
+		return "", &Error{Subcommand: subcommand(args), Stderr: message, Err: err}
 	}
 	return stdout.String(), nil
 }
@@ -154,7 +179,7 @@ func start(dir string, env, args []string) (string, error) {
 type Error struct {
 	// Subcommand is the git subcommand, such as fetch, or "" when the call had none.
 	Subcommand string
-	// Stderr is what git wrote to its error output.
+	// Stderr is what git wrote to its error output, with $GIT_CONFIG_GLOBAL in place of the path in that variable.
 	Stderr string
 	// Err is the error of the process, such as an *exec.ExitError.
 	Err error

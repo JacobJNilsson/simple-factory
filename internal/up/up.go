@@ -56,6 +56,8 @@ type options struct {
 	// dir is the working folder, where the lead works. It is empty for the default factory, whose lead works in home.
 	dir    string
 	config config.Config
+	// servePassEnv names the variables that the sfy process keeps besides the ones that passes lets through, as config.ServePassEnv reads them.
+	servePassEnv []string
 	// proc is the task process, whose agent permission lists sfy restart compares.
 	proc process.Process
 	// bin is the absolute path of the sfy binary.
@@ -390,7 +392,7 @@ const loginPathTimeout = 5 * time.Second
 // When the login shell fails, the caller's PATH stays and sfy.log gets one warning line.
 func (o options) serveEnviron() []string {
 	if o.loginPath == nil {
-		return serveEnv(o.environ, o.home, o.config.Provider)
+		return serveEnv(o.environ, o.home, o.config.Provider, o.servePassEnv)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), loginPathTimeout)
 	defer cancel()
@@ -398,11 +400,11 @@ func (o options) serveEnviron() []string {
 	if err != nil {
 		line := fmt.Sprintf("%s warning: PATH stays as given, because the login shell failed: %v\n", time.Now().Format(time.RFC3339), err)
 		_, _ = io.WriteString(logAppender{path: filepath.Join(o.home, logName)}, line)
-		return serveEnv(o.environ, o.home, o.config.Provider)
+		return serveEnv(o.environ, o.home, o.config.Provider, o.servePassEnv)
 	}
 	environ := slices.DeleteFunc(slices.Clone(o.environ), func(entry string) bool { return strings.HasPrefix(entry, "PATH=") })
 	path := loginpath.Merge(envValue(o.environ, "PATH"), entries)
-	return serveEnv(append(environ, "PATH="+path), o.home, o.config.Provider)
+	return serveEnv(append(environ, "PATH="+path), o.home, o.config.Provider, o.servePassEnv)
 }
 
 // envValue returns the last value of key in environ, as os/exec uses the last one.
@@ -419,13 +421,15 @@ func envValue(environ []string, key string) string {
 // serveEnv picks the entries of environ that the sfy process may see, and sets SFY_HOME.
 // It passes the identity, locale, ssh, token and proxy variables.
 // It also passes every variable with a prefix of the agent CLI that providerName names, and every LC_ and XDG_ variable.
-func serveEnv(environ []string, home, providerName string) []string {
+// It also passes the variables that passEnv names, apart from SFY_HOME.
+func serveEnv(environ []string, home, providerName string, passEnv []string) []string {
 	// newParts refused a provider with no adapter.
 	client, _ := harness.Lookup(providerName)
 	out := []string{"SFY_HOME=" + home}
 	for _, entry := range environ {
 		key, value, ok := strings.Cut(entry, "=")
-		if !ok || value == "" || !passes(key, client.EnvPrefixes) {
+		named := slices.Contains(passEnv, key) && key != "SFY_HOME"
+		if !ok || value == "" || (!named && !passes(key, client.EnvPrefixes)) {
 			continue
 		}
 		out = append(out, entry)

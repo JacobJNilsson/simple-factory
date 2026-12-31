@@ -1,11 +1,13 @@
 package safegit
 
-// A git call gets the operator's login settings from the system and global files only, and no inherited git variable reaches it.
+// A git call gets the operator's login settings from the system and global files only.
+// No inherited git variable reaches it, apart from the identity and GIT_CONFIG_GLOBAL.
 
 import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -27,18 +29,33 @@ func loginFiles(t *testing.T, system, global string) configFiles {
 }
 
 func TestEnvironmentKeepsOnlyIdentityAndLoginVariables(t *testing.T) {
-	inherited := []string{
-		"GIT_CONFIG_PARAMETERS='a.b=c'", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_GLOBAL=/x", "GIT_SSH_COMMAND=x", "GIT_DIR=/x",
-		"SSH_ASKPASS=/x", "GIT_AUTHOR_NAME=A", "SSH_AUTH_SOCK=/agent",
+	tests := []struct {
+		name string
+		// agent is the SFY_AGENT of the caller, or "" for the operator and the sfy process.
+		agent      string
+		keepGlobal bool
+	}{
+		{"no agent", "", true},
+		{"the lead", "lead", true},
+		{"a worker", "worker-t1", false},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inherited := []string{
+				"GIT_CONFIG_PARAMETERS='a.b=c'", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_GLOBAL=/x", "GIT_SSH_COMMAND=x", "GIT_DIR=/x",
+				"SSH_ASKPASS=/x", "GIT_AUTHOR_NAME=A", "SSH_AUTH_SOCK=/agent", "SFY_AGENT=" + tt.agent,
+			}
 
-	env := environment(inherited, nil)
+			env := environment(inherited, nil)
 
-	for _, kv := range inherited {
-		want := kv == "GIT_AUTHOR_NAME=A" || kv == "SSH_AUTH_SOCK=/agent"
-		if got := slices.Contains(env, kv); got != want {
-			t.Errorf("%s in the environment = %v, want %v", kv, got, want)
-		}
+			for _, kv := range inherited {
+				want := kv == "GIT_AUTHOR_NAME=A" || kv == "SSH_AUTH_SOCK=/agent" || strings.HasPrefix(kv, "SFY_") ||
+					(kv == "GIT_CONFIG_GLOBAL=/x" && tt.keepGlobal)
+				if got := slices.Contains(env, kv); got != want {
+					t.Errorf("%s in the environment = %v, want %v", kv, got, want)
+				}
+			}
+		})
 	}
 }
 

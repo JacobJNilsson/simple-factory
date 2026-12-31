@@ -718,10 +718,14 @@ func newOptions(environ []string, env func(string) string, stdout, stderr io.Wri
 	if err := checkSocketPath(sock); err != nil {
 		return options{}, err
 	}
+	servePassEnv, err := config.ServePassEnv(p.home, env("HOME"))
+	if err != nil {
+		return options{}, err
+	}
 	// newParts refused a provider with no client.
 	client, _ := harness.Lookup(p.cfg.Provider)
 	return options{
-		home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg, proc: p.proc, bin: p.bin, environ: environ,
+		home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg, servePassEnv: servePassEnv, proc: p.proc, bin: p.bin, environ: environ,
 		loginPath: func(ctx context.Context) ([]string, error) { return loginpath.Entries(ctx, environ) },
 		mux:       p.mux, launcher: p.launcher, move: p.move, warn: stderr, spawn: spawnDetached, brew: runBrew, whoami: p.whoami, exec: execInPlace, terminal: stdioIsTerminal,
 		session: func() string { return client.Session(env) },
