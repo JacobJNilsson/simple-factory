@@ -39,6 +39,9 @@ type Spec struct {
 	Unsandboxed bool
 	// AllowWrite, DenyRead and PassEnv replace the factory's list of that name when they are not nil.
 	AllowWrite, DenyRead, PassEnv *[]string
+	// GitWrite lists the git folders that a commit in the task's worktree writes.
+	// It is empty for the lead, a reviewer, a task with no repo and a worktree that fails sfy's git check.
+	GitWrite []string
 	// Allow and ExcludedCommands come from the permissions of Agent, and they follow the rules of its session_rules table.
 	// They are empty for the lead and for an agent that sets none.
 	Allow, ExcludedCommands []string

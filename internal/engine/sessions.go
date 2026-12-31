@@ -93,7 +93,9 @@ type sessions struct {
 	branchOf    func(task.Task) string
 	// repoFolder returns the folder of a task's repo, which sfy trusts for the task's sessions.
 	repoFolder func(repo string) string
-	logf       func(format string, args ...any)
+	// gitWritePaths returns the git folders that a commit in the task's worktree writes.
+	gitWritePaths func(task.Task) ([]string, error)
+	logf          func(format string, args ...any)
 	// hooks holds the hook reports that wait for the engine.
 	hooks *hookqueue.Queue
 	// now is the engine's clock.
@@ -397,6 +399,7 @@ func (s *sessions) launch(t task.Task, spec session.Spec) error {
 		return err
 	}
 	spec.TaskFile = file
+	spec.GitWrite = s.gitWrite(t, spec)
 	if spec.SharedDir, err = s.sharedDir(t.ID); err != nil {
 		return err
 	}
@@ -423,6 +426,19 @@ func (s *sessions) launch(t task.Task, spec session.Spec) error {
 		s.logf("parked start of %s not removed: %v", spec.Name, err)
 	}
 	return nil
+}
+
+// gitWrite returns the git folders that the session of spec writes, which only the worker of a task with a repo has.
+// A worktree that fails the git check gives no folder, and the worker still starts.
+func (s *sessions) gitWrite(t task.Task, spec session.Spec) []string {
+	if spec.Kind != string(worker) || t.Repo == "" {
+		return nil
+	}
+	paths, err := s.gitWritePaths(t)
+	if err != nil {
+		s.logf("%s starts with no git folder to write: %v", spec.Name, err)
+	}
+	return paths
 }
 
 // stop ends a session. A failure counts only while the session still runs, because a session may already be gone.

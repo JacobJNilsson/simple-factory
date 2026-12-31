@@ -209,6 +209,9 @@ type fakeWorkspaces struct {
 	// gitFolder is the git folder that GitFolder returns. gitFolderErr makes it fail.
 	gitFolder    string
 	gitFolderErr error
+	// gitWrite is the list that GitWritePaths returns. gitWriteErr makes it fail.
+	gitWrite    []string
+	gitWriteErr error
 }
 
 func (f *fakeWorkspaces) RemoteBranch(task.Task) (string, error) {
@@ -304,6 +307,9 @@ func (f *fakeWorkspaces) HoldsWork(t task.Task) (bool, error) {
 func (f *fakeWorkspaces) RepoFolder(repo string) string { return "/folder/" + repo }
 func (f *fakeWorkspaces) GitFolder(task.Task) (string, error) {
 	return f.gitFolder, f.gitFolderErr
+}
+func (f *fakeWorkspaces) GitWritePaths(task.Task) ([]string, error) {
+	return f.gitWrite, f.gitWriteErr
 }
 func (f *fakeWorkspaces) Integrate(t task.Task) error {
 	f.integrated = append(f.integrated, t.ID)

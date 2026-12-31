@@ -825,6 +825,20 @@ func (w *Workspaces) GitFolder(t task.Task) (string, error) {
 	return repo.Worktree(t.Dir)
 }
 
+// GitWritePaths returns the git folders that a commit in the task's worktree writes, or nothing for a task with no repo.
+// They are the worktree's own git folder and the folders objects, refs and logs of the repo, which need not all exist.
+// The repo's git folder itself is never one of them, because git runs the programs that its hooks and config name.
+// A git link that does not lead into the task's repo gives a *safegit.GitFileError.
+func (w *Workspaces) GitWritePaths(t task.Task) ([]string, error) {
+	gitDir, err := w.GitFolder(t)
+	if gitDir == "" {
+		return nil, err
+	}
+	// GitFolder accepts only a folder in <common>/worktrees.
+	common := filepath.Dir(filepath.Dir(gitDir))
+	return []string{gitDir, filepath.Join(common, "objects"), filepath.Join(common, "refs"), filepath.Join(common, "logs")}, nil
+}
+
 // Remove deletes the folder of a task. A worktree's branch stays.
 // A worktree must belong to the task's recorded repo. Otherwise git refuses to remove it, and Remove returns git's error.
 func (w *Workspaces) Remove(t task.Task) error {

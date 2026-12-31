@@ -62,6 +62,7 @@ func (workspaces) Remove(task.Task) error                      { return nil }
 func (workspaces) HoldsWork(task.Task) (bool, error)           { return false, nil }
 func (workspaces) RepoFolder(repo string) string               { return repo }
 func (workspaces) GitFolder(task.Task) (string, error)         { return "", nil }
+func (workspaces) GitWritePaths(task.Task) ([]string, error)   { return nil, nil }
 func (workspaces) RemoteBranch(task.Task) (string, error)      { return "abc123", nil }
 func (workspaces) ConfirmRemote(task.Task, string) (string, error) {
 	return "abc123", nil

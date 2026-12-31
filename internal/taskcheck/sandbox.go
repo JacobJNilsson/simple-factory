@@ -13,6 +13,8 @@ type Sandbox struct {
 	DenyRead []string
 	// AllowWrite lists the paths that the command may write besides its workspace and its temp folder.
 	AllowWrite []string
+	// WritableInHidden lists folders below a path of DenyRead that the command may read and write all the same.
+	WritableInHidden []string
 }
 
 // Wrap returns the argv that runs argv in dir under the sandbox. tmp is the one temp folder that the command may write.
@@ -21,11 +23,12 @@ type Sandbox struct {
 func (s Sandbox) Wrap(goos, dir, tmp string, argv []string) ([]string, error) {
 	write := existing(append([]string{dir, tmp}, s.AllowWrite...))
 	deny := existing(s.DenyRead)
+	inHidden := existing(s.WritableInHidden)
 	switch goos {
 	case "linux":
-		return bwrapArgv(dir, write, append(deny, existing(hostSockets())...), argv), nil
+		return bwrapArgv(dir, write, append(deny, existing(hostSockets())...), inHidden, argv), nil
 	case "darwin":
-		return append([]string{"sandbox-exec", "-p", seatbeltProfile(write, deny), "--"}, argv...), nil
+		return append([]string{"sandbox-exec", "-p", seatbeltProfile(write, deny, inHidden), "--"}, argv...), nil
 	}
 	return nil, fmt.Errorf("a sandboxed check is not supported on %s", goos)
 }
@@ -40,8 +43,8 @@ func hostSockets() []string {
 	return paths
 }
 
-// bwrapArgv mounts the root read-only, makes the write paths writable, and hides the denied paths.
-func bwrapArgv(dir string, write, deny, argv []string) []string {
+// bwrapArgv mounts the root read-only, makes the write paths writable, hides the denied paths, and then mounts inHidden writable.
+func bwrapArgv(dir string, write, deny, inHidden, argv []string) []string {
 	out := []string{"bwrap", "--die-with-parent", "--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"}
 	for _, p := range write {
 		out = append(out, "--bind", p, p)
@@ -53,11 +56,16 @@ func bwrapArgv(dir string, write, deny, argv []string) []string {
 			out = append(out, "--tmpfs", p)
 		}
 	}
+	// bwrap applies its mounts in order, so these go on top of the empty folders that hide their parents.
+	for _, p := range inHidden {
+		out = append(out, "--bind", p, p)
+	}
 	return append(append(out, "--chdir", dir, "--"), argv...)
 }
 
 // seatbeltProfile allows everything except writes outside the write paths and reads of the denied paths.
-func seatbeltProfile(write, deny []string) string {
+// The command may also read and write inHidden, even below a denied path.
+func seatbeltProfile(write, deny, inHidden []string) string {
 	var b strings.Builder
 	b.WriteString("(version 1)\n(allow default)\n(deny file-write*)\n")
 	b.WriteString(`(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper") (regex #"^/dev/(fd|ttys?)[0-9]*$"))` + "\n")
@@ -66,6 +74,10 @@ func seatbeltProfile(write, deny []string) string {
 	}
 	for _, p := range deny {
 		fmt.Fprintf(&b, "(deny file-read* (subpath %s))\n", seatbeltString(p))
+	}
+	// The last rule that matches wins, so these rules follow the denials.
+	for _, p := range inHidden {
+		fmt.Fprintf(&b, "(allow file-read* (subpath %[1]s))\n(allow file-write* (subpath %[1]s))\n", seatbeltString(p))
 	}
 	return b.String()
 }
