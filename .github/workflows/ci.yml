@@ -29,3 +29,18 @@ jobs:
       # CI runs make check unchanged, so the Makefile alone defines a passing build.
       - name: Run the gate
         run: make check
+
+  macos-sandbox:
+    name: taskcheck tests on macOS
+    # Only macOS has sandbox-exec, so the Linux job cannot prove the rules of a task check there.
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test the task check
+        run: go test ./internal/taskcheck
