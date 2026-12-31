@@ -4,6 +4,7 @@ package codex
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/JacobJNilsson/simple-factory/internal/arrival"
 	"github.com/JacobJNilsson/simple-factory/internal/config"
+	"github.com/JacobJNilsson/simple-factory/internal/hostsocket"
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
@@ -23,10 +26,10 @@ import (
 // profile is the name of the permission profile of a session.
 const profile = "sfy"
 
-// sharedSockets are the folders and sockets that give a command control of the machine outside its sandbox.
-// /tmp and /run/user hold the sockets of tmux, the user's systemd bus and rootless containers.
-var sharedSockets = []string{
-	"/tmp", "/run/user", "/run/docker", "/run/docker.sock", "/run/containerd", "/run/podman", "/run/dbus",
+// socketFolders hold sockets that give a command control of the machine outside its sandbox.
+// A session is denied these whole folders, besides the places that hostsocket.Paths names, so a socket that appears there later stays hidden.
+var socketFolders = []string{
+	"/tmp", "/run/user", "/run/docker", "/run/containerd", "/run/podman", "/run/dbus",
 	"~/.docker/run", "~/.docker/desktop",
 }
 
@@ -54,7 +57,12 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 	if spec.Resume {
 		return provider.Command{}, fmt.Errorf("codex: cannot resume the conversation of %s", spec.Name)
 	}
-	filesystem, err := a.filesystem(spec, s.TempDir)
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		return provider.Command{}, fmt.Errorf("codex: %w", err)
+	}
+	codexHome := cmp.Or(configuredHome(), filepath.Join(userHome, ".codex"))
+	filesystem, err := a.filesystem(spec, s.TempDir, userHome, codexHome)
 	if err != nil {
 		return provider.Command{}, fmt.Errorf("codex: %w", err)
 	}
@@ -78,9 +86,9 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 		argv = append(argv, "-c", c.key+"="+tomlValue(c.value))
 	}
 	return provider.Command{
-		Argv:         append(argv, "--", spec.Prompt),
-		Keep:         []string{"CODEX_HOME"},
-		Env:          []string{"TMPDIR=" + s.TempDir},
+		Argv: append(argv, "--", spec.Prompt),
+		// The session uses the folder whose login file the profile denies, also when the env file names another.
+		Env:          []string{"TMPDIR=" + s.TempDir, "CODEX_HOME=" + codexHome},
 		Drop:         []string{"SSH_AUTH_SOCK"},
 		ReportSocket: true,
 	}, nil
@@ -88,11 +96,7 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 
 // filesystem returns the access of each path in the profile, which is "read", "write" or "deny".
 // The most specific path wins. On Linux, only a write path opens a folder below a denied one.
-func (a adapter) filesystem(spec session.Spec, tempDir string) (table, error) {
-	userHome, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
+func (a adapter) filesystem(spec session.Spec, tempDir, userHome, codexHome string) (table, error) {
 	out := table{":root": "read"}
 	set := func(access string, paths ...string) {
 		for _, p := range paths {
@@ -132,29 +136,33 @@ func (a adapter) filesystem(spec session.Spec, tempDir string) (table, error) {
 	if err != nil {
 		return nil, err
 	}
-	set("deny", deny...)
+	set("deny", append(deny, filepath.Join(codexHome, "auth.json"))...)
 	return out, nil
 }
 
 // denied returns the paths that a session may not read, write or connect to.
 func (a adapter) denied(spec session.Spec, userHome string) ([]string, error) {
-	factories, err := config.FactoryFolders(userHome)
+	runtimes, sockets, err := hostsocket.Paths(userHome)
 	if err != nil {
 		return nil, err
 	}
+	// The session's factory may lie outside the folders that hostsocket.Paths searches.
 	// A request with no token on the socket of a factory counts as the operator.
 	out := append(config.HiddenFolders(userHome),
 		filepath.Join(a.home, "sessions"), filepath.Join(a.home, config.PrivateFolder),
-		filepath.Join(a.home, "sfy.sock"), filepath.Join(config.DefaultHome(userHome), "sfy.sock"))
-	for _, f := range factories {
-		// The folder of the default factory holds the other factory folders, so a denial of it would hide the session's own files.
-		if !within(a.home, f) {
-			out = append(out, f)
-		}
+		filepath.Join(a.home, config.SocketName))
+	out = append(out, runtimes...)
+	out = append(out, sockets...)
+	others, err := a.otherFactories(userHome)
+	if err != nil {
+		return nil, err
 	}
-	out = append(out, sharedSockets...)
-	if dir := os.Getenv("TMUX_TMPDIR"); dir != "" {
-		out = append(out, dir)
+	out = append(out, others...)
+	out = append(out, socketFolders...)
+	for _, dir := range []string{os.Getenv("TMUX_TMPDIR"), os.Getenv(protocol.TmuxTempDirEnv)} {
+		if dir != "" {
+			out = append(out, dir)
+		}
 	}
 	if socket := os.Getenv("SSH_AUTH_SOCK"); socket != "" {
 		dir := filepath.Dir(socket)
@@ -164,15 +172,45 @@ func (a adapter) denied(spec session.Spec, userHome string) ([]string, error) {
 		}
 		out = append(out, dir)
 	}
-	codexHome := os.Getenv("CODEX_HOME")
-	if codexHome == "" {
-		codexHome = filepath.Join(userHome, ".codex")
-	}
-	out = append(out, filepath.Join(codexHome, "auth.json"))
 	if spec.DenyRead != nil {
 		return append(out, *spec.DenyRead...), nil
 	}
 	return append(out, a.cfg.DenyRead...), nil
+}
+
+// otherFactories returns the paths that hold the files of the other factories of the user.
+func (a adapter) otherFactories(userHome string) ([]string, error) {
+	factories, err := config.FactoryFolders(userHome)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range factories {
+		if !within(a.home, f) {
+			out = append(out, f)
+			continue
+		}
+		if f == a.home {
+			continue
+		}
+		// The folder of the default factory holds the session's own factory, so the profile denies its other entries one by one.
+		entries, err := os.ReadDir(f)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			// A link would deny its target, which may hold the files of the session.
+			if p := filepath.Join(f, e.Name()); e.Type()&os.ModeSymlink == 0 && !within(a.home, p) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out, nil
+}
+
+// configuredHome returns the CODEX_HOME of the shell that started sfy, or "" for none.
+func configuredHome() string {
+	return cmp.Or(os.Getenv("CODEX_HOME"), os.Getenv(protocol.CodexHomeEnv))
 }
 
 // within reports whether path is dir or lies below it.

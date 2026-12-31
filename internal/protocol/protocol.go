@@ -7,6 +7,13 @@ import "errors"
 // The CLI of a session with the variable dials that socket and sends no token.
 const ReportSocketEnv = "SFY_REPORT_SOCKET"
 
+// The sfy process does not get TMUX_TMPDIR and CODEX_HOME of the shell that starts it, unless pass_env names them.
+// It gets their values under these names, so an adapter can hide the folders without a change to its own tmux calls.
+const (
+	TmuxTempDirEnv = "SFY_TMUX_TMPDIR"
+	CodexHomeEnv   = "SFY_CODEX_HOME"
+)
+
 // Caller identifies who runs a command.
 type Caller struct {
 	// Agent is the session name, and empty for the operator and for outside programs.

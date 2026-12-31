@@ -483,7 +483,10 @@ func TestServeEnvPassesOnlyTheAllowlist(t *testing.T) {
 		"SFY_HOME=/other", "LANG=C.UTF-8", "LC_ALL=C", "SHELL=/bin/sh", "LOGNAME=u",
 		"SSH_AUTH_SOCK=/s", "GH_TOKEN=g", "GITHUB_TOKEN=h", "XDG_CONFIG_HOME=/x",
 		"GOCACHE=/cache", "GIT_CONFIG_GLOBAL=/gitconfig", "GIT_DIR=/d", "FOO=f",
+		"TMUX_TMPDIR=/tm", "SFY_CODEX_HOME=/cx",
 	}
+	// A TMUX_TMPDIR would move the tmux calls of the sfy process, so it arrives under another name.
+	copies := []string{"SFY_TMUX_TMPDIR=/tm", "SFY_CODEX_HOME=/cx"}
 	allowed := []string{
 		"SFY_HOME=/home", "PATH=/usr/bin", "HOME=/h", "USER=u", "TMPDIR=/t",
 		"ANTHROPIC_API_KEY=k", "CLAUDE_CONFIG_DIR=/c", "https_proxy=p", "NO_PROXY=n",
@@ -494,8 +497,8 @@ func TestServeEnvPassesOnlyTheAllowlist(t *testing.T) {
 		name          string
 		passEnv, want []string
 	}{
-		{"no pass_env", nil, allowed},
-		{"pass_env", []string{"GOCACHE", "GIT_CONFIG_GLOBAL", "SFY_HOME"}, append(slices.Clone(allowed), "GOCACHE=/cache", "GIT_CONFIG_GLOBAL=/gitconfig")},
+		{"no pass_env", nil, slices.Concat(allowed, copies)},
+		{"pass_env", []string{"GOCACHE", "GIT_CONFIG_GLOBAL", "SFY_HOME"}, slices.Concat(allowed, []string{"GOCACHE=/cache", "GIT_CONFIG_GLOBAL=/gitconfig"}, copies)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

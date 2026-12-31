@@ -15,7 +15,7 @@ func TestPreflightAsksCodexForALogin(t *testing.T) {
 		name, script string
 		want         session.PreflightCause
 	}{
-		{name: "logged in", script: "[ \"$*\" = 'login status' ]"},
+		{name: "logged in", script: "[ \"$*\" = 'login status' ] && [ \"$CODEX_HOME\" = /cx ]"},
 		{name: "not logged in", script: "echo Not logged in >&2; exit 1", want: session.CauseNotLoggedIn},
 		{name: "no codex", want: session.CauseProgramMissing},
 	}
@@ -28,6 +28,8 @@ func TestPreflightAsksCodexForALogin(t *testing.T) {
 				}
 			}
 			t.Setenv("PATH", bin)
+			t.Setenv("CODEX_HOME", "")
+			t.Setenv("SFY_CODEX_HOME", "/cx")
 
 			err := codex.NewForOS("linux").Preflight("worker")
 
