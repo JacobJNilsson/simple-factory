@@ -136,7 +136,7 @@ func TestAWorkerGetsItsWholeConfigInTheCommand(t *testing.T) {
 	// These places are outside the fixture, and a symbolic link of the machine may give one another name.
 	uid := strconv.Itoa(os.Getuid())
 	for _, p := range []string{
-		"/run/user/" + uid, "/tmp/tmux-" + uid, "/var/run/docker.sock", "/run/docker.sock",
+		"/run/user/" + uid, "/tmp/tmux-" + uid, in("tmux/tmux-" + uid), "/var/run/docker.sock", "/run/docker.sock",
 		"/run/podman/podman.sock", "/run/containerd/containerd.sock", "/run/containerd/containerd.sock.ttrpc",
 	} {
 		wantFilesystem[config.CanonicalPath(p)] = "deny"
