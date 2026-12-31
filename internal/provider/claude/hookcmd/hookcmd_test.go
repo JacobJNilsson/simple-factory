@@ -516,6 +516,20 @@ func TestTurnEndedHookWithoutANoteReportsTheTurnEnd(t *testing.T) {
 	}
 }
 
+func TestTheStopInputOfCodexReportsTheTurnEnd(t *testing.T) {
+	env, home := socketEnv(t)
+	commands := fakeSfy(t, home)
+
+	code, out, errb := noteHookRunWith(env, "turn-ended", `{"session_id":"019a1b2c-3d4e-7f50-8a9b-0c1d2e3f4a5b","turn_id":"1",`+
+		`"transcript_path":null,"cwd":"/w","hook_event_name":"Stop","model":"gpt","permission_mode":"default",`+
+		`"stop_hook_active":false,"last_assistant_message":"Done."}`)
+
+	// Codex fails a Stop hook that exits with 0 and prints text that is no JSON.
+	if code != 0 || out != "" || errb != "" || !slices.Equal(*commands, []string{"hook turn-ended"}) {
+		t.Fatalf("code %d, stdout %q, stderr %q, commands %q", code, out, errb, *commands)
+	}
+}
+
 func TestPermissionHookWrapsTheDenialReasonForClaude(t *testing.T) {
 	env, home := socketEnv(t)
 	_, bodies := fakeSfyAnswering(t, home, "why")
@@ -563,6 +577,7 @@ func TestStartedAgentsRunOnlyTheirOwnHookForms(t *testing.T) {
 	}{
 		{"session event", []string{"idle"}, true},
 		{"note", []string{"note"}, true},
+		{"session start", []string{"session-start"}, true},
 		{"tool done", []string{"tool-done"}, true},
 		{"user permission", []string{"--user", "permission"}, true},
 		{"user turn-ended", []string{"--user", "turn-ended"}, true},

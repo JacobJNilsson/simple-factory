@@ -5,7 +5,6 @@ package codex
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -39,13 +38,15 @@ type table map[string]any
 type adapter struct {
 	cfg  config.Config
 	home string
+	// bin is the path of the sfy binary that the hooks run.
+	bin  string
 	goos string
 }
 
-// New returns the adapter for Codex of the factory in home.
+// New returns the adapter for Codex of the factory in home. The hooks in each session run sfyBin.
 // CONTRACT: the harness registry takes each adapter as a provider.Provider.
-func New(cfg config.Config, home string) provider.Provider {
-	return adapter{cfg: cfg, home: home, goos: runtime.GOOS}
+func New(cfg config.Config, home, sfyBin string) provider.Provider {
+	return adapter{cfg: cfg, home: home, bin: sfyBin, goos: runtime.GOOS}
 }
 
 // Command returns the command that starts codex for a worker or a reviewer.
@@ -54,8 +55,10 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 	if (spec.Kind != "worker" && spec.Kind != "reviewer") || spec.TaskFile == "" || s.TempDir == "" {
 		return provider.Command{}, fmt.Errorf("codex: %s is no worker or reviewer with a task file and a temporary folder", spec.Name)
 	}
-	if spec.Resume {
-		return provider.Command{}, fmt.Errorf("codex: cannot resume the conversation of %s", spec.Name)
+	// A failed resume must leave the session's files as they are.
+	argv, prompt, err := a.startWords(spec)
+	if err != nil {
+		return provider.Command{}, err
 	}
 	userHome, err := os.UserHomeDir()
 	if err != nil {
@@ -66,12 +69,32 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 	if err != nil {
 		return provider.Command{}, fmt.Errorf("codex: %w", err)
 	}
-	// Codex then loads no hooks or config of the repo. It looks up the working folder before the repo folder.
-	untrusted := table{"trust_level": "untrusted"}
-	argv := []string{"codex"}
 	if spec.Model != "" {
 		argv = append(argv, "-m", spec.Model)
 	}
+	argv = append(argv, a.configFlags(s, filesystem)...)
+	if err := a.forgetStart(spec); err != nil {
+		return provider.Command{}, err
+	}
+	return provider.Command{
+		Argv: append(argv, "--", prompt),
+		// The session uses the folder whose login file the profile denies, also when the env file names another.
+		Env:          []string{"TMPDIR=" + s.TempDir, "CODEX_HOME=" + codexHome},
+		Drop:         []string{"SSH_AUTH_SOCK"},
+		ReportSocket: true,
+	}, nil
+}
+
+// configFlags returns the -c flags that hold the session's whole config, with filesystem as the access of its profile.
+func (a adapter) configFlags(s provider.Session, filesystem table) []string {
+	// Codex then loads no hooks or config of the repo. It looks up the working folder before the repo folder.
+	untrusted := table{"trust_level": "untrusted"}
+	// Codex matches a folder by its exact path, and Linux reports the working folder with its symbolic links resolved.
+	projects := table{}
+	for _, dir := range []string{s.Spec.Dir, s.Spec.TrustDir} {
+		projects[dir], projects[config.CanonicalPath(dir)] = untrusted, untrusted
+	}
+	var out []string
 	for _, c := range []struct {
 		key   string
 		value any
@@ -79,19 +102,13 @@ func (a adapter) Command(s provider.Session) (provider.Command, error) {
 		{"approval_policy", "never"},
 		{"default_permissions", profile},
 		{"permissions", table{profile: table{"filesystem": filesystem, "network": table{"enabled": true}}}},
-		{"projects", table{spec.Dir: untrusted, spec.TrustDir: untrusted}},
-		{"hooks", denyHooks()},
+		{"projects", projects},
+		{"hooks", a.hooks()},
 		{"developer_instructions", s.Role},
 	} {
-		argv = append(argv, "-c", c.key+"="+tomlValue(c.value))
+		out = append(out, "-c", c.key+"="+tomlValue(c.value))
 	}
-	return provider.Command{
-		Argv: append(argv, "--", spec.Prompt),
-		// The session uses the folder whose login file the profile denies, also when the env file names another.
-		Env:          []string{"TMPDIR=" + s.TempDir, "CODEX_HOME=" + codexHome},
-		Drop:         []string{"SSH_AUTH_SOCK"},
-		ReportSocket: true,
-	}, nil
+	return out
 }
 
 // filesystem returns the access of each path in the profile, which is "read", "write" or "deny".
@@ -219,29 +236,6 @@ func within(path, dir string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-const (
-	// denyCommand is the PermissionRequest hook. It denies every request, and it needs no sfy process.
-	denyCommand = `echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Nobody answers a permission prompt in this session."}}}'`
-	// hookTimeout is in seconds. It is part of the hook's trust hash.
-	hookTimeout = 10
-	// hookKey is the name that Codex gives the first PermissionRequest hook of the -c flags.
-	hookKey = "/<session-flags>/config.toml:permission_request:0:0"
-)
-
-// denyHooks returns the hooks table with the deny hook and its trust, so Codex runs it without a review by a person.
-// The trust is the SHA-256 of the hook as compact JSON with sorted keys. It covers this hook alone.
-func denyHooks() table {
-	hooks := []any{table{"type": "command", "command": denyCommand, "timeout": hookTimeout}}
-	identity := jsonText(table{
-		"event_name": "permission_request",
-		"hooks":      []any{table{"type": "command", "command": denyCommand, "timeout": hookTimeout, "async": false}},
-	})
-	return table{
-		"PermissionRequest": []any{table{"hooks": hooks}},
-		"state":             table{hookKey: table{"trusted_hash": fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(identity)))}},
-	}
-}
-
 // tomlValue writes v as a TOML value on one line. It takes strings, numbers, booleans, lists and tables.
 // CONTRACT: the value of a -c flag is any TOML value.
 func tomlValue(v any) string {
@@ -275,12 +269,6 @@ func jsonText(v any) string {
 
 // Rules fills no slot, so the built-in prompts keep their neutral lines.
 func (adapter) Rules(string) map[string]string { return nil }
-
-// Resumes is false, because the adapter records no conversation.
-func (adapter) Resumes(session.Spec) bool { return false }
-
-// Ready is false, because no hook proves a start.
-func (adapter) Ready(string) bool { return false }
 
 // Deliver delivers nothing, so the core types the text.
 func (adapter) Deliver(string, string, string) (bool, error) { return false, nil }

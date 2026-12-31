@@ -46,7 +46,7 @@ func machine(t *testing.T) (base string, adapter provider.Provider) {
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(base, "runtime"))
 	t.Setenv("TMUX", filepath.Join(base, "named")+",1,0")
 	cfg := config.Config{AllowWrite: []string{filepath.Join(base, "cache")}, DenyRead: []string{"~/.ssh"}}
-	return base, codex.New(cfg, filepath.Join(base, "home/.sfy/factories/web"))
+	return base, codex.New(cfg, filepath.Join(base, "home/.sfy/factories/web"), "/opt/sfy")
 }
 
 // repoTask returns the session of a repo task whose clone lies in the factory folder, as the engine fills it for kind.
@@ -78,14 +78,13 @@ type codexConfig struct {
 	}
 	Projects map[string]map[string]string
 	Hooks    struct {
-		PermissionRequest []struct {
-			Hooks []struct {
-				Command string
-				Timeout int
-			}
-		}
-		State map[string]map[string]string
+		SessionStart, UserPromptSubmit, PreToolUse, Stop, PermissionRequest hookGroups
+		State                                                               map[string]map[string]string
 	}
+}
+
+type hookGroups []struct {
+	Hooks []struct{ Command string }
 }
 
 // written returns the config of the -c flags of argv.
@@ -189,6 +188,28 @@ func TestASessionReadsItsTaskAndRepoAndWritesNeither(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Codex looks up its work folder by the exact path, and Linux reports that path with all symbolic links resolved.
+func TestAFolderReachedThroughALinkIsUntrustedUnderBothPaths(t *testing.T) {
+	base, adapter := machine(t)
+	target, link := filepath.Join(base, "home/.sfy/factories"), filepath.Join(base, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatalf("Symlink: %s", err)
+	}
+	s := repoTask(base, "reviewer")
+	s.Spec.Dir, s.Spec.TrustDir = link+"/web", link+"/other"
+
+	cmd, err := adapter.Command(s)
+	if err != nil {
+		t.Fatalf("Command: %s", err)
+	}
+	got := slices.Sorted(maps.Keys(written(t, cmd.Argv).Projects))
+
+	want := []string{target + "/other", target + "/web", link + "/other", link + "/web"}
+	if !slices.Equal(want, got) {
+		t.Errorf("projects %q, want %q", got, want)
 	}
 }
 
