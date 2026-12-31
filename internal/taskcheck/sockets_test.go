@@ -103,6 +103,15 @@ func TestWrapOnLinuxMasksTheSocketsOfTheHost(t *testing.T) {
 		{name: "SSH agent", want: "--ro-bind /dev/null " + realPath(t, h.sshAgent)},
 		{name: "runtime folder", want: "--perms 0700 --tmpfs " + realPath(t, h.runtime)},
 	}
+	// The sandbox looks for these two at fixed paths, so a machine without one has no row for it.
+	for _, fixed := range []struct{ name, path, mask string }{
+		{name: "Docker socket", path: "/run/docker.sock", mask: "--ro-bind /dev/null "},
+		{name: "runtime folder of the user", path: "/run/user/" + strconv.Itoa(os.Getuid()), mask: "--perms 0700 --tmpfs "},
+	} {
+		if resolved, err := filepath.EvalSymlinks(fixed.path); err == nil {
+			tests = append(tests, struct{ name, want string }{name: fixed.name, want: fixed.mask + resolved})
+		}
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if !strings.Contains(line, " "+tt.want+" ") {
