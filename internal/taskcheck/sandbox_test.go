@@ -106,18 +106,18 @@ func TestWrapOnMacOSWritesTheProfileForSandboxExec(t *testing.T) {
 	if argv[0] != "sandbox-exec" || argv[1] != "-p" || !slices.Equal(argv[3:], []string{"--", "sh", "-c", "true"}) {
 		t.Fatalf("argv = %v", argv)
 	}
-	for _, want := range []string{"(deny file-write*)", `(allow file-write* (subpath "` + realPath(t, dir) + `"))`, `(deny file-read* (subpath "` + realPath(t, secret) + `"))`} {
-		if !strings.Contains(argv[2], want) {
-			t.Errorf("profile lacks %q:\n%s", want, argv[2])
-		}
+	// The last rule that matches wins, so the rules for the inner folder must end the profile, after its parent's denials.
+	quoted := `(subpath "` + realPath(t, inner) + `")`
+	last := "(allow file-read* " + quoted + ")\n(allow file-write* " + quoted + ")\n(allow network-outbound (remote unix-socket " + quoted + "))\n"
+	earlier, found := strings.CutSuffix(argv[2], last)
+	if !found {
+		t.Errorf("profile does not end with %q:\n%s", last, argv[2])
 	}
-	// The last rule that matches wins, so both rules for the inner folder must follow the denial.
-	quoted := `(subpath "` + realPath(t, inner) + `"))`
-	// The rules of the host's sockets may stand between the two.
-	denial := strings.Index(argv[2], `(deny file-read* (subpath "`+realPath(t, secret)+`"))`)
-	want := "(allow file-read* " + quoted + "\n(allow file-write* " + quoted + "\n"
-	if !strings.HasSuffix(argv[2], want) || denial > strings.Index(argv[2], want) {
-		t.Errorf("profile does not end with %q after the denial:\n%s", want, argv[2])
+	parent := `(subpath "` + realPath(t, secret) + `")`
+	for _, want := range []string{"(deny file-write*)", `(allow file-write* (subpath "` + realPath(t, dir) + `"))`, "(deny file-read* " + parent + ")", "(deny network-outbound (remote unix-socket " + parent + "))"} {
+		if !strings.Contains(earlier, want) {
+			t.Errorf("profile lacks %q before the rules of the inner folder:\n%s", want, argv[2])
+		}
 	}
 }
 
