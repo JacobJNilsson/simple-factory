@@ -119,12 +119,12 @@ func TestCheckHarnessesRefuses(t *testing.T) {
 		},
 		{
 			"a provider with no client", "ghost", "", withOther,
-			harnessError{Key: "provider", Harness: "ghost", Names: []string{"claude", "other"}},
+			harnessError{Key: "provider", Harness: "ghost", Names: []string{"claude", "codex", "other"}},
 		},
 		{
 			"an agent whose harness has no client", "claude", "[agents.worker]\nharness = \"other\"\n", claudeOnly,
 			// The push agent copies the worker, and it comes first by name.
-			harnessError{Key: "agents.push", Harness: "other", Names: []string{"claude"}},
+			harnessError{Key: "agents.push", Harness: "other", Names: []string{"claude", "codex"}},
 		},
 	}
 	for _, c := range cases {

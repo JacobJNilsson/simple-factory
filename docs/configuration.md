@@ -374,9 +374,13 @@ So the prompt of each worker and reviewer tells it to read `AGENTS.md`, `CLAUDE.
 
 ## Limits of a Codex session
 
-sfy has an adapter for Codex that no factory can choose. It runs a worker or a reviewer in Codex's own sandbox, with the network on. It refuses macOS. On macOS, the sandbox cannot keep a session from the sockets of other sessions.
+**Do not use Codex for a worker or a reviewer yet.** No real run of Codex has proven the limits on this page. The key `harness` in an `[agents.<name>]` table chooses the harness, and `harness = "codex"` chooses Codex. Codex cannot run the lead.
 
-The sandbox lets the session read the whole machine except the denied places. It denies the `sessions` and `private` folders, `~/.sfy/tmp`, `~/.sfy/archived-factories` and each other factory folder. The default factory folder holds the other factories, so the sandbox denies each of its other entries that exists at session start. It also denies `/tmp`, `/run/user`, `XDG_RUNTIME_DIR`, the container and system bus sockets, `deny_read` and the Codex login file. It denies the folders of tmux and the SSH agent, and the socket that `TMUX` names. It denies every place in the list of sockets that a task check hides, but an `allow_write` folder below a denied one stays open. The session still writes its own temporary folder.
+sfy runs a Codex worker or reviewer in Codex's own sandbox, with the network on. It refuses macOS. On macOS, the sandbox cannot keep a session from the sockets of other sessions. The session needs `codex` on `PATH` and a login with `codex login`.
+
+Codex stops at its trust screen at each start and resume, although sfy marks the workspace as untrusted. sfy answers no dialog. Attach to the session's terminal and press Enter on "Open restricted". That choice saves no trust, and the hooks and config of the repo stay off. When nobody answers, sfy tells the lead that the session has not begun its first turn.
+
+The sandbox lets the session read the whole machine except the denied places. It denies the `sessions` and `private` folders, `~/.sfy/tmp`, `~/.sfy/archived-factories` and each other factory folder. The default factory folder holds the other factories, so the sandbox denies each of its other entries that exists at session start. It also denies `/tmp`, `/run/user`, `XDG_RUNTIME_DIR`, the container and system bus sockets, `deny_read` and the Codex login file. It denies the folders of tmux and the SSH agent, and the socket that `TMUX` names. It denies every place in the list of sockets that a task check hides, but an `allow_write` folder below a denied one stays open. The session still writes its own temporary folder. For a task with a repo, the session cannot write the `.git` file of its workspace.
 
 These limits remain:
 
@@ -385,10 +389,16 @@ These limits remain:
 - A factory that someone makes after the session started stays open, with its sfy socket, until the session restarts.
 - A file or folder that someone makes later in `~/.sfy` stays open until the session restarts.
 - A link in `~/.sfy/factories` or in `~/.sfy` hides nothing, so a linked factory stays open with its sfy socket.
+- A factory whose folder lies outside `~/.sfy/factories` stays open too, such as one that `SFY_HOME` names. The default factory `~/.sfy` does not.
 - An MCP server from your Codex config runs outside this sandbox.
 - A factory or a repo below `/tmp` cannot work, because the session cannot read its git folder.
 - The session reads the other files of its factory, such as other tasks.
 - `edit = false` does not stop a reviewer from writing its workspace.
+- `sandbox = false`, `allow`, `excluded_commands` and a task's `## Unsandboxed` section have no effect. Every command runs in the sandbox.
+- A push runs in the sandbox too, without `SSH_AUTH_SOCK`.
+- The session gets no skills of the factory.
+- A factory with `repo_settings = false` cannot use Codex.
+- A `session_rules` or `session_settings` table of an agent on Codex is a config error.
 
 ## Per-repo config
 

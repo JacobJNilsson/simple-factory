@@ -14,6 +14,7 @@ import (
 // The harness kinds. Each agent names one of these, or another session harness.
 const (
 	Claude   = "claude"
+	Codex    = "codex"
 	Shell    = "shell"
 	Lead     = "lead"
 	Operator = "operator"
@@ -21,7 +22,7 @@ const (
 
 // SessionHarnesses returns the built-in session harnesses, whose agents run in a session.
 // Each one has a client in the harness registry under the same name.
-func SessionHarnesses() []string { return []string{Claude} }
+func SessionHarnesses() []string { return []string{Claude, Codex} }
 
 // The targets that end a task's lists instead of naming another list.
 const (

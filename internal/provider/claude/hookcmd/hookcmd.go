@@ -1,5 +1,5 @@
-// Package hookcmd runs the commands that Claude Code's hooks start, such as "sfy hook turn-ended".
-// It sits beside the Claude provider, so a change to a Claude hook touches one place.
+// Package hookcmd runs the commands that the hooks of an agent CLI start, such as "sfy hook turn-ended".
+// Codex gives its hooks the input fields of Claude Code, so its hooks run these commands too.
 package hookcmd
 
 import (
@@ -16,6 +16,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider/claude"
+	"github.com/JacobJNilsson/simple-factory/internal/provider/codex"
 	"github.com/JacobJNilsson/simple-factory/internal/server"
 	"github.com/JacobJNilsson/simple-factory/internal/store"
 )
@@ -29,7 +30,7 @@ const (
 )
 
 // sessionEvents lists the hook events that the settings of a started session run.
-var sessionEvents = []string{"turn-ended", "permission", "idle", "busy", "working", "tool-done", "note", "note-watch"}
+var sessionEvents = []string{"turn-ended", "permission", "idle", "busy", "working", "tool-done", "note", "note-watch", "session-start"}
 
 // userEvents lists the events that the hooks in the user settings report.
 var userEvents = []string{"turn-ended", "permission", "idle", "busy"}
@@ -63,6 +64,8 @@ func Run(args []string, env func(string) string, stdin io.Reader, stdout, stderr
 		return exitFailed, &UsageError{`wrong arguments for "hook"`}
 	case args[0] == "note" || args[0] == "note-watch":
 		return noteHook(args[0], env, stdin, stdout, stderr, caller), nil
+	case args[0] == "session-start":
+		return sessionStartHook(env, stdin, stderr), nil
 	case args[0] == "working":
 		return workingHook(env, stdin, stderr, caller), nil
 	case args[0] == "tool-done":
@@ -226,6 +229,24 @@ func noteHook(event string, env func(string) string, stdin io.Reader, stdout, st
 	case took:
 		return exitWake
 	case err != nil:
+		return exitFailed
+	}
+	return exitOK
+}
+
+// sessionStartHook is the SessionStart hook of a Codex session. It records the start and the id that resumes the conversation.
+// It needs no sfy process, and it prints nothing to stdout, because Codex gives that text to the model.
+func sessionStartHook(env func(string) string, stdin io.Reader, stderr io.Writer) int {
+	// A caller with no session name has no session folder.
+	if _, ok := claude.NotePath(config.Home(env), agentName(env)); !ok {
+		return exitOK
+	}
+	body, err := io.ReadAll(stdin)
+	if err == nil {
+		err = codex.RecordStart(config.Home(env), agentName(env), claude.HookSession(body))
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "sfy: %v\n", err)
 		return exitFailed
 	}
 	return exitOK
