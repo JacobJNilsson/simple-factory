@@ -61,7 +61,7 @@ func TestWrapOnLinuxBindsAWritableFolderAfterItHidesItsParent(t *testing.T) {
 func TestWrapOnLinuxMasksSingleSocketsInARuntimeFolderThatTheCommandWrites(t *testing.T) {
 	runtime := t.TempDir()
 	written := filepath.Join(runtime, "cache")
-	sockets := []string{"bus", "systemd/private", "podman/podman.sock", "containerd/containerd.sock", "containerd/containerd.sock.ttrpc"}
+	sockets := []string{"bus", "systemd/private", "docker.sock", "podman/podman.sock", "containerd/containerd.sock", "containerd/containerd.sock.ttrpc"}
 	for _, dir := range []string{written, filepath.Join(runtime, "systemd"), filepath.Join(runtime, "podman"), filepath.Join(runtime, "containerd")} {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
