@@ -482,15 +482,29 @@ func TestServeEnvPassesOnlyTheAllowlist(t *testing.T) {
 		"ANTHROPIC_API_KEY=k", "CLAUDE_CONFIG_DIR=/c", "https_proxy=p", "NO_PROXY=n", "HTTP_PROXY=",
 		"SFY_HOME=/other", "LANG=C.UTF-8", "LC_ALL=C", "SHELL=/bin/sh", "LOGNAME=u",
 		"SSH_AUTH_SOCK=/s", "GH_TOKEN=g", "GITHUB_TOKEN=h", "XDG_CONFIG_HOME=/x",
+		"GOCACHE=/cache", "GIT_CONFIG_GLOBAL=/gitconfig", "GIT_DIR=/d", "FOO=f",
 	}
-	want := []string{
+	allowed := []string{
 		"SFY_HOME=/home", "PATH=/usr/bin", "HOME=/h", "USER=u", "TMPDIR=/t",
 		"ANTHROPIC_API_KEY=k", "CLAUDE_CONFIG_DIR=/c", "https_proxy=p", "NO_PROXY=n",
 		"LANG=C.UTF-8", "LC_ALL=C", "SHELL=/bin/sh", "LOGNAME=u",
 		"SSH_AUTH_SOCK=/s", "GH_TOKEN=g", "GITHUB_TOKEN=h", "XDG_CONFIG_HOME=/x",
 	}
-	if got := serveEnv(environ, "/home", "claude"); !reflect.DeepEqual(got, want) {
-		t.Errorf("got %v", got)
+	tests := []struct {
+		name          string
+		passEnv, want []string
+	}{
+		{"no pass_env", nil, allowed},
+		{"pass_env", []string{"GOCACHE", "GIT_CONFIG_GLOBAL", "SFY_HOME"}, append(slices.Clone(allowed), "GOCACHE=/cache", "GIT_CONFIG_GLOBAL=/gitconfig")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := serveEnv(environ, "/home", "claude", tt.passEnv)
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("serveEnv() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -517,7 +531,7 @@ func TestServeEnvironPassesTheVariablesOfTheConfiguredProvider(t *testing.T) {
 }
 
 func TestServeEnvNeverPassesAnEmptyPath(t *testing.T) {
-	for _, e := range serveEnv([]string{"PATH="}, "/home", "claude") {
+	for _, e := range serveEnv([]string{"PATH="}, "/home", "claude", nil) {
 		if strings.HasPrefix(e, "PATH") {
 			t.Errorf("passed %q", e)
 		}

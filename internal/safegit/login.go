@@ -13,7 +13,8 @@ import (
 const loginKeys = `^(core\.sshcommand|credential\.(.*\.)?helper)$`
 
 // configFiles names the system and global config files that readLogin reads.
-// An empty name means git's own default file. Only tests set a name.
+// An empty name means git's own default file, which for the global scope is the one in GIT_CONFIG_GLOBAL when baseEnv keeps it.
+// Only tests set a name.
 type configFiles struct{ system, global string }
 
 // readLogin returns the operator's login settings from the system and then the global config file.

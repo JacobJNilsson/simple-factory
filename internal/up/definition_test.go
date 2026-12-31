@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -220,6 +221,25 @@ func TestTheStartOfTheSfyProcessWritesTheDefinition(t *testing.T) {
 	}
 	if want := []string{protocol.NoDefinitionChange}; !reflect.DeepEqual(got, want) {
 		t.Errorf("report %q, want %q", got, want)
+	}
+}
+
+func TestTheSfyProcessGetsTheNamesOfPassEnv(t *testing.T) {
+	home := t.TempDir()
+	userHome := t.TempDir()
+	writeTestFile(t, filepath.Join(home, "config.toml"), "pass_env = [\"GOCACHE\"]\n")
+	env := func(k string) string { return map[string]string{"HOME": userHome, "SFY_HOME": home}[k] }
+	o, err := newOptions([]string{"GOCACHE=/cache"}, env, io.Discard, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The login shell of the machine would add its PATH.
+	o.loginPath = nil
+
+	got := o.serveEnviron()
+
+	if !slices.Contains(got, "GOCACHE=/cache") {
+		t.Errorf("serveEnviron() = %q, want GOCACHE=/cache in it", got)
 	}
 }
 

@@ -177,8 +177,7 @@ func agentCLI() harness.Client {
 // Restricted reports whether SFY_AGENT names a session that sfy started for a task, such as worker-t4, review-t4-2 or loader-t4.
 // Such a session may run only the sfy commands that its allow rules name. The lead is the one started session that is not restricted.
 func Restricted(env func(string) string) bool {
-	agent := env("SFY_AGENT")
-	return agent != "" && protocol.AgentName(agent) != protocol.Lead
+	return protocol.Restricted(env("SFY_AGENT"))
 }
 
 // WithIdentity returns env with SFY_AGENT set to the caller's session name, as Agent finds it.
@@ -239,7 +238,7 @@ func parse(args []string, env func(string) string, stdin io.Reader) (protocol.Re
 		}
 		req.Body, rest = body, rest[:len(rest)-1]
 	}
-	restricted := req.Caller.Agent != "" && protocol.AgentName(req.Caller.Agent) != protocol.Lead
+	restricted := protocol.Restricted(req.Caller.Agent)
 	if f.Paths {
 		if restricted {
 			return req, ErrRestricted

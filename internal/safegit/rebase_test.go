@@ -105,7 +105,10 @@ func TestRebaseTakesNoIdentityFromTheReposConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	writeFile(t, filepath.Join(os.Getenv("HOME"), ".gitconfig"), "[user]\n\tname = sfy\n\temail = sfy@example.com\n", 0o600)
+	global := filepath.Join(os.Getenv("HOME"), ".gitconfig")
+	writeFile(t, global, "[user]\n\tname = sfy\n\temail = sfy@example.com\n", 0o600)
+	// The machine that runs the test may name another global file.
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	tip, base := revParse(t, main, "refs/heads/task"), revParse(t, main, "refs/heads/main")
 
 	got, err := r.Rebase(find(t, main), tip, base)
