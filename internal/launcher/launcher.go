@@ -51,6 +51,12 @@ type TempDirs interface {
 	For(name string) (string, error)
 }
 
+// ReportSockets opens the socket that a session reports on.
+type ReportSockets interface {
+	// Listen opens the socket of the session of spec in its temporary folder dir, and returns the socket's path.
+	Listen(spec session.Spec, dir string) (string, error)
+}
+
 // Options holds the settings of a Launcher.
 type Options struct {
 	// Adapters holds the provider of each session harness, keyed by harness name.
@@ -74,6 +80,8 @@ type Options struct {
 	Prefix agentprefix.Prefix
 	// TempDirs gives each worker and reviewer a temporary folder of its own. When it is nil, they get none.
 	TempDirs TempDirs
+	// Reports opens the report socket of each session whose provider asks for one. When it is nil, such a session cannot start.
+	Reports ReportSockets
 	// Log gets one line for each failure that does not stop a call, such as a failed show. It may be nil.
 	Log io.Writer
 	// Warn gets the reason at each session start that refuses the env file of the factory. It may be nil.

@@ -346,6 +346,44 @@ func TestRunExitsThreeForAnAnswerThatAsksForAResend(t *testing.T) {
 	}
 }
 
+func TestRunDialsTheReportSocketAndSendsNoToken(t *testing.T) {
+	dir, err := os.MkdirTemp("", "fc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "r.sock")
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	got := make(chan protocol.Request, 1)
+	go func() {
+		defer close(got)
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		var req protocol.Request
+		_ = json.NewDecoder(conn).Decode(&req)
+		_ = json.NewEncoder(conn).Encode(protocol.Answer{OK: true})
+		got <- req
+	}()
+	env := envOf(map[string]string{"SFY_HOME": t.TempDir(), "SFY_AGENT": "worker-t1", "SFY_TOKEN": "secret", protocol.ReportSocketEnv: socket})
+	var out, errb bytes.Buffer
+
+	code := Run([]string{"report", "done", "Done"}, env, strings.NewReader(""), &out, &errb)
+
+	if code != exitOK {
+		t.Fatalf("code %d, stderr %q", code, errb.String())
+	}
+	if req := <-got; req.Command != "report done" || req.Caller.Token != "" {
+		t.Errorf("request %+v, want report done with no token", req)
+	}
+}
+
 func TestRunPrintsAnswerError(t *testing.T) {
 	env := liveServer(t)
 	var out, errb bytes.Buffer

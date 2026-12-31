@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"github.com/JacobJNilsson/simple-factory/internal/factoryenv"
 	"github.com/JacobJNilsson/simple-factory/internal/identity"
 	"github.com/JacobJNilsson/simple-factory/internal/prompts"
+	"github.com/JacobJNilsson/simple-factory/internal/protocol"
 	"github.com/JacobJNilsson/simple-factory/internal/provider"
 	"github.com/JacobJNilsson/simple-factory/internal/session"
 )
@@ -38,14 +40,10 @@ func (l launcher) prepare(p provider.Provider, spec session.Spec) ([]string, err
 	if _, err := (identity.Folder{Home: l.Home}).Issue(spec.Name); err != nil {
 		return nil, err
 	}
-	env := []string{"SFY_AGENT=" + spec.Name}
-	if spec.Task != "" {
-		env = append(env, "SFY_TASK="+spec.Task)
+	env, err := l.sfyEnv(spec, tempDir, cmd.ReportSocket)
+	if err != nil {
+		return nil, err
 	}
-	env = append(env,
-		"SFY_HOME="+l.Home,
-		"PATH="+filepath.Dir(l.Bin)+string(os.PathListSeparator)+os.Getenv("PATH"),
-	)
 	clean := spec.Kind != "lead"
 	if clean {
 		passEnv := l.PassEnv
@@ -58,6 +56,30 @@ func (l launcher) prepare(p provider.Provider, spec session.Spec) ([]string, err
 	// sfy run keeps the values out of argv, and the process becomes the agent CLI itself after the exec.
 	// Its record of that process lets the CLI read the token file from inside the session.
 	return envrun.Wrap(folder, env, clean, true, l.Bin, cmd.Argv)
+}
+
+// sfyEnv returns the variables that tell the session and its sfy commands who and where they are.
+// With reportSocket, it also opens the report socket of the session in tempDir.
+func (l launcher) sfyEnv(spec session.Spec, tempDir string, reportSocket bool) ([]string, error) {
+	env := []string{"SFY_AGENT=" + spec.Name}
+	if spec.Task != "" {
+		env = append(env, "SFY_TASK="+spec.Task)
+	}
+	env = append(env,
+		"SFY_HOME="+l.Home,
+		"PATH="+filepath.Dir(l.Bin)+string(os.PathListSeparator)+os.Getenv("PATH"),
+	)
+	if !reportSocket {
+		return env, nil
+	}
+	if tempDir == "" || l.Reports == nil {
+		return nil, fmt.Errorf("session %s cannot have a report socket", spec.Name)
+	}
+	socket, err := l.Reports.Listen(spec, tempDir)
+	if err != nil {
+		return nil, err
+	}
+	return append(env, protocol.ReportSocketEnv+"="+socket), nil
 }
 
 // fileEnv returns the entries of the factory's env file. A refused file gives none, so it stops no start.

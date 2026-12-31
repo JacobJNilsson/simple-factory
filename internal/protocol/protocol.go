@@ -3,6 +3,10 @@ package protocol
 
 import "errors"
 
+// ReportSocketEnv names the variable that holds the path of a session's report socket.
+// The CLI of a session with the variable dials that socket and sends no token.
+const ReportSocketEnv = "SFY_REPORT_SOCKET"
+
 // Caller identifies who runs a command.
 type Caller struct {
 	// Agent is the session name, and empty for the operator and for outside programs.

@@ -386,6 +386,25 @@ func TestASessionWithoutItsTempFolderDoesNotStart(t *testing.T) {
 	}
 }
 
+type reportSockets struct{ dir *string }
+
+func (r reportSockets) Listen(_ session.Spec, dir string) (string, error) {
+	*r.dir = dir
+	return dir + "/sfy.sock", nil
+}
+
+func TestASessionWhoseProviderAsksForAReportSocketGetsItsPath(t *testing.T) {
+	var dir string
+	o := testOptions(t, &fakeProvider{reportSocket: true}, nil)
+	o.TempDirs, o.Reports = tempDirs{}, reportSockets{&dir}
+
+	c := envruntest.Parse(t, argvOf(t, o, workerSpec()))
+
+	if dir != "/folders/worker-t1" || !slices.Contains(c.Env, "SFY_REPORT_SOCKET=/folders/worker-t1/sfy.sock") {
+		t.Errorf("socket in %q, env %v", dir, c.Env)
+	}
+}
+
 func TestEverySessionRecordsItsProcess(t *testing.T) {
 	for _, spec := range []session.Spec{workerSpec(), reviewerSpec(), leadSpec} {
 		if c := envruntest.Parse(t, argvOf(t, testOptions(t, &fakeProvider{}, nil), spec)); !c.Record {

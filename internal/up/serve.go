@@ -66,6 +66,8 @@ type parts struct {
 	launcher launcher.Launcher
 	// tempDirs are the temporary folders that launcher gives to workers and reviewers.
 	tempDirs sessiontmp.Folders
+	// reports are the report sockets that launcher opens. Serve connects them to the engine.
+	reports *server.ReportSockets
 	// move moves the factory folder from the old name of the lead to the new one, as moveToLead does.
 	move func() error
 	// agentPrefix is agent_prefix with the user's home folder filled in. Its zero value adds nothing.
@@ -148,6 +150,7 @@ func newParts(env func(string) string) (parts, error) {
 	tempDirs := sessiontmp.Folders{Home: home, Root: config.TempRoot(env("HOME"))}
 	log := logAppender{path: filepath.Join(home, logName)}
 	warner := &envWarner{home: home, log: log}
+	reports := server.NewReportSockets(home, log)
 	// Scripted sits outside Prefixed, so it gets the plain session name that the session folder has.
 	l := launcher.WithAdapters(mux.Scripted(m, filepath.Join(home, "sessions")), launcher.Options{
 		Warn:      warner.warn,
@@ -159,8 +162,9 @@ func newParts(env func(string) string) (parts, error) {
 		Adapters:  adapters, Fallback: cfg.Provider, LeadWait: cfg.LeadStartTimeout, Prefix: agentPrefix,
 		Log:      log,
 		TempDirs: tempDirs,
+		Reports:  reports,
 	})
-	return parts{tempDirs: tempDirs, home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, move: move, launcher: l, agentPrefix: agentPrefix, envWarner: warner}, nil
+	return parts{tempDirs: tempDirs, reports: reports, home: home, layers: layers, cfg: cfg, proc: proc, bin: bin, mux: m, whoami: who.Whoami, move: move, launcher: l, agentPrefix: agentPrefix, envWarner: warner}, nil
 }
 
 // loadDefinition loads the settings and the task process, and refuses a process that the engine cannot run.
@@ -381,7 +385,7 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 	eng.SetLead(options{home: p.home, layers: p.layers, dir: config.WorkFolder(p.home), config: p.cfg, launcher: p.launcher}.newLead())
 	eng.SetNotesFile(filepath.Join(p.home, "notes.md"))
 	eng.SetAuth(identity.Folder{Home: p.home})
-	eng.SetTempDirs(p.tempDirs)
+	eng.SetTempDirs(p.reports.TempDirs(p.tempDirs))
 	eng.SetFactories(machine{home: p.home, env: env})
 	eng.SetMachineSlots(machine{home: p.home, env: env})
 	eng.SetStartHook(startHook(p, env))
@@ -392,7 +396,10 @@ func serve(ctx context.Context, env func(string) string, log io.Writer, release 
 		return err
 	}
 	takeOver(eng, log)
+	// The sweep of takeOver comes first, so no socket opens in a folder that it sets aside.
+	p.reports.Start(eng)
 	serveErr := server.Serve(ctx, lock, socket(p.home), eng, tickEvery, log, release)
+	p.reports.Shutdown()
 	// No request or tick runs now, so the held texts of the lead are final.
 	return errors.Join(serveErr, eng.HandOverTexts())
 }

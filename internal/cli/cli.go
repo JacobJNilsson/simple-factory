@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -158,6 +159,10 @@ func Agent(env func(string) string) string {
 
 // caller returns the caller that the environment describes, with the secret token that proves its identity to the sfy process.
 func caller(env func(string) string) protocol.Caller {
+	// A report socket proves the caller, so the session reads no token.
+	if env(protocol.ReportSocketEnv) != "" {
+		return protocol.Caller{Agent: env("SFY_AGENT"), Task: env("SFY_TASK")}
+	}
 	c := identity.Folder{Home: config.Home(env)}.Resolve(identity.Claim{Agent: env("SFY_AGENT"), Token: env("SFY_TOKEN"), Session: agentCLI().Session(env)})
 	c.Task = env("SFY_TASK")
 	return c
@@ -379,7 +384,8 @@ func dialFailed(err error) bool {
 
 // sendTo is send for the sfy process of the factory folder home.
 func sendTo(home string, req protocol.Request, env func(string) string, stdout, stderr io.Writer, reply func(string) string) int {
-	ans, err := server.Call(filepath.Join(home, "sfy.sock"), req)
+	reportSocket := env(protocol.ReportSocketEnv)
+	ans, err := server.Call(cmp.Or(reportSocket, filepath.Join(home, "sfy.sock")), req)
 	var nr *server.NotRunningError
 	if errors.As(err, &nr) && req.Command == "down" {
 		_, _ = fmt.Fprintln(stdout, "sfy is not running.")
@@ -388,7 +394,8 @@ func sendTo(home string, req protocol.Request, env func(string) string, stdout, 
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "sfy: %v\n", err)
 		// A hook does not run in the sandbox, so only an agent's own command gets the hint.
-		if env("SFY_AGENT") != "" && dialFailed(err) && !strings.HasPrefix(req.Command, "hook ") {
+		// A report socket is open to the sandbox, so the hint does not help there.
+		if reportSocket == "" && env("SFY_AGENT") != "" && dialFailed(err) && !strings.HasPrefix(req.Command, "hook ") {
 			_, _ = fmt.Fprintln(stderr, sandboxHint)
 		}
 		if errors.As(err, &nr) {

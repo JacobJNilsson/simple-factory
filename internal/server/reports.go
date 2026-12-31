@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -47,7 +48,7 @@ func SocketPathLimit() int {
 // ReportSockets gives a session a socket of its own, for a session whose sandbox hides the sfy socket and the session's token.
 // A request on that socket runs as that session, and only with the reports, verdicts and inbox of the session's kind.
 type ReportSockets struct {
-	// home is the factory folder, which holds the session tokens.
+	// home is the factory folder. sessions/<name>/report-socket records each socket, so a later sfy process listens again.
 	home string
 	log  io.Writer
 	eng  *engine.Engine
@@ -58,13 +59,47 @@ type ReportSockets struct {
 	wg    sync.WaitGroup
 }
 
+// reportRecord is what sfy stores of one report socket.
+type reportRecord struct {
+	Kind, Task string
+	// Dir is the temporary folder of the session.
+	Dir string
+}
+
 // NewReportSockets returns the report sockets of the factory in home. Call Start before the first request can arrive.
 func NewReportSockets(home string, log io.Writer) *ReportSockets {
 	return &ReportSockets{home: home, log: log, open: map[string]net.Listener{}, conns: &connSet{open: map[net.Conn]bool{}}}
 }
 
-// Start makes eng answer the requests.
-func (r *ReportSockets) Start(eng *engine.Engine) { r.eng = eng }
+// Start makes eng answer the requests, and listens again for each recorded session.
+func (r *ReportSockets) Start(eng *engine.Engine) {
+	r.eng = eng
+	// A factory without sessions has no folder to read.
+	sessions, _ := os.ReadDir(filepath.Join(r.home, "sessions"))
+	for _, s := range sessions {
+		rec, err := r.read(s.Name())
+		// Most sessions have no record.
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err == nil {
+			_, err = r.Listen(session.Spec{Name: s.Name(), Kind: rec.Kind, Task: rec.Task}, rec.Dir)
+		}
+		// The temporary folder is gone, so the session ended.
+		if errors.Is(err, os.ErrNotExist) {
+			r.Close(s.Name())
+			continue
+		}
+		if err != nil {
+			r.logf(s.Name(), err)
+		}
+	}
+}
+
+// logf writes one line about the report socket of the session of name.
+func (r *ReportSockets) logf(name string, err error) {
+	_, _ = fmt.Fprintf(r.log, "%s report socket of %s: %v\n", time.Now().Format(time.RFC3339), name, err)
+}
 
 // Listen opens the report socket of the session of spec in its temporary folder dir, and returns the socket's path.
 // It replaces an earlier socket of the same session.
@@ -80,6 +115,11 @@ func (r *ReportSockets) Listen(spec session.Spec, dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("report socket: %w", err)
 	}
+	rec := reportRecord{Kind: spec.Kind, Task: spec.Task, Dir: dir}
+	if err := r.write(spec.Name, rec); err != nil {
+		_ = ln.Close()
+		return "", fmt.Errorf("report socket: %w", err)
+	}
 	r.open[spec.Name] = ln
 	r.wg.Add(1)
 	go func() {
@@ -92,11 +132,6 @@ func (r *ReportSockets) Listen(spec session.Spec, dir string) (string, error) {
 		}
 	}()
 	return path, nil
-}
-
-// logf writes one line about the report socket of the session of name.
-func (r *ReportSockets) logf(name string, err error) {
-	_, _ = fmt.Fprintf(r.log, "%s report socket of %s: %v\n", time.Now().Format(time.RFC3339), name, err)
 }
 
 // listenAt listens on a socket with mode 0600 at path, which lies in the folder dir.
@@ -151,6 +186,23 @@ func reportCommands(kind protocol.Kind) []string {
 	return names
 }
 
+// Close ends the report socket of the session of name and removes its file. A request that already arrived still gets its answer.
+// A session without a report socket needs no Close, and Close then does nothing.
+func (r *ReportSockets) Close(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stop(name)
+	rec, err := r.read(name)
+	if err != nil {
+		return
+	}
+	for _, path := range []string{filepath.Join(rec.Dir, reportSocketName), r.record(name)} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			r.logf(name, err)
+		}
+	}
+}
+
 // stop closes the listener of the session of name. The caller holds mu.
 func (r *ReportSockets) stop(name string) {
 	if ln := r.open[name]; ln != nil {
@@ -159,7 +211,7 @@ func (r *ReportSockets) stop(name string) {
 	}
 }
 
-// Shutdown closes every socket and waits for the running requests.
+// Shutdown closes every socket and waits for the running requests. It keeps the records for the next sfy process.
 func (r *ReportSockets) Shutdown() {
 	r.mu.Lock()
 	for name := range r.open {
@@ -168,4 +220,44 @@ func (r *ReportSockets) Shutdown() {
 	r.mu.Unlock()
 	r.conns.closeAll()
 	r.wg.Wait()
+}
+
+// TempDirs returns d, which also ends the report socket of a session before it takes the session's temporary folder.
+// CONTRACT: engine.Engine.SetTempDirs takes an engine.TempDirs.
+func (r *ReportSockets) TempDirs(d engine.TempDirs) engine.TempDirs {
+	return reportTempDirs{TempDirs: d, reports: r}
+}
+
+type reportTempDirs struct {
+	engine.TempDirs
+	reports *ReportSockets
+}
+
+func (d reportTempDirs) SetAside(name string) (func() error, error) {
+	d.reports.Close(name)
+	return d.TempDirs.SetAside(name)
+}
+
+func (r *ReportSockets) record(name string) string {
+	return filepath.Join(r.home, "sessions", name, "report-socket")
+}
+
+func (r *ReportSockets) read(name string) (reportRecord, error) {
+	var rec reportRecord
+	b, err := os.ReadFile(r.record(name))
+	if err == nil {
+		err = json.Unmarshal(b, &rec)
+	}
+	return rec, err
+}
+
+func (r *ReportSockets) write(name string, rec reportRecord) error {
+	b, err := json.Marshal(rec)
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(r.record(name)), 0o700)
+	}
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(r.record(name), b, 0o600)
 }
