@@ -15,6 +15,10 @@ const (
 	CausePrefixFailed PreflightCause = "prefix-failed"
 	// CauseWorkspaceMismatch means the git link of a task's workspace does not lead into the task's repo.
 	CauseWorkspaceMismatch PreflightCause = "workspace-mismatch"
+	// CauseNotLoggedIn means the provider program reports no login.
+	CauseNotLoggedIn PreflightCause = "not-logged-in"
+	// CauseSystemUnsupported means the provider cannot run sessions on this operating system.
+	CauseSystemUnsupported PreflightCause = "system-unsupported"
 )
 
 // PreflightError says that a session cannot start until the operator fixes the machine.

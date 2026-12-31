@@ -121,7 +121,9 @@ type fakeProvider struct {
 	// alwaysReady makes Ready answer true for every session.
 	alwaysReady bool
 	// keep is what Command returns as the variables that a clean session keeps. refuse makes Command fail.
-	keep   []string
+	keep []string
+	// drop is what Command returns as the variables that a clean session does not get.
+	drop   []string
 	refuse error
 	// reportSocket makes Command ask for a report socket.
 	reportSocket bool
@@ -184,7 +186,7 @@ func (p *fakeProvider) Command(s provider.Session) (provider.Command, error) {
 	p.prepared = s
 	p.spec = s.Spec
 	p.specs = append(p.specs, s.Spec)
-	cmd := provider.Command{Argv: []string{"agent", "--flag"}, Keep: p.keep, ReportSocket: p.reportSocket}
+	cmd := provider.Command{Argv: []string{"agent", "--flag"}, Keep: p.keep, Drop: p.drop, ReportSocket: p.reportSocket}
 	if s.TempDir != "" {
 		cmd.Env = []string{"TMPDIR=" + s.TempDir}
 	}

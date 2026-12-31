@@ -27,6 +27,9 @@ type Command struct {
 	Keep []string
 	// Env holds NAME=value entries that replace sfy's own values of those names. It is empty when the agent CLI needs none.
 	Env []string
+	// Drop names variables that a clean session does not get, even when pass_env or the env file names them.
+	// The lead's session is not clean, so Drop has no effect there.
+	Drop []string
 	// ReportSocket asks for a socket of the session's own, for a sandbox that hides the sfy socket.
 	// Only a session with a temporary folder can have one.
 	ReportSocket bool
